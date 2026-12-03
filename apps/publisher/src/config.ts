@@ -17,6 +17,16 @@
 /** The video codecs the publisher can encode with; the default is chosen by measurement. */
 export type CodecChoice = 'avc' | 'hevc'
 
+/**
+ * Measured on an M1 Pro, Chrome 158, 5 cameras x (720p + 180p) at 30 fps: H.264 in software keeps
+ * all 10 encoders at 30 fps; the hardware H.264 encoders fall to 23 fps, and HEVC (hardware or
+ * software) to 1 fps or less.
+ */
+export const DEFAULT_CODEC: CodecChoice = 'avc'
+
+/** Software encoding, for the same measurement: the hardware encoders saturate at about 5 sessions. */
+export const ENCODER_ACCELERATION: HardwareAcceleration = 'prefer-software'
+
 /** The WebCodecs and catalog codec string of each choice. */
 export const CODEC_STRING: Record<CodecChoice, string> = { avc: 'avc1.42e01f', hevc: 'hvc1.1.6.L93.B0' }
 
