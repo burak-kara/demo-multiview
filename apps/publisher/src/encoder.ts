@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { CODEC_STRING, FRAMERATE, GOP_FRAMES, type CodecChoice, type Rendition } from './config'
+import { CODEC_STRING, ENCODER_ACCELERATION, FRAMERATE, GOP_FRAMES, type CodecChoice, type Rendition } from './config'
 
 /** One encoded frame of one rendition, ready to become a MOQT object. */
 export interface EncodedFrame {
@@ -66,7 +66,7 @@ export class RenditionEncoder {
       bitrate: rendition.bitrate,
       framerate: FRAMERATE,
       latencyMode: 'realtime',
-      hardwareAcceleration: 'prefer-hardware',
+      hardwareAcceleration: ENCODER_ACCELERATION,
       ...(codec === 'avc' ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }),
     } as VideoEncoderConfig)
   }
