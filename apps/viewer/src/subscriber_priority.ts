@@ -39,9 +39,11 @@ export type OnPriorityUpdated = (requestId: bigint, priority: number) => void
  * no option to change it, so this follows them on the client's events.
  *
  * An update is sent only once the client knows the subscription's track alias: before that,
- * `subscribeUpdate` fails and closes the session. The alias is known by the time a data
- * stream arrives, so each incoming stream header checks the subscriptions still waiting.
- * The relay reads the priority when it opens a stream, so an update applies from the next group.
+ * `subscribeUpdate` fails and closes the session. The client records the alias while it handles
+ * SUBSCRIBE_OK, after emitting it, and the message carries no request ID (it travels on the
+ * request's own stream), so the waiting subscriptions are checked once that task is done. Each
+ * incoming data stream header checks them again, in case the alias came later.
+ * The relay reads the priority when it opens a stream, so an update applies from the next one.
  */
 export class SubscriberPriority {
   readonly #namespace: Tuple
@@ -70,11 +72,13 @@ export class SubscriberPriority {
     this.detach()
     this.#client = client
     client.on('messagesent', this.#onMessageSent)
+    client.on('messagereceived', this.#onMessageReceived)
     client.on('dataevent', this.#onDataEvent)
   }
 
   detach(): void {
     this.#client?.off('messagesent', this.#onMessageSent)
+    this.#client?.off('messagereceived', this.#onMessageReceived)
     this.#client?.off('dataevent', this.#onDataEvent)
     this.#client = undefined
     this.#pending.clear()
@@ -100,9 +104,20 @@ export class SubscriberPriority {
     this.#pending.add(message.requestId)
   }
 
-  readonly #onDataEvent = (event: DataEvent): void => {
-    if (event.kind !== 'header' || event.direction !== 'in' || this.#pending.size === 0) return
+  readonly #onMessageReceived = (message: Message): void => {
+    if (message.kind !== 'subscribeOk' || this.#pending.size === 0) return
 
+    setTimeout(() => this.#acceptPending(), 0)
+  }
+
+  readonly #onDataEvent = (event: DataEvent): void => {
+    if (event.kind !== 'header' || event.direction !== 'in') return
+
+    this.#acceptPending()
+  }
+
+  /** Updates each waiting subscription whose alias is now known, and forgets ended ones. */
+  #acceptPending(): void {
     for (const requestId of this.#pending) {
       if (!this.#client?.requests.has(requestId)) {
         this.#pending.delete(requestId)
