@@ -23,6 +23,9 @@ import { SubscriberPriority } from './subscriber_priority'
 const LOG = 'viewer/view'
 
 export type ViewState = 'waiting' | 'playing' | 'error'
+
+/** Builds a view's player. */
+export type CreatePlayer = () => MOQtailPlayer
 type StateListener = (state: ViewState, detail?: string) => void
 
 /** The namespace of camera `index`, as the publisher names it. */
@@ -48,14 +51,16 @@ export class View {
   readonly #badge: HTMLElement
   readonly #listeners: StateListener[] = []
   readonly #priority: SubscriberPriority
+  readonly #createPlayer: CreatePlayer
   #player: MOQtailPlayer | undefined
   #role: Role = 'tile'
   #state: ViewState = 'waiting'
   #lastPriority: number | undefined
 
-  constructor(index: number, relayUrl: string, container: HTMLElement) {
+  constructor(index: number, relayUrl: string, container: HTMLElement, createPlayer: CreatePlayer = defaultPlayer) {
     this.index = index
     this.#relayUrl = relayUrl
+    this.#createPlayer = createPlayer
     this.#priority = new SubscriberPriority(
       cameraNamespace(index),
       Object.values(RENDITION),
@@ -112,7 +117,7 @@ export class View {
 
   /** Starts the player on this camera's catalog, as a tile until `setRole` says otherwise. */
   async start(): Promise<void> {
-    const player = new MOQtailPlayer({ plugins: [liveBuffer({ targetLatency: 0.5 })] })
+    const player = this.#createPlayer()
     this.#player = player
     // Emitted before the player subscribes, and again after each reconnect
     player.on('client', (client) => this.#priority.attach(client))
@@ -133,21 +138,38 @@ export class View {
 
   /**
    * Sets the role: its priority, sent with REQUEST_UPDATE, then its rendition, pinned, which
-   * switches with SWITCH_FROM. No-op when the role is unchanged.
+   * switches with SWITCH_FROM. No-op when the role is unchanged. When the switch fails, the view
+   * goes back to the role it still plays, so a later call tries again.
    */
   async setRole(role: Role): Promise<void> {
     if (role === this.#role) return
-    this.#role = role
-    this.#priority.setPriority(PRIORITY[role])
+    const previous = this.#role
+    this.#applyRole(role)
     const source = this.#source()
     if (!source) return
-    await source.selectRenditions([RENDITION[role]])
+
+    try {
+      await source.selectRenditions([RENDITION[role]])
+    } catch (error) {
+      this.#applyRole(previous)
+      await source
+        .selectRenditions([RENDITION[previous]])
+        .catch((restoreError: unknown) =>
+          logger.warn(LOG, `view ${this.index} could not restore ${RENDITION[previous]}`, restoreError),
+        )
+      throw error
+    }
   }
 
   async destroy(): Promise<void> {
     this.#priority.detach()
     await this.#player?.destroy()
     this.element.remove()
+  }
+
+  #applyRole(role: Role): void {
+    this.#role = role
+    this.#priority.setPriority(PRIORITY[role])
   }
 
   #source(): MediaSourceElement | undefined {
@@ -160,4 +182,8 @@ export class View {
     this.#badge.textContent = detail ? `${state}: ${detail}` : state
     for (const listener of this.#listeners) listener(state, detail)
   }
+}
+
+function defaultPlayer(): MOQtailPlayer {
+  return new MOQtailPlayer({ plugins: [liveBuffer({ targetLatency: 0.5 })] })
 }

@@ -29,12 +29,17 @@ class FakeView implements ViewLike {
     this.role = role
   }
 
+  /** As `View.setRole`: the role changes at once, and goes back when the switch fails. */
   async setRole(role: Role): Promise<void> {
     if (role === this.role) return
+    const previous = this.role
     this.calls.push(role)
-    await Promise.resolve()
-    if (this.fail) throw new Error(`view ${this.index} failed`)
     this.role = role
+    await Promise.resolve()
+    if (this.fail) {
+      this.role = previous
+      throw new Error(`view ${this.index} failed`)
+    }
   }
 }
 
@@ -103,4 +108,16 @@ test('setMain retries a view whose promotion failed', async () => {
   await controller.setMain(1)
 
   expect(roles(views)).toEqual(['tile', 'main', 'tile', 'tile', 'tile'])
+})
+
+test('a view that failed to leave the main role is demoted by the next swap', async () => {
+  const { views, controller } = setup()
+  views[0]!.fail = true
+  await expect(controller.setMain(1)).rejects.toThrow(AggregateError)
+  expect(roles(views)).toEqual(['main', 'main', 'tile', 'tile', 'tile'])
+
+  views[0]!.fail = false
+  await controller.setMain(2)
+
+  expect(roles(views)).toEqual(['tile', 'tile', 'main', 'tile', 'tile'])
 })
