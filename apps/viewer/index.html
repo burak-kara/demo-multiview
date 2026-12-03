@@ -3,10 +3,17 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Multi-view viewer</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
+    <header>
+      <h1>Multi-view viewer</h1>
+      <p>Select a view, or press 1–5, to make it the main view.</p>
+    </header>
     <main id="grid"></main>
+    <section id="stats" aria-label="Stats"></section>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
