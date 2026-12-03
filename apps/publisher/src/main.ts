@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { CodecChoice } from './config'
+import { DEFAULT_CODEC, type CodecChoice } from './config'
 import type { FromWorker, ToWorker } from './protocol'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -27,6 +27,8 @@ const startButton = $<HTMLButtonElement>('start')
 const stopButton = $<HTMLButtonElement>('stop')
 const status = $<HTMLOutputElement>('status')
 const stats = $<HTMLOutputElement>('stats')
+
+codec.value = DEFAULT_CODEC
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
 const send = (message: ToWorker) => worker.postMessage(message)
