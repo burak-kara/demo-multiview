@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+`AGENTS.md`, if added, only points here.
+
+## What this is
+
+The MOQtail multi-view demo: one or more publishers send several camera tracks over MOQT, and a
+viewer shows them as a grid and can switch the main view. It is a new project, written from
+scratch.
+
+The demo follows MOQT draft-ietf-moq-transport-22, MSF-01 (draft-ietf-moq-msf-01) and CMSF-01
+(draft-ietf-moq-cmsf-01, which extends MSF-01). MSF-01 cites MOQT draft-18: where it disagrees
+with draft-22, say so; do not guess.
+
+MOQtail will be a git submodule at `vendor/moqtail`, pinned to a `moqtail/moqtail` main commit
+(draft-22, ALPN `moqt-22`, as of `af2bc0d`). Never edit files under `vendor/`: what the pinned
+library lacks is handled in this repo and listed under "Known limitations" in `README.md`.
+
+Use `vendor/moqtail/libs/moqtail-ts` first. Since moqtail `b5f87e8`, moqtail-ts gained a player,
+the `<moqtail-video>` element, MSF/CMSF catalog parsing, ABR, buffer controllers and fast
+switching.
+
+## Conventions
+
+- Every `.ts`, `.tsx`, `.rs`, `.sql`, `.mjs`, `.yaml` and `.yml` file starts with the Apache-2.0
+  header (`Copyright 2026 The MOQtail Authors`); copy it from a neighbouring file, and keep it
+  when rewriting a file.
+- Conventional commits (`type(scope): subject`), signed off (`git commit -s`), hooks on, never
+  `--no-verify`. The `Co-Authored-By: Claude …` trailer is kept in this repo.
+- Branches are `<type>/<topic>` with a conventional commit type. No git worktrees: branch in this
+  checkout (ask before switching its branch).
+- Stage by explicit path. Never `git add -A`, `git add .`, `git add -f`, `git commit -a`, `git stash` or
+  `git reset --hard`: they can take or destroy work that is not yours (uncommitted edits, other
+  sessions' staged paths, ignored local files).
+  Before committing, check that `git diff --cached --name-only` lists only your paths.
+- Log through moqtail's `logger`.
+- Rust uses 2-space indentation; clippy runs with `-D warnings`.
+
+## Commands
+
+None yet: add the build, test and local-stack commands here as they appear.
+
+- Stop test servers by the PID recorded at start (`$!`), never by port. Run the port check as its
+  own command; if anything already listens on the test ports, report it and stop.
+
+## Claude Code setup
+
+- `.claude/hooks/guard.sh` blocks edits under `vendor/` and the forbidden git commands above. It
+  matches the whole Bash command text: put a command that only mentions them in a script.
+- `.claude/hooks/after-edit.sh` runs prettier on each edited file (once `node_modules` exists) and
+  fails when a file that needs the license header lacks it.
+
+## Rules
+
+- Target long-term maintainability: no hacks, no workarounds, no shortcuts. If a task is hard, ask for help or a design review.
+- Follow the best practices of each language: idiomatic Rust, idiomatic TypeScript. Avoid mixing paradigms.
+- No MOQtail code changes in this work, in `vendor/` or any moqtail repository or fork: handle
+  the problem in this repo.
+- Confirm before outward-facing actions (pushes, PRs, merges, closing PRs, repo creation).
+- Answer in `ASD-STE100` style: short, clear, complete, and correct. Avoid verbosity, repetition, and speculation.
