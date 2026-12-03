@@ -42,7 +42,7 @@ export function catalogUrl(relayUrl: string, index: number): string {
  */
 export class View {
   readonly index: number
-  readonly element: HTMLElement
+  readonly element: HTMLButtonElement
   readonly #relayUrl: string
   readonly #canvas: HTMLCanvasElement
   readonly #badge: HTMLElement
@@ -52,7 +52,6 @@ export class View {
   #role: Role = 'tile'
   #state: ViewState = 'waiting'
   #lastPriority: number | undefined
-  #lastSwitchMs: number | undefined
 
   constructor(index: number, relayUrl: string, container: HTMLElement) {
     this.index = index
@@ -63,8 +62,12 @@ export class View {
       PRIORITY[this.#role],
       (_requestId, priority) => (this.#lastPriority = priority),
     )
-    this.element = document.createElement('div')
+    // A button, so a view is selectable by click and keyboard (MultiviewController picks the main view)
+    this.element = document.createElement('button')
+    this.element.type = 'button'
     this.element.className = 'view'
+    this.element.setAttribute('aria-label', this.label)
+    this.element.setAttribute('aria-pressed', 'false')
     this.element.dataset['index'] = String(index)
     this.#canvas = document.createElement('canvas')
     this.#badge = document.createElement('span')
@@ -72,6 +75,10 @@ export class View {
     this.element.append(this.#canvas, this.#badge)
     container.append(this.element)
     this.#setState('waiting')
+  }
+
+  get label(): string {
+    return `Camera ${this.index}`
   }
 
   get role(): Role {
@@ -97,11 +104,6 @@ export class View {
   /** The SUBSCRIBER_PRIORITY of this view's latest REQUEST_UPDATE. */
   get lastPriority(): number | undefined {
     return this.#lastPriority
-  }
-
-  /** How long the latest role change took, until the first object of the new rendition was written. */
-  get lastSwitchMs(): number | undefined {
-    return this.#lastSwitchMs
   }
 
   on(event: 'state', listener: StateListener): void {
@@ -139,9 +141,7 @@ export class View {
     this.#priority.setPriority(PRIORITY[role])
     const source = this.#source()
     if (!source) return
-    const startedAt = performance.now()
     await source.selectRenditions([RENDITION[role]])
-    this.#lastSwitchMs = performance.now() - startedAt
   }
 
   async destroy(): Promise<void> {

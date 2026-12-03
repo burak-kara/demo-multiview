@@ -1,30 +1,85 @@
 /* Copyright 2026 The MOQtail Authors. Licensed under the Apache License, Version 2.0. */
 body {
   margin: 0;
+  padding: 0 0.5rem 1rem;
   background: #111;
   color: #eee;
   font:
     14px system-ui,
     sans-serif;
 }
+
+header h1 {
+  margin: 0.5rem 0 0;
+  font-size: 1.1rem;
+}
+
+header p {
+  margin: 0.25rem 0 0.5rem;
+  color: #aaa;
+}
+
+/* The main view on the left, the tiles in a column on the right. Every view is placed by line,
+   never by dense auto-flow, so the keyboard order stays the DOM order (camera 1 to 5). */
+#grid {
+  display: grid;
+  grid-template-columns: 4fr 1fr;
+  grid-auto-rows: auto;
+  gap: 0.5rem;
+  align-items: start;
+}
+
 .view {
   position: relative;
+  grid-column: 2;
+  display: block;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 0.25rem;
   background: #000;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
+
+.view.main {
+  grid-column: 1;
+  grid-row: 1 / span 4;
+  border-color: #4a9eff;
+  cursor: default;
+}
+
+.view:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .view canvas {
   display: block;
-  width: 100%;
+  inline-size: 100%;
   aspect-ratio: 16 / 9;
 }
+
 .view .badge {
   position: absolute;
-  top: 0.4rem;
-  right: 0.4rem;
+  inset-block-start: 0.4rem;
+  inset-inline-end: 0.4rem;
   padding: 0.1rem 0.4rem;
   border-radius: 0.3rem;
   background: #0008;
   font-size: 12px;
 }
+
 .view[data-state='error'] .badge {
   background: #b00020;
+}
+
+#stats table {
+  border-collapse: collapse;
+}
+
+#stats th,
+#stats td {
+  padding: 0.15rem 0.75rem 0.15rem 0;
+  text-align: start;
 }
