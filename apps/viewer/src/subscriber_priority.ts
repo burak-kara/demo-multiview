@@ -14,7 +14,13 @@
  * limitations under the License.
  */
 
-import type { ClientEvents, DataEvent, SubscribeUpdateOptions } from 'moqtail/client'
+import {
+  SubscribeRequest,
+  type ClientEvents,
+  type DataEvent,
+  type MOQtailRequest,
+  type SubscribeUpdateOptions,
+} from 'moqtail/client'
 import type { Message, Tuple } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 
@@ -25,21 +31,31 @@ const decoder = new TextDecoder()
 export interface PriorityClient {
   on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
   off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
-  readonly requests: ReadonlyMap<bigint, unknown>
+  readonly requests: ReadonlyMap<bigint, MOQtailRequest>
   readonly subscriptionAliasMap: ReadonlyMap<bigint, bigint>
+  readonly subscriptions: ReadonlyMap<bigint, { readonly requestId: bigint }>
   subscribeUpdate(args: SubscribeUpdateOptions): Promise<void>
 }
 
 /** Called after each REQUEST_UPDATE: the SUBSCRIBE's request ID and the priority sent. */
 export type OnPriorityUpdated = (requestId: bigint, priority: number) => void
 
+/** Whether a subscription can take a REQUEST_UPDATE now, later, or never. */
+type Readiness = 'ready' | 'waiting' | 'ended'
+
 /**
  * Keeps the SUBSCRIBER_PRIORITY of one namespace's subscriptions at a target value, with
  * REQUEST_UPDATE (moqt-22 §10.11). The player sends its SUBSCRIBEs at a fixed priority and has
  * no option to change it, so this follows them on the client's events.
  *
- * An update is sent only once the client knows the subscription's track alias: before that,
- * `subscribeUpdate` fails and closes the session. The client records the alias while it handles
+ * `subscribeUpdate` closes the whole session when the request it updates has no track alias, no
+ * subscription for that alias, or no open request stream; and the relay closes it when the
+ * request was already ended by PUBLISH_DONE. So an update is sent only to a subscription that
+ * owns its alias and is neither cancelled nor done. One case stays open: `unsubscribe` closes the
+ * request stream before it marks the request cancelled, and the client does not expose the
+ * stream, so an update in that moment still closes the session.
+ *
+ * The client records the alias while it handles
  * SUBSCRIBE_OK, after emitting it, and the message carries no request ID (it travels on the
  * request's own stream), so the waiting subscriptions are checked once that task is done. Each
  * incoming data stream header checks them again, in case the alias came later.
@@ -91,7 +107,7 @@ export class SubscriberPriority {
     this.#priority = priority
 
     for (const requestId of this.#live) {
-      if (this.#client?.requests.has(requestId)) this.#update(requestId)
+      if (this.#readiness(requestId) === 'ready') this.#update(requestId)
       else this.#live.delete(requestId)
     }
   }
@@ -119,14 +135,28 @@ export class SubscriberPriority {
   /** Updates each waiting subscription whose alias is now known, and forgets ended ones. */
   #acceptPending(): void {
     for (const requestId of this.#pending) {
-      if (!this.#client?.requests.has(requestId)) {
-        this.#pending.delete(requestId)
-      } else if (this.#client.subscriptionAliasMap.has(requestId)) {
-        this.#pending.delete(requestId)
+      const readiness = this.#readiness(requestId)
+      if (readiness === 'waiting') continue
+
+      this.#pending.delete(requestId)
+      if (readiness === 'ready') {
         this.#live.add(requestId)
         this.#update(requestId)
       }
     }
+  }
+
+  #readiness(requestId: bigint): Readiness {
+    const client = this.#client
+    const request = client?.requests.get(requestId)
+    if (!client || !(request instanceof SubscribeRequest)) return 'ended'
+    if (request.isCanceled || request.publishDone !== undefined) return 'ended'
+
+    const alias = client.subscriptionAliasMap.get(requestId)
+    if (alias === undefined) return 'waiting'
+
+    // subscribeUpdate updates whichever subscription holds the alias: a newer request may hold it
+    return client.subscriptions.get(alias)?.requestId === requestId ? 'ready' : 'ended'
   }
 
   #update(requestId: bigint): void {
