@@ -13,7 +13,7 @@ The demo follows MOQT draft-ietf-moq-transport-22, MSF-01 (draft-ietf-moq-msf-01
 (draft-ietf-moq-cmsf-01, which extends MSF-01). MSF-01 cites MOQT draft-18: where it disagrees
 with draft-22, say so; do not guess.
 
-MOQtail will be a git submodule at `vendor/moqtail`, pinned to a `moqtail/moqtail` main commit
+MOQtail is a git submodule at `vendor/moqtail`, pinned to a `moqtail/moqtail` main commit
 (draft-22, ALPN `moqt-22`, as of `af2bc0d`). Never edit files under `vendor/`: what the pinned
 library lacks is handled in this repo and listed under "Known limitations" in `README.md`.
 
