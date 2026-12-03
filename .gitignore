@@ -438,3 +438,9 @@ CLAUDE.local.md
 .playwright*/
 .superpowers/
 .remember/
+
+# demo-multi-view
+relay/cert/
+relay/relay.pid
+relay/relay.log
+relay/logs/
