@@ -115,3 +115,20 @@ test('detach stops tracking the client', () => {
   client.accept(4n)
   expect(client.updates).toEqual([])
 })
+
+test('sends the update once SUBSCRIBE_OK is handled, without waiting for data', async () => {
+  client.subscribe(4n, 'high')
+
+  client.emit('messagereceived', {
+    kind: 'subscribeOk',
+    trackAlias: 104n,
+    parameters: {},
+    trackProperties: [],
+  } as never)
+  // The client records the alias while it handles the message, after the event
+  client.subscriptionAliasMap.set(4n, 104n)
+  expect(client.updates).toEqual([])
+
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
+})
