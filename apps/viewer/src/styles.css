@@ -1,0 +1,30 @@
+/* Copyright 2026 The MOQtail Authors. Licensed under the Apache License, Version 2.0. */
+body {
+  margin: 0;
+  background: #111;
+  color: #eee;
+  font:
+    14px system-ui,
+    sans-serif;
+}
+.view {
+  position: relative;
+  background: #000;
+}
+.view canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.view .badge {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.3rem;
+  background: #0008;
+  font-size: 12px;
+}
+.view[data-state='error'] .badge {
+  background: #b00020;
+}
