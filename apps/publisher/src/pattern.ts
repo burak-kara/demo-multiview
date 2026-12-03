@@ -1,0 +1,56 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { CameraSpec } from './config'
+
+/** The pattern is laid out at 1280x720 and scaled to the canvas, so every rendition shows the same picture. */
+const LAYOUT_WIDTH = 1280
+const LAYOUT_HEIGHT = 720
+const HUES = [210, 20, 130, 280, 50]
+
+/** Wall-clock time as `HH:MM:SS.mmm`, local time. */
+export function clockText(nowMs: number): string {
+  const d = new Date(nowMs)
+  const pad = (n: number, w = 2) => String(n).padStart(w, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
+}
+
+/** Draws one frame of a camera's test pattern: its colour, a moving bar, its label, the frame number and the time. */
+export function drawFrame(
+  ctx: OffscreenCanvasRenderingContext2D,
+  camera: CameraSpec,
+  frameIndex: number,
+  nowMs: number,
+): void {
+  const { width, height } = ctx.canvas
+  ctx.setTransform(width / LAYOUT_WIDTH, 0, 0, height / LAYOUT_HEIGHT, 0, 0)
+
+  const hue = HUES[(camera.index - 1) % HUES.length] ?? 0
+  ctx.fillStyle = `hsl(${hue} 55% 28%)`
+  ctx.fillRect(0, 0, LAYOUT_WIDTH, LAYOUT_HEIGHT)
+
+  const barX = ((frameIndex * 8) % (LAYOUT_WIDTH + 120)) - 120
+  ctx.fillStyle = `hsl(${hue} 80% 60%)`
+  ctx.fillRect(barX, 0, 120, LAYOUT_HEIGHT)
+
+  ctx.fillStyle = '#fff'
+  ctx.textBaseline = 'top'
+  ctx.font = 'bold 120px system-ui, sans-serif'
+  ctx.fillText(camera.label, 60, 60)
+  ctx.font = '72px ui-monospace, monospace'
+  ctx.fillText(`frame ${frameIndex}`, 60, 300)
+  ctx.fillText(clockText(nowMs), 60, 420)
+}
