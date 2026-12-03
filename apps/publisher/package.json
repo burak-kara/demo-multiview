@@ -1,0 +1,13 @@
+{
+  "name": "@demo-multi-view/publisher",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "moqtail": "file:../../vendor/moqtail/libs/moqtail-ts"
+  }
+}
