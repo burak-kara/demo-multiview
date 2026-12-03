@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- Copyright 2026 The MOQtail Authors. Licensed under the Apache License, Version 2.0. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Multi-view publisher</title>
+    <style>
+      body {
+        font:
+          15px system-ui,
+          sans-serif;
+        margin: 2rem;
+        max-width: 40rem;
+      }
+      label {
+        display: block;
+        margin: 0.5rem 0;
+      }
+      input,
+      select {
+        font: inherit;
+      }
+      #relay {
+        width: 20rem;
+      }
+      output {
+        display: block;
+        margin-top: 1rem;
+        font-family: ui-monospace, monospace;
+        white-space: pre;
+      }
+      .error {
+        color: #b00020;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Multi-view publisher</h1>
+    <form id="form">
+      <label>Relay <input id="relay" value="moqt://127.0.0.1:4433" required /></label>
+      <label>Cameras <input id="cameras" type="number" min="1" max="5" value="5" /></label>
+      <label>
+        Codec
+        <select id="codec">
+          <option value="avc">H.264 (avc1.42e01f)</option>
+          <option value="hevc">HEVC (hvc1.1.6.L93.B0)</option>
+        </select>
+      </label>
+      <button id="start" type="submit">Start</button>
+      <button id="stop" type="button" disabled>Stop</button>
+    </form>
+    <output id="status">idle</output>
+    <output id="stats"></output>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
