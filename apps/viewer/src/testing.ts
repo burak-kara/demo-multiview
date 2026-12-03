@@ -1,0 +1,73 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { SubscribeRequest, type ClientEvents, type MOQtailRequest, type SubscribeUpdateOptions } from 'moqtail/client'
+import { FullTrackName, Tuple } from 'moqtail/model'
+import { Emitter } from 'moqtail/util'
+
+/** A `MOQtailClient` stand-in for `SubscriberPriority`: the maps it reads and the events it follows. */
+export class FakeClient extends Emitter<ClientEvents> {
+  readonly requests = new Map<bigint, MOQtailRequest>()
+  readonly subscriptionAliasMap = new Map<bigint, bigint>()
+  readonly subscriptions = new Map<bigint, { requestId: bigint }>()
+  readonly updates: SubscribeUpdateOptions[] = []
+
+  subscribeUpdate(args: SubscribeUpdateOptions): Promise<void> {
+    this.updates.push(args)
+    return Promise.resolve()
+  }
+
+  /** The player sends a SUBSCRIBE: the request is in flight, its alias not yet known. */
+  subscribe(requestId: bigint, name: string, namespace: Tuple): void {
+    const message = {
+      kind: 'subscribe',
+      requestId,
+      fullTrackName: FullTrackName.tryNew(namespace, name),
+      parameters: {},
+    } as const
+    this.requests.set(requestId, new SubscribeRequest(message))
+    this.emit('messagesent', message)
+  }
+
+  /** The client handled SUBSCRIBE_OK and recorded the alias; then a data stream of any track opened. */
+  accept(requestId: bigint): void {
+    this.recordAlias(requestId, requestId + 100n)
+    this.dataHeader()
+  }
+
+  recordAlias(requestId: bigint, alias: bigint): void {
+    this.subscriptionAliasMap.set(requestId, alias)
+    this.subscriptions.set(alias, { requestId })
+  }
+
+  dataHeader(): void {
+    this.emit('dataevent', { kind: 'header', direction: 'in', stream: 'subgroup', streamId: 1, at: 0 })
+  }
+
+  request(requestId: bigint): SubscribeRequest {
+    const request = this.requests.get(requestId)
+    if (!(request instanceof SubscribeRequest)) throw new Error(`no SUBSCRIBE request ${requestId}`)
+    return request
+  }
+
+  end(requestId: bigint): void {
+    this.requests.delete(requestId)
+  }
+}
+
+export function cameraTuple(index: number): Tuple {
+  return Tuple.fromUtf8Path(`multiview/cam-${index}`)
+}

@@ -9,8 +9,8 @@ tiles on one WebTransport session. It uses MOQT draft-22, MSF-01 and LOC packagi
 - **One session for all views.** Each view is its own `MOQtailPlayer`, and all players share
   one MOQT session to the relay.
 - **Priority per view.** The main view's subscriptions run at SUBSCRIBER_PRIORITY 64, the tiles'
-  at 192 (lower is more important). The relay sends the main view's data first when the link
-  cannot carry everything.
+  at 192 (lower is more important). The relay orders its streams by priority; this has not been
+  measured under a bandwidth limit yet.
 - **Fast main-view switch with SWITCH_FROM.** The main view plays the 720p rendition (`high`),
   the tiles the 180p one (`low`). Selecting a tile switches both views with a SUBSCRIBE that
   carries SWITCH_FROM; the relay hands over at the next group (every 2 s).
@@ -79,12 +79,16 @@ group. In a burst of clicks, the swap in progress finishes first, then the last 
 ## Known limitations
 
 - **Priority shows only under congestion.** On a local relay every stream fits on the link, so
-  the main view and the tiles play the same. Limit the bandwidth between the relay and the
-  viewer to see the tiles degrade first.
+  the main view and the tiles play the same. A bandwidth limit between the relay and the viewer
+  is needed to see an effect; that test is not done yet.
 - **The player subscribes at a fixed priority.** The viewer changes each subscription's priority
   with REQUEST_UPDATE right after the relay accepts it. The relay applies a new priority to the
   streams it opens after that, so the first stream of a subscription can still go out at the
   default priority (128).
+- **A priority update can close the session in a narrow window.** The library's
+  `subscribeUpdate` closes the session when the request's stream is already closed. The viewer
+  skips cancelled and finished subscriptions, but a subscription that the player is cancelling
+  at that moment cannot be detected. All views then reconnect.
 - **One render group per catalog.** The player plays only the first render group of a catalog,
   so each camera has its own namespace and catalog.
 - **Demotion after promotion.** On a switch, the old main view leaves `high` only after the new

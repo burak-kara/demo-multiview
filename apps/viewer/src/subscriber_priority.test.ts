@@ -14,44 +14,17 @@
  * limitations under the License.
  */
 
-import type { ClientEvents, SubscribeUpdateOptions } from 'moqtail/client'
-import { FullTrackName, Tuple } from 'moqtail/model'
-import { Emitter } from 'moqtail/util'
+import { PublishDoneStatusCode, Tuple, type PublishDone } from 'moqtail/model'
 import { beforeEach, expect, test } from 'vitest'
 import { SubscriberPriority } from './subscriber_priority'
+import { cameraTuple, FakeClient } from './testing'
 
-const NAMESPACE = Tuple.fromUtf8Path('multiview/cam-1')
-
-class FakeClient extends Emitter<ClientEvents> {
-  readonly requests = new Map<bigint, unknown>()
-  readonly subscriptionAliasMap = new Map<bigint, bigint>()
-  readonly updates: SubscribeUpdateOptions[] = []
-
-  subscribeUpdate(args: SubscribeUpdateOptions): Promise<void> {
-    this.updates.push(args)
-    return Promise.resolve()
-  }
-
-  /** The player sends a SUBSCRIBE: the request is in flight, its alias not yet known. */
-  subscribe(requestId: bigint, name: string, namespace = NAMESPACE): void {
-    this.requests.set(requestId, {})
-    const fullTrackName = FullTrackName.tryNew(namespace, name)
-    this.emit('messagesent', { kind: 'subscribe', requestId, fullTrackName, parameters: {} } as never)
-  }
-
-  /** SUBSCRIBE_OK was handled, then a data stream of any track opened. */
-  accept(requestId: bigint): void {
-    this.subscriptionAliasMap.set(requestId, requestId + 100n)
-    this.dataHeader()
-  }
-
-  dataHeader(): void {
-    this.emit('dataevent', { kind: 'header', direction: 'in', stream: 'subgroup', streamId: 1, at: 0 })
-  }
-
-  end(requestId: bigint): void {
-    this.requests.delete(requestId)
-  }
+const NAMESPACE = cameraTuple(1)
+const PUBLISH_DONE: PublishDone = {
+  kind: 'publishDone',
+  statusCode: PublishDoneStatusCode.TrackEnded,
+  streamCount: 0n,
+  errorReason: '',
 }
 
 let client: FakeClient
@@ -66,7 +39,7 @@ beforeEach(() => {
 })
 
 test('sends REQUEST_UPDATE with the priority once the subscription is accepted, not before', async () => {
-  client.subscribe(4n, 'low')
+  client.subscribe(4n, 'low', NAMESPACE)
   client.dataHeader()
   expect(client.updates).toEqual([])
 
@@ -81,7 +54,7 @@ test('sends REQUEST_UPDATE with the priority once the subscription is accepted, 
 })
 
 test('ignores other namespaces and tracks outside the list', () => {
-  client.subscribe(2n, 'catalog')
+  client.subscribe(2n, 'catalog', NAMESPACE)
   client.subscribe(6n, 'low', Tuple.fromUtf8Path('multiview/cam-2'))
   client.accept(2n)
   client.accept(6n)
@@ -89,9 +62,9 @@ test('ignores other namespaces and tracks outside the list', () => {
 })
 
 test('setPriority updates live subscriptions and skips ended ones', () => {
-  client.subscribe(4n, 'low')
+  client.subscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
-  client.subscribe(8n, 'high')
+  client.subscribe(8n, 'high', NAMESPACE)
   client.accept(8n)
   client.end(4n)
   client.updates.length = 0
@@ -101,7 +74,7 @@ test('setPriority updates live subscriptions and skips ended ones', () => {
 })
 
 test('a subscription accepted after setPriority gets the new priority', () => {
-  client.subscribe(4n, 'high')
+  client.subscribe(4n, 'high', NAMESPACE)
   priority.setPriority(64)
   expect(client.updates).toEqual([])
 
@@ -111,13 +84,13 @@ test('a subscription accepted after setPriority gets the new priority', () => {
 
 test('detach stops tracking the client', () => {
   priority.detach()
-  client.subscribe(4n, 'low')
+  client.subscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
   expect(client.updates).toEqual([])
 })
 
 test('sends the update once SUBSCRIBE_OK is handled, without waiting for data', async () => {
-  client.subscribe(4n, 'high')
+  client.subscribe(4n, 'high', NAMESPACE)
 
   client.emit('messagereceived', {
     kind: 'subscribeOk',
@@ -126,9 +99,42 @@ test('sends the update once SUBSCRIBE_OK is handled, without waiting for data', 
     trackProperties: [],
   } as never)
   // The client records the alias while it handles the message, after the event
-  client.subscriptionAliasMap.set(4n, 104n)
+  client.recordAlias(4n, 104n)
   expect(client.updates).toEqual([])
 
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
+})
+
+test('skips subscriptions that are ending: cancelled, or done at the publisher', () => {
+  client.subscribe(4n, 'low', NAMESPACE)
+  client.accept(4n)
+  client.subscribe(8n, 'high', NAMESPACE)
+  client.accept(8n)
+  client.updates.length = 0
+
+  client.request(4n).isCanceled = true
+  client.request(8n).publishDone = PUBLISH_DONE
+  priority.setPriority(64)
+
+  expect(client.updates).toEqual([])
+})
+
+test('drops a waiting subscription that the publisher ended', () => {
+  client.subscribe(4n, 'low', NAMESPACE)
+  client.request(4n).publishDone = PUBLISH_DONE
+
+  client.accept(4n)
+
+  expect(client.updates).toEqual([])
+})
+
+test('does not update a request whose alias a newer request now holds', () => {
+  client.subscribe(4n, 'low', NAMESPACE)
+  client.subscriptionAliasMap.set(4n, 104n)
+  client.subscriptions.set(104n, { requestId: 6n })
+
+  client.dataHeader()
+
+  expect(client.updates).toEqual([])
 })
