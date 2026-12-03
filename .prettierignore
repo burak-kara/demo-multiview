@@ -1,0 +1,9 @@
+vendor/
+docs/
+node_modules/
+dist/
+.superpowers/
+relay/cert/
+package-lock.json
+CLAUDE.local.md
+.remember/

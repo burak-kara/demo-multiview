@@ -39,8 +39,14 @@ switching.
 
 ## Commands
 
-None yet: add the build, test and local-stack commands here as they appear.
-
+- `npm run build:moqtail`: build moqtail-ts into `vendor/moqtail/libs/moqtail-ts/dist` (run it
+  first, and again after a submodule bump), then `npm install`.
+- `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+- `npm run certs`: mkcert certificate in `relay/cert/` (once).
+- `npm run relay` / `npm run relay -- stop`: build and start the relay (`relay/relay.yaml`,
+  `127.0.0.1:4433`, log in `relay/relay.log`, PID in `relay/relay.pid`), or stop it by that PID.
+- `npm run dev:publisher`, `npm run dev:viewer`: the two Vite apps.
+- Chrome needs `chrome://flags/#webtransport-developer-mode`. Dial `127.0.0.1`, not `localhost`.
 - Stop test servers by the PID recorded at start (`$!`), never by port. Run the port check as its
   own command; if anything already listens on the test ports, report it and stop.
 
