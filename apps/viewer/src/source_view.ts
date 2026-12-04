@@ -61,8 +61,6 @@ export class SourceView {
   #player: MOQtailPlayer | undefined
   #state: SourceState = 'loading'
   #lastPriority: number | undefined
-  /** The last choice whose switch succeeded: where a failed switch returns to. */
-  #applied: Choice | undefined
   /** Settles when the running `apply` and those queued before it are done; never rejects. */
   #tail: Promise<void> = Promise.resolve()
   /** Counts `apply` calls: a queued call runs only if no newer call came after it. */
@@ -153,8 +151,9 @@ export class SourceView {
    * Applies `choice`: its priority, sent with REQUEST_UPDATE, then its rendition, pinned, which
    * switches with SWITCH_FROM. Calls run one at a time. A call queued behind a running one is
    * replaced by a newer call: it resolves, without effect, when the running one ends. When the
-   * switch fails, the priority and rendition of the last successful choice come back and the call
-   * rejects. After `destroy`, a call resolves without effect.
+   * switch fails, the priority and the rendition selection held before the call come back (the
+   * full selection before the first call) and the call rejects. After `destroy`, a call resolves
+   * without effect.
    */
   apply(choice: Choice): Promise<void> {
     if (this.#destroyed) return Promise.resolve()
@@ -189,27 +188,29 @@ export class SourceView {
     const source = this.#source()
     if (!source) throw new Error(`view ${this.sourceId} has no media source`)
     const previousPriority = this.#priority.priority
+    // The source keeps a new selection even when its switch fails, so the old one is restored
+    const previousSelection = source
+      .getRenditions()
+      .filter((r) => r.selected)
+      .map((r) => r.id)
     this.#priority.setPriority(choice.priority)
 
     try {
       await source.selectRenditions([choice.id])
-      this.#applied = choice
     } catch (error) {
       if (this.#destroyed) return
-      await this.#restore(source, previousPriority)
+      await this.#restore(source, previousPriority, previousSelection)
       throw error
     }
   }
 
-  /** Goes back to the last successful choice, or to the first priority when there is none. */
-  async #restore(source: MediaSourceElement, priority: number): Promise<void> {
+  /** Goes back to the priority and the rendition selection held before a failed switch. */
+  async #restore(source: MediaSourceElement, priority: number, selection: string[]): Promise<void> {
     this.#priority.setPriority(priority)
-    const applied = this.#applied
-    if (!applied) return
     try {
-      await source.selectRenditions([applied.id])
+      await source.selectRenditions(selection)
     } catch (error) {
-      logger.warn(LOG, `view ${this.sourceId} could not restore ${applied.id}`, error)
+      logger.warn(LOG, `view ${this.sourceId} could not restore ${selection.join(', ')}`, error)
     }
   }
 
