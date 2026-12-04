@@ -16,7 +16,7 @@
 
 import { beforeEach, expect, test } from 'vitest'
 import { TimelineModel } from '../timeline_model'
-import { delayToY, MvTimeline, timeToX } from './mv_timeline'
+import { delayScale, delayToY, MvTimeline, timeToX } from './mv_timeline'
 
 const NOW = 100_000
 
@@ -30,6 +30,24 @@ test('delayToY maps 0 to the bottom of the line area and the maximum to its top'
   expect(delayToY(0, 100, 10, 20)).toBe(30)
   expect(delayToY(100, 100, 10, 20)).toBe(10)
   expect(delayToY(50, 100, 10, 20)).toBe(20)
+})
+
+test('delayScale counts only the delays inside the window up to now, and has a floor', () => {
+  const lane = (delays: { at: number; delay: number }[]) => ({ delays }) as never
+  const lanes = [
+    lane([
+      { at: NOW - 30_000, delay: 900 },
+      { at: NOW - 5_000, delay: 120 },
+      { at: NOW + 1, delay: 700 },
+    ]),
+  ]
+  expect(delayScale(lanes, NOW, 20_000)).toBe(120)
+  expect(delayScale([lane([{ at: NOW, delay: 3 }])], NOW, 20_000)).toBe(50)
+})
+
+test('delayScale copes with more points than a call can spread', () => {
+  const delays = Array.from({ length: 200_000 }, (_, i) => ({ at: NOW - 1_000, delay: i }))
+  expect(delayScale([{ delays } as never], NOW, 20_000)).toBe(199_999)
 })
 
 test('delayToY clamps into the line area and copes with no maximum', () => {
