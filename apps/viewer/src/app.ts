@@ -279,7 +279,9 @@ export class MultiviewApp {
 
   /**
    * Creates and starts the view of `sourceId` (it replaces a view of the same id in place). Its
-   * place comes from the layout; its first choice is applied once it has started. Never rejects.
+   * place comes from the layout; its first choice is applied once it has started. The promise never
+   * rejects (a failed start is logged). `createView` and `addView` may throw: that is a bug of the
+   * caller, who checks the view count and the id first, so it is not caught.
    */
   #show(sourceId: string): Promise<void> {
     const view = this.#deps.createView(sourceId)
