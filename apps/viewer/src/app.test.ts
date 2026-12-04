@@ -1,0 +1,306 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { Tuple } from 'moqtail/model'
+import { Emitter } from 'moqtail/util'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { MultiviewApp, type ViewHandle } from './app'
+import { type DirectoryClient, SourceDirectory } from './discovery'
+import type { MvPlayer } from './elements/mv_player'
+import './elements/mv_player'
+import './elements/mv_view'
+import { preset, type Rect } from './grid'
+import type { Choice } from './ladder'
+import type { SourceState, SourceView, SourceViewEvents } from './source_view'
+import { FakeClient } from './testing'
+
+/** Typecheck: the real view satisfies what the app uses. */
+const _realView = (view: SourceView): ViewHandle => view
+void _realView
+
+const HIGH: Choice = { id: 'high', rank: 0, priority: 64 }
+const LOW: Choice = { id: 'low', rank: 1, priority: 192 }
+const SIX = ['cam-1', 'cam-2', 'cam-3', 'cam-4', 'cam-5', 'cam-6']
+
+/** A source view with a fixed ladder that records what the app asks of it. */
+class FakeView implements ViewHandle {
+  readonly element = document.createElement('mv-view')
+  readonly player = new Emitter<{ client: (client: DirectoryClient) => void }>()
+  readonly ladder = [
+    { id: 'high', height: 720 },
+    { id: 'low', height: 180 },
+  ]
+  readonly applied: Choice[] = []
+  readonly #events = new Emitter<SourceViewEvents>()
+  state: SourceState = 'loading'
+  left = false
+  destroyed = false
+
+  constructor(readonly sourceId: string) {
+    this.element.label = sourceId
+  }
+
+  on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.#events.on(event, listener)
+  }
+
+  start(): Promise<void> {
+    return Promise.resolve()
+  }
+
+  apply(choice: Choice): Promise<void> {
+    this.applied.push(choice)
+    return Promise.resolve()
+  }
+
+  markLeft(): void {
+    this.left = true
+    this.state = 'left'
+  }
+
+  destroy(): Promise<void> {
+    this.destroyed = true
+    return Promise.resolve()
+  }
+
+  fail(message: string): void {
+    this.state = 'error'
+    this.#events.emit('state', 'error', message)
+  }
+
+  switched(renditionId: string): void {
+    this.#events.emit('rendition', renditionId)
+  }
+}
+
+/** An app on a real player and directory, with fake views and a settable clock. */
+function rig(sources: string[]) {
+  const player = document.createElement('mv-player')
+  document.body.append(player)
+  const directory = new SourceDirectory(Tuple.fromUtf8Path('multiview'))
+  const created: FakeView[] = []
+  const createView = vi.fn((sourceId: string) => {
+    const view = new FakeView(sourceId)
+    created.push(view)
+    return view
+  })
+  const clock = { now: 0 }
+  const config = { relayUrl: 'moqt://127.0.0.1:4433', prefix: 'multiview', sources }
+  const app = new MultiviewApp(config, { player, directory, storage: localStorage, createView, now: () => clock.now })
+  /** The latest view made for `sourceId`. */
+  const view = (sourceId: string): FakeView => {
+    const found = created.findLast((v) => v.sourceId === sourceId)
+    if (!found) throw new Error(`no view for ${sourceId}`)
+    return found
+  }
+  return { app, player, directory, created, createView, clock, view }
+}
+
+/** Lets pending promises and the directory's subscription settle. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+const ids = (player: MvPlayer) => [...player.querySelectorAll('mv-view')].map((v) => v.label)
+
+beforeEach(() => {
+  localStorage.clear()
+  document.body.replaceChildren()
+})
+
+test('start shows the named sources in the preset and applies their choices', async () => {
+  const { app, player, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  expect(app.layout).toEqual(
+    new Map([
+      ['cam-1', { x: 0, y: 0, w: 6, h: 6 }],
+      ['cam-2', { x: 6, y: 0, w: 6, h: 6 }],
+    ]),
+  )
+  expect(ids(player)).toEqual(['cam-1', 'cam-2'])
+  expect(view('cam-1').applied).toEqual([HIGH])
+  expect(view('cam-2').applied).toEqual([HIGH])
+  expect(app.touched).toBe(false)
+})
+
+test('an overlapping request is rejected and changes nothing', async () => {
+  const { app, player, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const before = app.layout
+  const setLayout = vi.spyOn(player, 'setLayout')
+  app.request('cam-1', { x: 4, y: 0, w: 6, h: 6 })
+  expect(app.layout).toEqual(before)
+  expect(setLayout).toHaveBeenCalledWith(before)
+  expect(view('cam-1').applied).toEqual([HIGH])
+  expect(app.touched).toBe(false)
+})
+
+test('a resize that changes the rank applies once; one that keeps it applies nothing', async () => {
+  const { app, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  app.request('cam-1', { x: 0, y: 0, w: 4, h: 4 })
+  expect(view('cam-1').applied).toEqual([HIGH, LOW])
+  app.request('cam-1', { x: 0, y: 0, w: 4, h: 3 })
+  expect(view('cam-1').applied).toEqual([HIGH, LOW])
+  expect(app.layout.get('cam-1')).toEqual({ x: 0, y: 0, w: 4, h: 3 })
+  expect(view('cam-2').applied).toEqual([HIGH])
+  expect(app.touched).toBe(true)
+})
+
+test('announced sources join until the user changes the layout, then are only listed', async () => {
+  const { app, player, view } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-1')
+  client.announce('multiview', 'cam-2')
+  client.announce('multiview', 'cam-3')
+  await settle()
+  expect(app.layout).toEqual(preset(['cam-1', 'cam-2', 'cam-3']))
+  // One NAMESPACE at a time: cam-2 first joins as a half, then moves to a 4×2 slot
+  expect(view('cam-1').applied).toEqual([HIGH])
+  expect(view('cam-2').applied).toEqual([HIGH, LOW])
+  expect(view('cam-3').applied).toEqual([LOW])
+  expect(app.touched).toBe(false)
+
+  app.request('cam-3', { x: 0, y: 4, w: 4, h: 2 })
+  expect(app.touched).toBe(true)
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  client.announce('multiview', 'cam-4')
+  await settle()
+  expect([...app.layout.keys()]).toEqual(['cam-1', 'cam-2', 'cam-3'])
+  expect(ids(player)).toEqual(['cam-1', 'cam-2', 'cam-3'])
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-4'], false, false)
+})
+
+test('a seventh source is not added and a shown source is not added twice', async () => {
+  const six = rig(SIX)
+  await six.app.start()
+  const client = new FakeClient()
+  six.view('cam-1').player.emit('client', client)
+  await settle()
+  const setAvailable = vi.spyOn(six.player, 'setAvailable')
+  for (const id of [...SIX, 'cam-7']) client.announce('multiview', id)
+  await settle()
+  expect([...six.app.layout.keys()]).toEqual(SIX)
+  expect(six.createView).toHaveBeenCalledTimes(6)
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-7'], true, true)
+
+  document.body.replaceChildren()
+  const one = rig(['cam-1'])
+  await one.app.start()
+  one.directory.emit('change', ['cam-1', 'cam-2', 'cam-2', 'cam-1'])
+  await settle()
+  expect(one.createView.mock.calls.map(([id]) => id)).toEqual(['cam-1', 'cam-2'])
+  expect(ids(one.player)).toEqual(['cam-1', 'cam-2'])
+})
+
+test('NAMESPACE_DONE for a shown source marks it left and keeps it', async () => {
+  const { app, player, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const a = new FakeClient()
+  view('cam-1').player.emit('client', a)
+  await settle()
+  a.announce('multiview', 'cam-1')
+  a.announce('multiview', 'cam-2')
+  a.withdraw('multiview', 'cam-2')
+  expect(view('cam-2').left).toBe(true)
+  expect(view('cam-1').left).toBe(false)
+  expect([...app.layout.keys()]).toEqual(['cam-1', 'cam-2'])
+  expect(ids(player)).toEqual(['cam-1', 'cam-2'])
+
+  // A reconnect starts the list again from empty: that is not NAMESPACE_DONE
+  view('cam-1').player.emit('client', new FakeClient())
+  await settle()
+  expect(view('cam-1').left).toBe(false)
+})
+
+test('the switch delay runs from the request to the matching rendition event', async () => {
+  const { app, player, view, clock } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const setSwitchDelay = vi.spyOn(player, 'setSwitchDelay')
+  app.request('cam-2', { x: 6, y: 0, w: 6, h: 2 })
+  clock.now = 1000
+  app.request('cam-2', { x: 6, y: 0, w: 6, h: 6 })
+  expect(view('cam-2').applied).toEqual([HIGH, LOW, HIGH])
+  clock.now = 1500
+  view('cam-2').switched('low')
+  view('cam-1').switched('high')
+  expect(setSwitchDelay).not.toHaveBeenCalled()
+  clock.now = 2210
+  view('cam-2').switched('high')
+  view('cam-2').switched('high')
+  expect(setSwitchDelay).toHaveBeenCalledTimes(1)
+  expect(setSwitchDelay).toHaveBeenCalledWith(1210, 720)
+})
+
+test('the directory follows the shared client: once per instance', async () => {
+  const { app, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const a = new FakeClient()
+  const b = new FakeClient()
+  // Every player emits the one shared client, in the same tick
+  view('cam-1').player.emit('client', a)
+  view('cam-2').player.emit('client', a)
+  view('cam-1').player.emit('client', a)
+  await settle()
+  expect(a.namespacePrefixes).toEqual(['/multiview'])
+
+  view('cam-2').player.emit('client', b)
+  await settle()
+  expect(b.namespacePrefixes).toEqual(['/multiview'])
+  expect(a.cancelCount).toBe(1)
+})
+
+test('when every view fails, the error shows and retry recreates the views', async () => {
+  const { app, player, view, createView } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const setError = vi.spyOn(player, 'setError')
+  const [first, second] = [view('cam-1'), view('cam-2')]
+  first.fail('session lost')
+  expect(setError).not.toHaveBeenCalled()
+  second.fail('timeout')
+  expect(setError).toHaveBeenLastCalledWith('session lost')
+
+  const before = app.layout
+  player.dispatchEvent(new CustomEvent('retryrequest', { bubbles: true }))
+  await settle()
+  expect(createView.mock.calls.map(([id]) => id)).toEqual(['cam-1', 'cam-2', 'cam-1', 'cam-2'])
+  expect(first.destroyed && second.destroyed).toBe(true)
+  expect(app.layout).toEqual(before)
+  expect(setError).toHaveBeenLastCalledWith(undefined)
+  expect(view('cam-1')).not.toBe(first)
+  expect(view('cam-1').applied).toEqual([HIGH])
+  expect(ids(player)).toEqual(['cam-1', 'cam-2'])
+})
+
+test('add places at the first free spot; removing the last view still offers its source', async () => {
+  const { app, player, directory, view } = rig(['cam-1'])
+  await app.start()
+  directory.emit('change', ['cam-1'])
+  app.request('cam-1', { x: 0, y: 0, w: 8, h: 4 })
+  app.add('cam-9')
+  expect(app.layout.get('cam-9')).toEqual<Rect>({ x: 8, y: 0, w: 4, h: 2 })
+  await settle()
+  expect(view('cam-9').applied).toEqual([LOW])
+
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  app.remove('cam-9')
+  app.remove('cam-1')
+  expect(view('cam-1').destroyed).toBe(true)
+  expect(app.layout.size).toBe(0)
+  expect(ids(player)).toEqual([])
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-1'], false, false)
+})

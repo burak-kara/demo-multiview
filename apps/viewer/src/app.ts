@@ -1,0 +1,353 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { logger } from 'moqtail/util'
+import type { ViewerConfig } from './config'
+import type { DirectoryClient, SourceDirectory } from './discovery'
+import type { MvPlayer } from './elements/mv_player'
+import type { MvView } from './elements/mv_view'
+import { canPlace, freeSpot, type Layout, MAX_VIEWS, preset, type Rect } from './grid'
+import { type Choice, choose, type RenditionInfo } from './ladder'
+import { layoutKey, restoreLayout, saveLayout } from './layout_store'
+import type { SourceState, SourceViewEvents } from './source_view'
+
+const LOG = 'viewer/app'
+
+/** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
+export interface ClientSource {
+  on(event: 'client', listener: (client: DirectoryClient) => void): void
+}
+
+/** What the app uses of a {@link SourceView}; tests give a fake. */
+export interface ViewHandle {
+  readonly sourceId: string
+  readonly element: MvView
+  readonly state: SourceState
+  readonly ladder: readonly RenditionInfo[]
+  /** Exists once `start` is called. */
+  readonly player: ClientSource
+  on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void
+  start(): Promise<void>
+  apply(choice: Choice): Promise<void>
+  markLeft(): void
+  destroy(): Promise<void>
+}
+
+/** What {@link MultiviewApp} works with. */
+export interface AppDeps {
+  player: MvPlayer
+  directory: SourceDirectory
+  /** Where the layout is kept between visits; `undefined` when the page has no usable storage. */
+  storage: Storage | undefined
+  createView(sourceId: string): ViewHandle
+  /** Milliseconds, for the switch delay. */
+  now(): number
+}
+
+/** A rendition switch that a resize started, until its first frame. */
+interface PendingSwitch {
+  readonly renditionId: string
+  readonly height: number
+  readonly at: number
+}
+
+const detail = <T>(event: Event): T => (event as CustomEvent<T>).detail
+
+const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladder.find((r) => r.id === id)?.height ?? 0
+
+/**
+ * The viewer: one to six source views in one `<mv-player>`, all on the players' one shared
+ * client.
+ *
+ * - The sources of `?sources=` start in the saved layout of those sources, else the preset.
+ * - The directory follows the shared client: SUBSCRIBE_NAMESPACE on its first instance and again
+ *   on each new one (a reconnect).
+ * - Until the user first adds, removes, moves or resizes a view, every announced source joins (up
+ *   to six) and the preset is applied again; after that, new sources are only offered by "+".
+ * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
+ * - A layout change applies a new choice to a view only when its rendition or priority changes;
+ *   the switch delay runs from the resize to the first `rendition` event of the new rendition.
+ * - When every view is in `error`, the player shows the first error and a retry, which recreates
+ *   the failed views in place.
+ */
+export class MultiviewApp {
+  readonly #config: ViewerConfig
+  readonly #deps: AppDeps
+  readonly #views = new Map<string, ViewHandle>()
+  readonly #errors = new Map<string, string>()
+  /** The last choice applied to each view (not the ABR state the view reports). */
+  readonly #choices = new Map<string, Choice>()
+  readonly #pending = new Map<string, PendingSwitch>()
+  #layout: Layout = new Map()
+  /** The directory's last list, since the current client was attached. */
+  #announced: readonly string[] = []
+  #client: DirectoryClient | undefined
+  #touched = false
+  #errorShown = false
+  #started = false
+
+  constructor(config: ViewerConfig, deps: AppDeps) {
+    this.#config = config
+    this.#deps = deps
+  }
+
+  /** Source id to rect, for every shown view. */
+  get layout(): Layout {
+    return new Map(this.#layout)
+  }
+
+  /** True after the user first added, removed, moved or resized a view. */
+  get touched(): boolean {
+    return this.#touched
+  }
+
+  /** Shows the sources of the config and follows the player and the directory. Resolves once those views have started (or failed). */
+  async start(): Promise<void> {
+    if (this.#started) return
+    this.#started = true
+    this.#listen()
+    const ids = this.#config.sources
+    const runs = ids.map((id) => this.#show(id))
+    this.#commit(this.#restore(ids) ?? preset(ids))
+    this.#updateAvailable()
+    await Promise.all(runs)
+  }
+
+  /**
+   * Adds the view of `sourceId` in the first free spot. Into an empty player that the user has
+   * not changed yet, it is the first open (as with `?sources=`): the preset, and the layout stays
+   * untouched. Does nothing for a shown source, at six views or with no free spot.
+   */
+  add(sourceId: string): void {
+    if (this.#views.has(sourceId) || this.#views.size >= MAX_VIEWS) return
+    if (this.#views.size === 0 && !this.#touched) {
+      void this.#show(sourceId)
+      this.#commit(preset([sourceId]))
+    } else {
+      const rect = freeSpot(this.#layout)
+      if (!rect) return
+      this.#touched = true
+      void this.#show(sourceId)
+      this.#commit(new Map(this.#layout).set(sourceId, rect))
+    }
+    this.#updateAvailable()
+  }
+
+  /** Removes the view of `sourceId` and destroys its player; nothing else moves. */
+  remove(sourceId: string): void {
+    const view = this.#views.get(sourceId)
+    if (!view) return
+    this.#touched = true
+    this.#forget(sourceId)
+    this.#views.delete(sourceId)
+    this.#deps.player.removeView(sourceId)
+    const layout = new Map(this.#layout)
+    layout.delete(sourceId)
+    this.#commit(layout)
+    void view.destroy()
+    this.#updateAvailable()
+    this.#showError()
+  }
+
+  /**
+   * Moves or resizes the view of `sourceId` to `rect`. A rect outside the grid, below 2×2 or over
+   * another view is refused: the player goes back to the current layout. An accepted rect is saved
+   * and applies the view's new choice when it changed.
+   */
+  request(sourceId: string, rect: Rect): void {
+    const view = this.#views.get(sourceId)
+    if (!view) return
+    if (!canPlace(this.#layout, sourceId, rect)) {
+      this.#deps.player.setLayout(this.#layout)
+      return
+    }
+    this.#touched = true
+    this.#commit(new Map(this.#layout).set(sourceId, { ...rect }))
+    const choice = this.#choose(view)
+    if (choice) {
+      this.#pending.set(sourceId, {
+        renditionId: choice.id,
+        height: heightOf(view.ladder, choice.id),
+        at: this.#deps.now(),
+      })
+    }
+    this.#updateAvailable()
+  }
+
+  /** Applies the preset to the shown views. */
+  reset(): void {
+    this.#commit(preset([...this.#views.keys()]))
+    for (const view of this.#views.values()) this.#choose(view)
+    this.#updateAvailable()
+  }
+
+  #listen(): void {
+    const { player, directory } = this.#deps
+    player.addEventListener('layoutrequest', (event) => {
+      const { sourceId, rect } = detail<{ sourceId: string; rect: Rect }>(event)
+      this.request(sourceId, rect)
+    })
+    player.addEventListener('removerequest', (event) => this.remove(detail<{ sourceId: string }>(event).sourceId))
+    player.addEventListener('addrequest', (event) => this.add(detail<{ sourceId: string }>(event).sourceId))
+    player.addEventListener('resetrequest', () => this.reset())
+    player.addEventListener('retryrequest', () => this.#retry())
+    directory.on('change', (sources) => this.#onDirectory(sources))
+  }
+
+  /**
+   * Creates and starts the view of `sourceId` (it replaces a view of the same id in place). Its
+   * place comes from the layout; its first choice is applied once it has started. Never rejects.
+   */
+  #show(sourceId: string): Promise<void> {
+    const view = this.#deps.createView(sourceId)
+    this.#views.set(sourceId, view)
+    this.#deps.player.addView(view.element, sourceId)
+    this.#deps.player.setEmpty(undefined)
+    view.on('state', (state, message) => this.#onState(view, state, message))
+    view.on('rendition', (renditionId) => this.#onRendition(view, renditionId))
+    const run = view.start()
+    // The player exists once start is called; it emits `client` only after it connects
+    view.player.on('client', this.#onClient)
+    return run.then(
+      () => void this.#choose(view),
+      (error: unknown) => logger.warn(LOG, `view ${sourceId} did not start`, error),
+    )
+  }
+
+  /** Recreates the views in `error` in place and hides the error. */
+  #retry(): void {
+    for (const [sourceId, view] of [...this.#views]) {
+      if (view.state !== 'error') continue
+      this.#forget(sourceId)
+      this.#deps.player.removeView(sourceId)
+      void view.destroy()
+      void this.#show(sourceId)
+    }
+    this.#deps.player.setLayout(this.#layout)
+    this.#errorShown = false
+    this.#deps.player.setError(undefined)
+  }
+
+  /**
+   * Applies the choice for the view's current rect when it differs from the last one applied.
+   * Returns it, or `undefined` when nothing was applied (no rect, ladder not known yet, or no
+   * change). A failed apply is logged and forgotten, so a later layout change tries again.
+   */
+  #choose(view: ViewHandle): Choice | undefined {
+    const { sourceId } = view
+    const rect = this.#layout.get(sourceId)
+    if (this.#views.get(sourceId) !== view || !rect || view.ladder.length === 0) return undefined
+    const choice = choose(view.ladder, rect)
+    const previous = this.#choices.get(sourceId)
+    if (previous?.id === choice.id && previous.priority === choice.priority) return undefined
+    this.#choices.set(sourceId, choice)
+    view.apply(choice).catch((error: unknown) => {
+      logger.warn(LOG, `view ${sourceId} did not switch to ${choice.id}`, error)
+      if (this.#choices.get(sourceId) !== choice) return
+      if (previous) this.#choices.set(sourceId, previous)
+      else this.#choices.delete(sourceId)
+      if (this.#pending.get(sourceId)?.renditionId === choice.id) this.#pending.delete(sourceId)
+    })
+    return choice
+  }
+
+  readonly #onClient = (client: DirectoryClient): void => {
+    // Every player emits the same shared instance: only a new one (a reconnect) is attached
+    if (client === this.#client) return
+    this.#client = client
+    // The directory lists the new client's namespaces from empty; that is no NAMESPACE_DONE
+    this.#announced = []
+    this.#deps.directory
+      .attach(client)
+      .catch((error: unknown) => logger.warn(LOG, 'SUBSCRIBE_NAMESPACE was not sent', error))
+  }
+
+  #onDirectory(sources: readonly string[]): void {
+    const previous = new Set(this.#announced)
+    this.#announced = [...new Set(sources)]
+    for (const [sourceId, view] of this.#views) {
+      if (previous.has(sourceId) && !this.#announced.includes(sourceId)) view.markLeft()
+    }
+    if (!this.#touched) {
+      const joining = this.#announced
+        .filter((id) => !this.#views.has(id))
+        .slice(0, Math.max(MAX_VIEWS - this.#views.size, 0))
+      if (joining.length > 0) {
+        for (const id of joining) void this.#show(id)
+        this.reset()
+        return
+      }
+    }
+    this.#updateAvailable()
+  }
+
+  #onState(view: ViewHandle, state: SourceState, message: string | undefined): void {
+    if (this.#views.get(view.sourceId) !== view) return
+    if (state === 'error') this.#errors.set(view.sourceId, message ?? 'Error')
+    else this.#errors.delete(view.sourceId)
+    this.#showError()
+  }
+
+  #onRendition(view: ViewHandle, renditionId: string): void {
+    const { sourceId } = view
+    const pending = this.#pending.get(sourceId)
+    if (this.#views.get(sourceId) !== view || pending?.renditionId !== renditionId) return
+    this.#pending.delete(sourceId)
+    this.#deps.player.setSwitchDelay(this.#deps.now() - pending.at, pending.height)
+  }
+
+  /** Shows the first error while every view is in `error`; hides it otherwise. */
+  #showError(): void {
+    const views = [...this.#views.values()]
+    const failed = views.length > 0 && views.every((view) => view.state === 'error')
+    if (failed) {
+      this.#errorShown = true
+      this.#deps.player.setError(this.#errors.get(views[0]!.sourceId) ?? 'Error')
+    } else if (this.#errorShown) {
+      this.#errorShown = false
+      this.#deps.player.setError(undefined)
+    }
+  }
+
+  #forget(sourceId: string): void {
+    this.#choices.delete(sourceId)
+    this.#pending.delete(sourceId)
+    this.#errors.delete(sourceId)
+  }
+
+  #commit(layout: Layout): void {
+    this.#layout = layout
+    this.#deps.player.setLayout(layout)
+    const { storage } = this.#deps
+    if (storage) saveLayout(storage, layoutKey(this.#config.prefix), layout)
+  }
+
+  #restore(ids: readonly string[]): Layout | undefined {
+    const { storage } = this.#deps
+    if (!storage || ids.length === 0) return undefined
+    try {
+      return restoreLayout(storage, layoutKey(this.#config.prefix), ids)
+    } catch (error) {
+      logger.warn(LOG, 'the saved layout could not be read', error)
+      return undefined
+    }
+  }
+
+  #updateAvailable(): void {
+    const ids = this.#announced.filter((id) => !this.#views.has(id))
+    this.#deps.player.setAvailable(ids, this.#views.size >= MAX_VIEWS, freeSpot(this.#layout) === undefined)
+  }
+}
