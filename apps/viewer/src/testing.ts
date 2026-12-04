@@ -21,7 +21,7 @@ import {
   type MOQtailRequest,
   type SubscribeUpdateOptions,
 } from 'moqtail/client'
-import { FullTrackName, Tuple } from 'moqtail/model'
+import { FullTrackName, Tuple, type Setup } from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
 
 /** A `MOQtailClient` stand-in for `SubscriberPriority`: the maps it reads and the events it follows. */
@@ -34,6 +34,8 @@ export class FakeClient extends Emitter<ClientEvents> {
   readonly namespacePrefixes: string[] = []
   /** How many namespace subscriptions were cancelled. */
   cancelCount = 0
+  /** The server's SETUP, as the real client keeps it after `init()`. */
+  serverSetup?: Setup
   /** The answer to SUBSCRIBE_NAMESPACE; REQUEST_OK when unset. */
   namespaceReply?: 'requestOk' | 'requestError'
 
