@@ -35,8 +35,8 @@ const OK_ANSWERED = new Set<Message['kind']>([
   'subscribeTracks',
   'publishNamespace',
 ])
-/** Requests that wait for a reply of any kind. */
-const REPLIED = new Set<Message['kind']>([...OK_ANSWERED, 'subscribe', 'fetch'])
+/** Requests that wait for a reply of any kind (FETCH_OK is not paired, so a FETCH is left out). */
+const REPLIED = new Set<Message['kind']>([...OK_ANSWERED, 'subscribe'])
 
 /** A request that was sent and waits for its reply. */
 interface Waiting {
@@ -51,10 +51,17 @@ interface Update {
   reply?: LogRow
 }
 
-/** A SUBSCRIBE the viewer sent, kept to notice its end. */
+/** A source and track of the namespace prefix. */
 interface Sent {
   sourceId: string
   track: string
+}
+
+/** A SUBSCRIBE the viewer sent: its row, to pair its SUBSCRIBE_OK, and whether it was seen accepted. */
+interface Subscription {
+  row: LogRow
+  track: Sent | undefined
+  accepted: boolean
 }
 
 /**
@@ -68,7 +75,8 @@ export class WireLogFeed {
   readonly #onEnded: ((sourceId: string, track: string, at: number) => void) | undefined
   readonly #waiting = new Map<bigint, Waiting>()
   readonly #updates: Update[] = []
-  readonly #sent = new Map<bigint, Sent>()
+  /** Every SUBSCRIBE sent, until it ends. Ambiguous replies do not clear it. */
+  readonly #subscriptions = new Map<bigint, Subscription>()
   #client: WireLogClient | undefined
   #origin: number | undefined
   #timer: ReturnType<typeof setInterval> | undefined
@@ -105,7 +113,7 @@ export class WireLogFeed {
     this.#client = undefined
     this.#waiting.clear()
     this.#updates.length = 0
-    this.#sent.clear()
+    this.#subscriptions.clear()
   }
 
   /**
@@ -132,10 +140,8 @@ export class WireLogFeed {
     })
     if (message.kind === 'subscribe') {
       const track = this.#trackOf(message.fullTrackName)
-      if (track) {
-        row.sourceId = track.sourceId
-        this.#sent.set(message.requestId, track)
-      }
+      if (track) row.sourceId = track.sourceId
+      this.#subscriptions.set(message.requestId, { row, track, accepted: false })
     }
     if (message.kind === 'requestUpdate' && message.parameters.subscriberPriority !== undefined) {
       this.#updates.push({ row, priority: message.parameters.subscriberPriority })
@@ -159,7 +165,11 @@ export class WireLogFeed {
         this.#pairReply(row, (kind) => OK_ANSWERED.has(kind))
         return
       case 'requestError':
-        this.#pairReply(row, () => true)
+        {
+          const requestId = this.#pairReply(row, () => true)
+          if (requestId !== undefined) this.#subscriptions.delete(requestId)
+          return
+        }
         return
     }
   }
@@ -167,25 +177,27 @@ export class WireLogFeed {
   /** Pairs SUBSCRIBE_OK `row` through its alias, once the client has recorded it. */
   #pairSubscribeOk(row: LogRow, alias: bigint): void {
     const requestId = this.#client?.subscriptions.get(alias)?.requestId
-    const waiting = requestId === undefined ? undefined : this.#waiting.get(requestId)
-    if (requestId === undefined || !waiting) return
+    const subscription = requestId === undefined ? undefined : this.#subscriptions.get(requestId)
+    if (requestId === undefined || !subscription) return
     this.#waiting.delete(requestId)
-    this.#pair(row, waiting.row)
+    subscription.accepted = true
+    this.#pair(row, subscription.row)
   }
 
   /** Pairs a REQUEST_OK or REQUEST_ERROR with the one request waiting; an ambiguous reply clears the set. */
-  #pairReply(row: LogRow, answers: (kind: Message['kind']) => boolean): void {
+  #pairReply(row: LogRow, answers: (kind: Message['kind']) => boolean): bigint | undefined {
     const candidates = [...this.#waiting].filter(([, waiting]) => answers(waiting.kind))
     const [candidate] = candidates
     if (candidates.length !== 1 || !candidate) {
       if (candidates.length > 1) this.#waiting.clear()
-      return
+      return undefined
     }
     const [requestId, waiting] = candidate
     this.#waiting.delete(requestId)
     this.#pair(row, waiting.row)
     const update = this.#updates.find((entry) => entry.row === waiting.row)
     if (update) update.reply = row
+    return requestId
   }
 
   #pair(reply: LogRow, request: LogRow): void {
@@ -198,10 +210,17 @@ export class WireLogFeed {
   #checkEnded(): void {
     const client = this.#client
     if (!client) return
-    for (const [requestId, { sourceId, track }] of this.#sent) {
+    const aliased = new Set([...client.subscriptions.values()].map((subscription) => subscription.requestId))
+    for (const [requestId, subscription] of this.#subscriptions) {
       const request = client.requests.get(requestId)
+      if (aliased.has(requestId)) subscription.accepted = true
       if (request && !(request instanceof SubscribeRequest && request.isCanceled)) continue
-      this.#sent.delete(requestId)
+      this.#subscriptions.delete(requestId)
+      this.#waiting.delete(requestId)
+      // A SUBSCRIBE never seen accepted was refused or cancelled before its reply: no note.
+      const { track } = subscription
+      if (!subscription.accepted || !track) continue
+      const { sourceId } = track
       const publisher = request instanceof SubscribeRequest && request.publishDone !== undefined
       const row = this.#add({
         direction: 'note',
@@ -209,9 +228,9 @@ export class WireLogFeed {
         requestId,
         sourceId,
         approximate: true,
-        text: `req ${requestId} ${sourceId}/${track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
+        text: `req ${requestId} ${sourceId}/${track.track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
       })
-      this.#onEnded?.(sourceId, track, row.at)
+      this.#onEnded?.(sourceId, track.track, row.at)
     }
   }
 
