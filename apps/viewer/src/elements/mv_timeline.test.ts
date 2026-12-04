@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { TimelineModel } from '../timeline_model'
-import { delayScale, delayToY, MvTimeline, timeToX } from './mv_timeline'
+import { delayScale, delayToY, MvTimeline, readPalette, timeToX } from './mv_timeline'
 
 const NOW = 100_000
 
@@ -115,4 +115,79 @@ test('hovering a lane dispatches hoversource with its source, leaving clears it'
   canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: 5000 }))
   canvas.dispatchEvent(new MouseEvent('pointerleave'))
   expect(seen).toEqual(['cam-1', undefined])
+})
+
+const stub = (tokens: Record<string, string>, fontFamily = '') => ({
+  getPropertyValue: (name: string) => tokens[name] ?? '',
+  fontFamily,
+})
+
+test('readPalette passes CSS colour tokens through unchanged, oklch included', () => {
+  const palette = readPalette(
+    stub({ '--rendition-high': ' oklch(62.3% 0.214 259.815) ', '--text': 'oklch(92.2% 0 none)' }, 'ui-monospace'),
+  )
+  expect(palette.high).toBe('oklch(62.3% 0.214 259.815)')
+  expect(palette.text).toBe('oklch(92.2% 0 none)')
+  expect(palette.font).toBe('ui-monospace')
+})
+
+test('readPalette falls back to the Tailwind 4.3.5 values when a token is not set', () => {
+  expect(readPalette(stub({}))).toEqual({
+    text: 'oklch(92.2% 0 none)',
+    muted: 'oklch(70.8% 0 none)',
+    hairline: 'oklch(26.9% 0 none)',
+    high: 'oklch(62.3% 0.214 259.815)',
+    mid: 'oklch(82.8% 0.111 230.318)',
+    low: 'oklch(72.3% 0.219 149.579)',
+    delay: 'oklch(76.9% 0.188 70.08)',
+    delayHigh: 'oklch(63.7% 0.237 25.331)',
+    highlight: 'oklch(75% 0.183 55.934)',
+    font: 'monospace',
+  })
+})
+
+interface Fill {
+  fillStyle: unknown
+  globalAlpha: unknown
+}
+
+/** A 2D context that records the `fillStyle` and `globalAlpha` of each `fillRect`. */
+function recordingContext(): { ctx: CanvasRenderingContext2D; fills: Fill[] } {
+  const props: Fill = { fillStyle: '#000000', globalAlpha: 1 }
+  const stack: Fill[] = []
+  const fills: Fill[] = []
+  const methods: Record<string, (...args: unknown[]) => unknown> = {
+    save: () => void stack.push({ ...props }),
+    restore: () => {
+      const saved = stack.pop()
+      if (saved) Object.assign(props, saved)
+    },
+    fillRect: () => void fills.push({ ...props }),
+    measureText: () => ({ width: 0 }),
+  }
+  const ctx = new Proxy({} as Record<string, unknown>, {
+    get: (store, name: string) =>
+      methods[name] ?? (name in props ? props[name as keyof Fill] : (store[name] ?? (() => undefined))),
+    set: (store, name: string, value) => {
+      if (name in props) props[name as keyof Fill] = value
+      else store[name] = value
+      return true
+    },
+  })
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, fills }
+}
+
+test('the highlight wash is the highlight token at 16 % alpha, then full alpha again', async () => {
+  const { ctx, fills } = recordingContext()
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never)
+  const element = timeline()
+  const model = new TimelineModel({ timeOrigin: 0 })
+  model.marker('cam-1', 'high', performance.now(), 'SUBSCRIBE')
+  element.model = model
+  element.highlight('cam-1')
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  const wash = fills.findIndex((fill) => fill.fillStyle === 'oklch(75% 0.183 55.934)')
+  expect(fills[wash]).toEqual({ fillStyle: 'oklch(75% 0.183 55.934)', globalAlpha: 0.16 })
+  expect(fills[wash + 1]).toEqual({ fillStyle: 'oklch(75% 0.183 55.934)', globalAlpha: 1 })
+  spy.mockRestore()
 })
