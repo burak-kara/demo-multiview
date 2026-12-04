@@ -102,7 +102,7 @@ test('setLayout places views by grid-area and keeps the same elements', () => {
 
 test('keys select, move, resize and remove', () => {
   const { element, a, b } = twoViews()
-  const selections = listen<{ sourceId: string | undefined }>(element, 'selectionchange')
+  const selections = listen<{ sourceId: string | undefined }>(element, 'viewselect')
   const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
   const removals = listen<{ sourceId: string }>(element, 'removerequest')
 
@@ -292,7 +292,7 @@ test('dragging a view body previews whole cells and requests once on release', (
 test('dragging the handle resizes; a click without a drag selects', () => {
   const { element, a, b } = framed()
   const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
-  const selections = listen<{ sourceId: string | undefined }>(element, 'selectionchange')
+  const selections = listen<{ sourceId: string | undefined }>(element, 'viewselect')
 
   const handle = a.querySelector('.resize-handle')!
   pointer(handle, 'pointerdown', 600, 600)
@@ -319,4 +319,23 @@ test('a pointerdown on a view remove button starts no drag', () => {
 
   expect(outline.hasAttribute('hidden')).toBe(true)
   expect(layouts).toHaveLength(0)
+})
+
+test('removing the pressed view mid-drag ends the drag; a later drag works', () => {
+  const { element, a, b } = framed()
+  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
+  const outline = element.querySelector<HTMLElement>('.outline')!
+
+  pointer(a, 'pointerdown', 100, 100)
+  pointer(a, 'pointermove', 300, 100)
+  expect(outline.hasAttribute('hidden')).toBe(false)
+  element.removeView('cam-1')
+  expect(outline.hasAttribute('hidden')).toBe(true)
+  pointer(b, 'pointerup', 300, 100)
+  expect(layouts).toHaveLength(0)
+
+  pointer(b, 'pointerdown', 700, 100)
+  pointer(b, 'pointermove', 600, 100)
+  pointer(b, 'pointerup', 600, 100)
+  expect(layouts).toEqual([{ sourceId: 'cam-2', rect: { x: 5, y: 0, w: 6, h: 6 } }])
 })
