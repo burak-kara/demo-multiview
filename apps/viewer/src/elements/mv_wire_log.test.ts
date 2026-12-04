@@ -45,6 +45,7 @@ test('rows render with type and text', async () => {
   expect(rows()[1]?.textContent).toContain('cam-1/high prio 64')
   expect(rows()[1]?.querySelector('.dir')?.textContent).toBe('→')
   expect(rows()[0]?.classList.contains('note')).toBe(true)
+  expect(rows()[1]?.querySelector('.type')?.getAttribute('title')).toBe('SUBSCRIBE')
 })
 
 test('rows added later are appended, and a changed row is redrawn', async () => {

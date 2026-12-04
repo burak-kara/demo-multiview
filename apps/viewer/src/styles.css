@@ -560,7 +560,8 @@ mv-wire-log .rows {
 
 mv-wire-log .row {
   display: grid;
-  grid-template-columns: 6ch 1.5ch 18ch minmax(0, 1fr);
+  /* 20ch fits the longest type, SUBSCRIBE_NAMESPACE (19 characters) */
+  grid-template-columns: 6ch 1.5ch 20ch minmax(0, 1fr);
   gap: 0 0.75ch;
   padding: 0.05rem 0.6rem;
   font-variant-numeric: tabular-nums;
