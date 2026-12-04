@@ -60,7 +60,7 @@ function element<K extends keyof HTMLElementTagNameMap>(
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
  * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
- * `removerequest {sourceId}`, `addrequest {sourceId}`, `selectionchange {sourceId}`,
+ * `removerequest {sourceId}`, `addrequest {sourceId}`, `viewselect {sourceId}`,
  * `resetrequest`, `retryrequest`.
  *
  * Moving or resizing a view only changes its `grid-area`; its element and canvas stay.
@@ -131,6 +131,10 @@ export class MvPlayer extends HTMLElement {
     entry.view.removeEventListener('removerequest', entry.onRemove)
     entry.view.remove()
     this.#views.delete(sourceId)
+    if (this.#press?.sourceId === sourceId) {
+      this.#press = undefined
+      this.#outline.hidden = true
+    }
     if (this.#selected === sourceId) this.select(undefined)
   }
 
@@ -176,7 +180,7 @@ export class MvPlayer extends HTMLElement {
     if (next === this.#selected) return
     this.#selected = next
     for (const [id, { view }] of this.#views) view.selected = id === next
-    this.#dispatch('selectionchange', { sourceId: next })
+    this.#dispatch('viewselect', { sourceId: next })
   }
 
   #build(): void {
