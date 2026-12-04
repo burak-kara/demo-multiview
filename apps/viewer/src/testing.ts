@@ -24,6 +24,31 @@ export class FakeClient extends Emitter<ClientEvents> {
   readonly subscriptionAliasMap = new Map<bigint, bigint>()
   readonly subscriptions = new Map<bigint, { requestId: bigint }>()
   readonly updates: SubscribeUpdateOptions[] = []
+  /** The prefixes of each SUBSCRIBE_NAMESPACE sent, as paths. */
+  readonly namespacePrefixes: string[] = []
+  /** How many namespace subscriptions were cancelled. */
+  cancelCount = 0
+  /** The answer to SUBSCRIBE_NAMESPACE; REQUEST_OK when unset. */
+  namespaceReply?: 'requestOk' | 'requestError'
+
+  subscribeNamespace(prefix: Tuple): Promise<{ response: { kind: string }; cancel(): Promise<void> }> {
+    this.namespacePrefixes.push(prefix.toUtf8Path())
+    const cancel = () => {
+      this.cancelCount += 1
+      return Promise.resolve()
+    }
+    return Promise.resolve({ response: { kind: this.namespaceReply ?? 'requestOk' }, cancel })
+  }
+
+  /** A NAMESPACE arrives for `prefix`/`suffix`. */
+  announce(prefix: string, suffix: string): void {
+    this.emit('peernamespace', Tuple.fromUtf8Path(prefix), Tuple.fromUtf8Path(suffix))
+  }
+
+  /** A NAMESPACE_DONE arrives for `prefix`/`suffix`. */
+  withdraw(prefix: string, suffix: string): void {
+    this.emit('peernamespacedone', Tuple.fromUtf8Path(prefix), Tuple.fromUtf8Path(suffix))
+  }
 
   subscribeUpdate(args: SubscribeUpdateOptions): Promise<void> {
     this.updates.push(args)
