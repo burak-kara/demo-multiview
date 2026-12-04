@@ -185,3 +185,19 @@ test('ended keeps the first end until new data revives the lane', () => {
   expect(model.ended('cam-1', 'high', 50)).toBe(false)
   expect(model.lanes(60)[0]?.endedAt).toBe(10)
 })
+
+test('ended is false for a lane that does not exist and does not create it', () => {
+  const model = new TimelineModel({ timeOrigin: 0 })
+  expect(model.ended('cam-1', 'high', 10)).toBe(false)
+  expect(model.lanes(20)).toEqual([])
+})
+
+test('new data after an end clears it, so the lane can end again', () => {
+  const model = new TimelineModel({ timeOrigin: 0 })
+  model.marker('cam-1', 'high', 1, 'SUBSCRIBE')
+  expect(model.ended('cam-1', 'high', 10)).toBe(true)
+  model.header(header(1, 20), cam1)
+  expect(model.lanes(25)[0]?.endedAt).toBeUndefined()
+  expect(model.ended('cam-1', 'high', 30)).toBe(true)
+  expect(model.lanes(35)[0]?.endedAt).toBe(30)
+})
