@@ -200,6 +200,7 @@ export class MvWireLog extends HTMLElement {
     const type = document.createElement('span')
     type.className = 'type'
     type.textContent = row.type
+    type.title = row.type
     const detail = document.createElement('span')
     detail.className = 'detail'
     element.append(time, dir, type, detail)
