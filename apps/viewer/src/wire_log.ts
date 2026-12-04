@@ -182,9 +182,9 @@ export class WireLog {
     return sourceId === undefined ? [...rows] : rows.filter((row) => row.sourceId === sourceId)
   }
 
-  /** The shown rows as text, one line each: `ms  →|←  TYPE  text`. */
-  toText(): string {
-    return this.rows()
+  /** The shown rows as text, one line each: `ms  →|←  TYPE  text`; with `sourceId`, only that source's rows. */
+  toText(sourceId?: string): string {
+    return this.rows(sourceId)
       .map((row) => {
         const arrow = row.direction === 'out' ? '→' : row.direction === 'in' ? '←' : '·'
         const parts = [`${row.approximate ? '≈' : ''}${Math.round(row.at)}`, arrow, row.type]
