@@ -217,9 +217,7 @@ mv-view .label,
 mv-view .badge {
   position: absolute;
   padding: 0.05rem 0.4rem;
-  background: rgb(15 23 42 / 0.75);
-  font-size: 0.875rem;
-  @apply rounded-md font-mono;
+  @apply rounded-md bg-neutral-950/75 font-mono text-xs text-neutral-100;
   white-space: nowrap;
 }
 
@@ -231,7 +229,8 @@ mv-view .label {
   inset-inline-start: 0.35rem;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* The view less: the label's start, a gap, a badge of up to 10 characters, and × with its gaps. */
+  /* The view less: the label's start, a gap, a badge of up to 10 characters, and × with its gaps
+     (ch is the label's own 0.45rem monospace character). */
   max-inline-size: max(calc(100% - 10ch - 3.65rem), 0px);
 }
 
@@ -255,8 +254,8 @@ mv-player[badges-hidden] mv-view .badge {
    up to ×, the badge takes a row of its own below × (never beside it), left-aligned; all stay
    inside the view. One row needs W >= label start and padding (0.35rem + 0.8rem) + 8 label
    characters + a badge of 10 characters (+ 0.8rem padding) + the badge's offset and × (2.25rem
-   + gap): about 18ch + 4.45rem = 13.9rem with a 0.525rem monospace character. 15rem keeps
-   a margin. */
+   + gap): 18ch + 4.45rem = 12.55rem with a 0.45rem monospace character (`text-xs` is 0.75rem,
+   a monospace character 0.6 of it). 15rem keeps a margin. */
 @container (inline-size < 15rem) {
   mv-view .label {
     max-inline-size: calc(100% - 2.85rem);
@@ -300,14 +299,9 @@ mv-view .remove {
   block-size: var(--remove-size);
   padding: 0;
   border: 0;
-  background: rgb(15 23 42 / 0.75);
   line-height: 1;
   cursor: pointer;
-  @apply rounded-full;
-}
-
-mv-view .remove:hover {
-  background: var(--card);
+  @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
 }
 
 mv-view .resize-handle {
@@ -332,8 +326,8 @@ mv-view .resize-handle {
 mv-player .outline {
   z-index: 2;
   border: 2px dashed var(--highlight);
-  background: rgb(251 146 60 / 0.12);
   pointer-events: none;
+  @apply bg-orange-400/12;
 }
 
 /* Overlays and the control bar are appended before the views: they need an explicit stacking. */
@@ -372,60 +366,72 @@ mv-player .source-name {
   @apply rounded-md border border-neutral-700/80 bg-neutral-900 px-2 py-1 font-mono text-xs text-neutral-200 transition-colors focus:border-blue-500/60;
 }
 
-/* The control bar overlays the frame's bottom; only its controls take the pointer, so the views
+/* The control bar is a pill over the frame's bottom, as in the MOQtail player: the Video.js
+   10.3.0 default video skin (Apache-2.0), with `neutral-950/75` for its background so the text
+   keeps its contrast over a bright frame. Only its controls take the pointer, so the views
    under it can still be dragged. */
 mv-player .controls {
   position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
+  inset-inline: 0.5rem;
+  inset-block-end: 0.5rem;
   z-index: 4;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 0.25rem 0.75rem;
-  padding: 1.5rem 0.5rem 0.4rem;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
-  font-size: 0.875rem;
+  padding: 0.25rem;
+  backdrop-filter: blur(16px) saturate(125%);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-white) 6%, transparent);
   pointer-events: none;
+  @apply rounded-full bg-neutral-950/75 text-xs;
 }
 
 mv-player .controls > * {
   pointer-events: auto;
 }
 
+/* MOQtail apps/client-js/src/lib/videojs.css `.media-live-button` (Apache-2.0, The MOQtail
+   Authors): layout, weight, case and tracking; the dot is always at the live edge, so it is
+   always `--live`. The size is `text-xs`: the skin's 0.6875rem is under the 12 px floor. */
 mv-player .live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.75rem;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 mv-player .live::before {
-  content: '● ';
-  color: var(--live);
+  content: '';
+  flex-shrink: 0;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 9999px;
+  background-color: var(--live);
 }
 
 mv-player .delay {
-  @apply font-mono;
-  font-variant-numeric: tabular-nums;
+  @apply font-mono text-neutral-300 tabular-nums;
 }
 
 mv-player .reset {
   margin-inline-start: auto;
 }
 
-/* The control bar's buttons and the menu options keep their look until their own restyle. */
-mv-player .controls button,
-mv-player .add-option {
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--border);
-  background: var(--card);
+/* The control bar's buttons: Video.js 10.3.0 default video skin (Apache-2.0), transparent
+   pills with a white wash on hover. */
+mv-player .controls button {
+  block-size: 2rem;
+  border: 0;
+  background: transparent;
   cursor: pointer;
-  transition: background-color 120ms;
-  @apply rounded-lg;
-}
-
-mv-player .controls button:hover,
-mv-player .add-option:hover {
-  background: var(--border);
+  transition:
+    background-color 0.15s cubic-bezier(0, 0, 0.2, 1),
+    color 0.15s cubic-bezier(0, 0, 0.2, 1);
+  @apply rounded-full px-3 text-xs hover:bg-white/10;
 }
 
 /* MOQtail apps/dashboard/src/index.css: `.btn`, the secondary button; Open and Retry add
@@ -448,27 +454,28 @@ mv-player .badges[aria-pressed='false'] {
 
 mv-player .add-menu {
   position: absolute;
-  inset-block-end: 100%;
+  inset-block-end: calc(100% + 0.5rem);
   inset-inline-end: 0.5rem;
   z-index: 5;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
   min-inline-size: 12rem;
-  padding: 0.4rem;
-  border: 1px solid var(--border);
-  background: var(--card);
-  @apply rounded-xl;
+  @apply rounded-xl border border-white/8 bg-neutral-900 p-1.5 shadow-2xl;
 }
 
 mv-player .add-option {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
   text-align: start;
-  @apply font-mono;
+  transition: background-color 0.15s cubic-bezier(0, 0, 0.2, 1);
+  @apply rounded-lg px-3 py-1.5 font-mono text-xs text-neutral-200 hover:bg-white/10;
 }
 
 mv-player .add-note {
   margin: 0;
-  color: var(--muted);
+  @apply text-neutral-400;
 }
 
 /* Right column: the data timeline, then the wire log (Tasks 9 and 11 define their elements). */
