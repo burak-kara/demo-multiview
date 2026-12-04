@@ -576,7 +576,7 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
     await app.start()
     const client = new FakeClient()
     view('cam-1').player.connect(client)
-    clock.now = performance.now()
+    clock.now = 4321
     client.subscribe(7n, 'high', cameraTuple(1))
     client.accept(7n)
     client.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
@@ -584,7 +584,35 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
     vi.advanceTimersByTime(100)
     const lane = lanes(model).find((l) => l.key === 'cam-1/high')
     expect(lane?.markers.map((marker) => marker.label)).toContain('ENDED')
-    expect(lane?.endedAt).toBeDefined()
+    expect(lane?.endedAt).toBe(clock.now)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('a subscription the publisher ended keeps its PUBLISH_DONE end, with no ENDED marker', async () => {
+  vi.useFakeTimers()
+  try {
+    const { app, model, view, clock } = rig(['cam-1'])
+    await app.start()
+    const client = new FakeClient()
+    view('cam-1').player.connect(client)
+    client.subscribe(7n, 'high', cameraTuple(1))
+    client.accept(7n)
+    client.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
+    client.emit(
+      'peerpublishdone',
+      { kind: 'publishDone', statusCode: 0, streamCount: 0n, errorReason: '' } as never,
+      7n,
+    )
+    const done = lanes(model).find((l) => l.key === 'cam-1/high')?.endedAt
+    expect(done).toBeDefined()
+    clock.now = 99_999
+    client.requests.delete(7n)
+    vi.advanceTimersByTime(100)
+    const lane = lanes(model).find((l) => l.key === 'cam-1/high')
+    expect(lane?.endedAt).toBe(done)
+    expect(lane?.markers.map((marker) => marker.label)).not.toContain('ENDED')
   } finally {
     vi.useRealTimers()
   }

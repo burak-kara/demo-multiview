@@ -159,10 +159,17 @@ export class TimelineModel {
     this.#lane(sourceId, track, at).markers.push({ at, label })
   }
 
-  /** The subscription of a lane ended at `at`. Does nothing for an unknown lane. */
-  ended(sourceId: string, track: string, at: number): void {
+  /**
+   * The subscription of a lane ended at `at`. The first end stands until new data revives the
+   * lane, so a later report of the same end does not move it. Does nothing for an unknown lane.
+   * Returns false when the lane had ended already.
+   */
+  ended(sourceId: string, track: string, at: number): boolean {
     const lane = this.#lanes.get(laneKey(sourceId, track))
-    if (lane) lane.endedAt = at
+    if (!lane) return true
+    if (lane.endedAt !== undefined) return false
+    lane.endedAt = at
+    return true
   }
 
   /**
