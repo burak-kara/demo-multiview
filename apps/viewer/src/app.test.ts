@@ -23,6 +23,7 @@ import type { MvPlayer } from './elements/mv_player'
 import './elements/mv_player'
 import './elements/mv_view'
 import { preset, type Rect } from './grid'
+import { layoutKey } from './layout_store'
 import type { Choice } from './ladder'
 import type { SourceState, SourceView, SourceViewEvents } from './source_view'
 import { FakeClient } from './testing'
@@ -34,6 +35,14 @@ void _realView
 const HIGH: Choice = { id: 'high', rank: 0, priority: 64 }
 const LOW: Choice = { id: 'low', rank: 1, priority: 192 }
 const SIX = ['cam-1', 'cam-2', 'cam-3', 'cam-4', 'cam-5', 'cam-6']
+const KEY = layoutKey('multiview')
+
+/** Saves `entries` as an earlier visit would have; returns the stored text. */
+function seed(entries: [string, Rect][]): string {
+  const text = JSON.stringify(entries)
+  localStorage.setItem(KEY, text)
+  return text
+}
 
 /** A source view with a fixed ladder that records what the app asks of it. */
 class FakeView implements ViewHandle {
@@ -303,4 +312,58 @@ test('add places at the first free spot; removing the last view still offers its
   expect(app.layout.size).toBe(0)
   expect(ids(player)).toEqual([])
   expect(setAvailable).toHaveBeenLastCalledWith(['cam-1'], false, false)
+})
+
+test('start restores the saved layout and leaves the saved rects as they are', async () => {
+  const saved = seed([
+    ['cam-1', { x: 0, y: 0, w: 4, h: 2 }],
+    ['cam-2', { x: 4, y: 0, w: 4, h: 2 }],
+    ['cam-3', { x: 8, y: 0, w: 4, h: 2 }],
+  ])
+  const { app, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  expect([...app.layout]).toEqual([
+    ['cam-1', { x: 0, y: 0, w: 4, h: 2 }],
+    ['cam-2', { x: 4, y: 0, w: 4, h: 2 }],
+  ])
+  expect(view('cam-1').applied).toEqual([LOW])
+  expect(localStorage.getItem(KEY)).toBe(saved)
+})
+
+test('a page opened without sources leaves the saved layout intact', async () => {
+  const saved = seed([['cam-1', { x: 0, y: 0, w: 4, h: 2 }]])
+  const { app } = rig([])
+  await app.start()
+  expect(localStorage.getItem(KEY)).toBe(saved)
+})
+
+test('a layout the user did not make is not saved; reset applies and saves the preset', async () => {
+  const { app, player, view } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect(localStorage.getItem(KEY)).toBeNull()
+
+  app.request('cam-2', { x: 6, y: 0, w: 6, h: 2 })
+  player.dispatchEvent(new CustomEvent('resetrequest', { bubbles: true }))
+  expect([...app.layout]).toEqual([...preset(['cam-1', 'cam-2'])])
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([...preset(['cam-1', 'cam-2'])])
+})
+
+test('a restored layout counts as touched: announced sources are only listed', async () => {
+  seed([['cam-1', { x: 0, y: 0, w: 6, h: 6 }]])
+  const { app, player, view } = rig(['cam-1'])
+  await app.start()
+  expect(app.touched).toBe(true)
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect([...app.layout.keys()]).toEqual(['cam-1'])
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false, false)
 })

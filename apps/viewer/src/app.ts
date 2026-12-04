@@ -72,7 +72,8 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  * The viewer: one to six source views in one `<mv-player>`, all on the players' one shared
  * client.
  *
- * - The sources of `?sources=` start in the saved layout of those sources, else the preset.
+ * - The sources of `?sources=` start in the saved layout of those sources, else the preset. A
+ *   restored layout counts as the user's (touched). Only the user's layouts are saved.
  * - The directory follows the shared client: SUBSCRIBE_NAMESPACE on its first instance and again
  *   on each new one (a reconnect).
  * - Until the user first adds, removes, moves or resizes a view, every announced source joins (up
@@ -109,7 +110,7 @@ export class MultiviewApp {
     return new Map(this.#layout)
   }
 
-  /** True after the user first added, removed, moved or resized a view. */
+  /** True after the user first added, removed, moved or resized a view, or once a saved layout was restored. */
   get touched(): boolean {
     return this.#touched
   }
@@ -121,7 +122,10 @@ export class MultiviewApp {
     this.#listen()
     const ids = this.#config.sources
     const runs = ids.map((id) => this.#show(id))
-    this.#commit(this.#restore(ids) ?? preset(ids))
+    const restored = this.#restore(ids)
+    // A restored layout is the user's, from an earlier visit: announced sources do not join it
+    if (restored) this.#touched = true
+    this.#place(restored ?? preset(ids))
     this.#updateAvailable()
     await Promise.all(runs)
   }
@@ -135,13 +139,14 @@ export class MultiviewApp {
     if (this.#views.has(sourceId) || this.#views.size >= MAX_VIEWS) return
     if (this.#views.size === 0 && !this.#touched) {
       void this.#show(sourceId)
-      this.#commit(preset([sourceId]))
+      this.#place(preset([sourceId]))
     } else {
       const rect = freeSpot(this.#layout)
       if (!rect) return
       this.#touched = true
       void this.#show(sourceId)
-      this.#commit(new Map(this.#layout).set(sourceId, rect))
+      this.#place(new Map(this.#layout).set(sourceId, rect))
+      this.#save()
     }
     this.#updateAvailable()
   }
@@ -156,7 +161,8 @@ export class MultiviewApp {
     this.#deps.player.removeView(sourceId)
     const layout = new Map(this.#layout)
     layout.delete(sourceId)
-    this.#commit(layout)
+    this.#place(layout)
+    this.#save()
     void view.destroy()
     this.#updateAvailable()
     this.#showError()
@@ -175,7 +181,8 @@ export class MultiviewApp {
       return
     }
     this.#touched = true
-    this.#commit(new Map(this.#layout).set(sourceId, { ...rect }))
+    this.#place(new Map(this.#layout).set(sourceId, { ...rect }))
+    this.#save()
     const choice = this.#choose(view)
     if (choice) {
       this.#pending.set(sourceId, {
@@ -187,11 +194,10 @@ export class MultiviewApp {
     this.#updateAvailable()
   }
 
-  /** Applies the preset to the shown views. */
+  /** Applies the preset to the shown views and saves it. */
   reset(): void {
-    this.#commit(preset([...this.#views.keys()]))
-    for (const view of this.#views.values()) this.#choose(view)
-    this.#updateAvailable()
+    this.#applyPreset()
+    this.#save()
   }
 
   #listen(): void {
@@ -287,7 +293,7 @@ export class MultiviewApp {
         .slice(0, Math.max(MAX_VIEWS - this.#views.size, 0))
       if (joining.length > 0) {
         for (const id of joining) void this.#show(id)
-        this.reset()
+        this.#applyPreset()
         return
       }
     }
@@ -328,11 +334,22 @@ export class MultiviewApp {
     this.#errors.delete(sourceId)
   }
 
-  #commit(layout: Layout): void {
+  /** The preset of the shown views. */
+  #applyPreset(): void {
+    this.#place(preset([...this.#views.keys()]))
+    for (const view of this.#views.values()) this.#choose(view)
+    this.#updateAvailable()
+  }
+
+  #place(layout: Layout): void {
     this.#layout = layout
     this.#deps.player.setLayout(layout)
+  }
+
+  /** Saves the layout; only one the user made (add, remove, move, resize, reset). */
+  #save(): void {
     const { storage } = this.#deps
-    if (storage) saveLayout(storage, layoutKey(this.#config.prefix), layout)
+    if (storage) saveLayout(storage, layoutKey(this.#config.prefix), this.#layout)
   }
 
   #restore(ids: readonly string[]): Layout | undefined {
