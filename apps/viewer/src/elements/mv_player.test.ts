@@ -1,0 +1,322 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { expect, test, vi } from 'vitest'
+import type { Rect } from '../grid'
+import './mv_view'
+import type { MvView } from './mv_view'
+import { MvPlayer } from './mv_player'
+
+function player(): MvPlayer {
+  const element = document.createElement('mv-player')
+  document.body.append(element)
+  return element
+}
+
+function view(label: string): MvView {
+  const element = document.createElement('mv-view')
+  element.label = label
+  return element
+}
+
+function listen<T>(target: EventTarget, type: string): T[] {
+  const details: T[] = []
+  target.addEventListener(type, (event) => details.push((event as CustomEvent<T>).detail))
+  return details
+}
+
+function press(target: HTMLElement, key: string, init: KeyboardEventInit = {}): void {
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+}
+
+function pointer(target: Element, type: string, x: number, y: number): void {
+  target.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0 }))
+}
+
+function twoViews(): { element: MvPlayer; a: MvView; b: MvView } {
+  const element = player()
+  const a = view('cam-1')
+  const b = view('cam-2')
+  element.addView(a, 'cam-1')
+  element.addView(b, 'cam-2')
+  element.setLayout(
+    new Map([
+      ['cam-1', { x: 0, y: 0, w: 6, h: 6 }],
+      ['cam-2', { x: 6, y: 0, w: 6, h: 6 }],
+    ]),
+  )
+  return { element, a, b }
+}
+
+const gridArea = (element: HTMLElement): string => element.style.getPropertyValue('grid-area')
+
+test('mv-player is defined once, takes focus and holds the control bar', () => {
+  const element = player()
+  expect(element).toBeInstanceOf(MvPlayer)
+  expect(element.getAttribute('tabindex')).toBe('0')
+  document.body.append(element)
+  expect(element.querySelectorAll('.controls')).toHaveLength(1)
+})
+
+test('setLayout places views by grid-area and keeps the same elements', () => {
+  const element = player()
+  const a = view('cam-1')
+  const b = view('cam-2')
+  const canvasA = a.canvas
+  element.addView(a, 'cam-1')
+  element.addView(b, 'cam-2')
+  const first = new Map<string, Rect>([
+    ['cam-1', { x: 0, y: 0, w: 8, h: 4 }],
+    ['cam-2', { x: 8, y: 0, w: 4, h: 2 }],
+  ])
+  element.setLayout(first)
+  expect(gridArea(a)).toBe('1 / 1 / span 4 / span 8')
+  expect(gridArea(b)).toBe('1 / 9 / span 2 / span 4')
+
+  element.setLayout(
+    new Map([
+      ['cam-1', first.get('cam-2')!],
+      ['cam-2', first.get('cam-1')!],
+    ]),
+  )
+
+  expect(gridArea(a)).toBe('1 / 9 / span 2 / span 4')
+  expect(gridArea(b)).toBe('1 / 1 / span 4 / span 8')
+  expect([...element.querySelectorAll('mv-view')]).toEqual([a, b])
+  expect(a.canvas).toBe(canvasA)
+  expect(a.querySelector('canvas')).toBe(canvasA)
+})
+
+test('keys select, move, resize and remove', () => {
+  const { element, a, b } = twoViews()
+  const selections = listen<{ sourceId: string | undefined }>(element, 'selectionchange')
+  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
+  const removals = listen<{ sourceId: string }>(element, 'removerequest')
+
+  press(element, '2')
+  expect(selections).toEqual([{ sourceId: 'cam-2' }])
+  expect(element.selected).toBe('cam-2')
+  expect(b.selected).toBe(true)
+  expect(a.selected).toBe(false)
+
+  press(element, 'ArrowLeft')
+  expect(layouts).toEqual([{ sourceId: 'cam-2', rect: { x: 5, y: 0, w: 6, h: 6 } }])
+  press(element, 'ArrowRight') // already at the right edge: nothing to request
+  press(element, 'ArrowDown', { shiftKey: true }) // already at full height: nothing to request
+  expect(layouts).toHaveLength(1)
+  press(element, 'ArrowUp', { shiftKey: true })
+  expect(layouts[1]).toEqual({ sourceId: 'cam-2', rect: { x: 6, y: 0, w: 6, h: 5 } })
+
+  press(element, 'Delete')
+  expect(removals).toEqual([{ sourceId: 'cam-2' }])
+
+  press(element, 'Escape')
+  expect(element.selected).toBeUndefined()
+  expect(selections.at(-1)).toEqual({ sourceId: undefined })
+  expect(b.selected).toBe(false)
+})
+
+test('keys do nothing without a selection or from inside a control', () => {
+  const { element } = twoViews()
+  const layouts = listen(element, 'layoutrequest')
+  const removals = listen(element, 'removerequest')
+
+  press(element, 'ArrowRight')
+  press(element, 'Delete')
+  expect(layouts).toHaveLength(0)
+  expect(removals).toHaveLength(0)
+
+  element.select('cam-1')
+  press(element.querySelector<HTMLElement>('.reset')!, 'Delete')
+  expect(removals).toHaveLength(0)
+})
+
+test('a view remove button reports a bubbling removerequest with the source id', () => {
+  const { element, a } = twoViews()
+  const removals = listen<{ sourceId: string }>(document.body, 'removerequest')
+
+  a.querySelector<HTMLButtonElement>('.remove')!.click()
+  expect(removals).toEqual([{ sourceId: 'cam-1' }])
+
+  element.removeView('cam-1')
+  a.dispatchEvent(new Event('removerequest'))
+  expect(removals).toHaveLength(1)
+  expect(a.isConnected).toBe(false)
+})
+
+test('the player takes at most six views and one view per source', () => {
+  const element = player()
+  for (let i = 1; i <= 6; i++) element.addView(view(`cam-${i}`), `cam-${i}`)
+  expect(() => element.addView(view('cam-7'), 'cam-7')).toThrow('at most 6')
+  element.removeView('cam-6')
+  expect(() => element.addView(view('cam-1'), 'cam-1')).toThrow('already')
+})
+
+test('removing the selected view clears the selection', () => {
+  const { element } = twoViews()
+  element.select('cam-1')
+  element.removeView('cam-1')
+  expect(element.selected).toBeUndefined()
+})
+
+test('the + menu hides at six views and reports no free space', () => {
+  const element = player()
+  const button = element.querySelector<HTMLButtonElement>('.add')!
+  expect(button.textContent).toBe('+ view')
+
+  element.setAvailable(['cam-7'], true, false)
+  expect(button.hasAttribute('hidden')).toBe(true)
+
+  element.setAvailable(['cam-3'], false, true)
+  expect(button.hasAttribute('hidden')).toBe(false)
+  expect(element.querySelector('.add-menu')!.textContent).toContain('No free space: shrink or remove a view')
+})
+
+test('choosing a source in the + menu requests it', () => {
+  const element = player()
+  const adds = listen<{ sourceId: string }>(element, 'addrequest')
+  element.setAvailable(['cam-3', 'cam-4'], false, false)
+  element.querySelector<HTMLButtonElement>('.add')!.click()
+  const menu = element.querySelector<HTMLElement>('.add-menu')!
+  expect(menu.hasAttribute('hidden')).toBe(false)
+
+  menu.querySelectorAll('button')[1]!.click()
+
+  expect(adds).toEqual([{ sourceId: 'cam-4' }])
+  expect(menu.hasAttribute('hidden')).toBe(true)
+})
+
+test('setSwitchDelay formats seconds', () => {
+  const element = player()
+  element.setSwitchDelay(1210, 720)
+  expect(element.querySelector('.delay')!.textContent).toBe('last resize → first 720p frame: 1.21 s')
+})
+
+test('the badges toggle sets badges-hidden and reset layout asks for a reset', () => {
+  const element = player()
+  const resets = listen(element, 'resetrequest')
+  const toggle = element.querySelector<HTMLButtonElement>('.badges')!
+
+  toggle.click()
+  expect(element.hasAttribute('badges-hidden')).toBe(true)
+  toggle.click()
+  expect(element.hasAttribute('badges-hidden')).toBe(false)
+
+  element.querySelector<HTMLButtonElement>('.reset')!.click()
+  expect(resets).toHaveLength(1)
+})
+
+test('the fullscreen button fullscreens the player', () => {
+  const element = player()
+  const request = vi.fn(() => Promise.resolve())
+  element.requestFullscreen = request
+  element.querySelector<HTMLButtonElement>('.fullscreen')!.click()
+  expect(request).toHaveBeenCalledOnce()
+})
+
+test('the error overlay shows the message and Retry asks again', () => {
+  const element = player()
+  const retries = listen(element, 'retryrequest')
+  const overlay = element.querySelector<HTMLElement>('.error')!
+  expect(overlay.hasAttribute('hidden')).toBe(true)
+
+  element.setError('Connection failed')
+  expect(overlay.hasAttribute('hidden')).toBe(false)
+  expect(overlay.textContent).toContain('Connection failed')
+  overlay.querySelector('button')!.click()
+  expect(retries).toHaveLength(1)
+
+  element.setError(undefined)
+  expect(overlay.hasAttribute('hidden')).toBe(true)
+})
+
+test('the empty state shows a message and requests the typed source', () => {
+  const element = player()
+  const adds = listen<{ sourceId: string }>(element, 'addrequest')
+  const empty = element.querySelector<HTMLElement>('.empty')!
+  expect(empty.hasAttribute('hidden')).toBe(true)
+
+  element.setEmpty('Open the viewer link from the publisher')
+  expect(empty.hasAttribute('hidden')).toBe(false)
+  expect(empty.textContent).toContain('Open the viewer link from the publisher')
+
+  const field = empty.querySelector<HTMLInputElement>('input')!
+  field.value = ' cam-9 '
+  empty.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  expect(adds).toEqual([{ sourceId: 'cam-9' }])
+
+  element.setEmpty(undefined)
+  expect(empty.hasAttribute('hidden')).toBe(true)
+})
+
+/** A player whose frame is 1200×600 px: one cell is 100×100 px. */
+function framed(): { element: MvPlayer; a: MvView; b: MvView } {
+  const result = twoViews()
+  result.element.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
+  return result
+}
+
+test('dragging a view body previews whole cells and requests once on release', () => {
+  const { element, a } = framed()
+  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
+  const outline = element.querySelector<HTMLElement>('.outline')!
+  expect(outline.hasAttribute('hidden')).toBe(true)
+
+  pointer(a, 'pointerdown', 100, 100)
+  pointer(a, 'pointermove', 102, 101) // under the 4 px threshold
+  expect(outline.hasAttribute('hidden')).toBe(true)
+  pointer(a, 'pointermove', 190, 100) // 90 px = 0.9 cell, rounds to 1
+  expect(outline.hasAttribute('hidden')).toBe(false)
+  expect(gridArea(outline)).toBe('1 / 2 / span 6 / span 6')
+  expect(layouts).toHaveLength(0)
+  pointer(a, 'pointerup', 190, 100)
+
+  expect(layouts).toEqual([{ sourceId: 'cam-1', rect: { x: 1, y: 0, w: 6, h: 6 } }])
+  expect(outline.hasAttribute('hidden')).toBe(true)
+  expect(gridArea(a)).toBe('1 / 1 / span 6 / span 6') // the app, not the player, applies it
+})
+
+test('dragging the handle resizes; a click without a drag selects', () => {
+  const { element, a, b } = framed()
+  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
+  const selections = listen<{ sourceId: string | undefined }>(element, 'selectionchange')
+
+  const handle = a.querySelector('.resize-handle')!
+  pointer(handle, 'pointerdown', 600, 600)
+  pointer(handle, 'pointermove', 400, 400) // -2 cells each way
+  pointer(handle, 'pointerup', 400, 400)
+  expect(layouts).toEqual([{ sourceId: 'cam-1', rect: { x: 0, y: 0, w: 4, h: 4 } }])
+  expect(selections).toHaveLength(0)
+
+  pointer(b, 'pointerdown', 700, 100)
+  pointer(b, 'pointerup', 700, 100)
+  expect(selections).toEqual([{ sourceId: 'cam-2' }])
+  expect(layouts).toHaveLength(1)
+})
+
+test('a pointerdown on a view remove button starts no drag', () => {
+  const { element, a } = framed()
+  const layouts = listen(element, 'layoutrequest')
+  const outline = element.querySelector<HTMLElement>('.outline')!
+  const remove = a.querySelector('.remove')!
+
+  pointer(remove, 'pointerdown', 100, 100)
+  pointer(remove, 'pointermove', 400, 400)
+  pointer(remove, 'pointerup', 400, 400)
+
+  expect(outline.hasAttribute('hidden')).toBe(true)
+  expect(layouts).toHaveLength(0)
+})

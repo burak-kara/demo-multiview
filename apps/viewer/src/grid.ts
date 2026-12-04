@@ -34,7 +34,8 @@ export interface Rect {
 /** Source id to rect. */
 export type Layout = ReadonlyMap<string, Rect>
 
-type Key = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'
+/** Arrow keys that move or resize a view. */
+export type ArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'
 
 /** Rects of the preset layouts, in order: one 8×4 slot, then five 4×2 slots. */
 const SLOTS: readonly Rect[] = [
@@ -129,7 +130,7 @@ export function dragged(start: Rect, mode: 'move' | 'resize', dCol: number, dRow
 }
 
 /** `rect` moved (or, with `resize`, resized) by one cell in the arrow key's direction. */
-export function keyed(rect: Rect, key: Key, resize: boolean): Rect {
+export function keyed(rect: Rect, key: ArrowKey, resize: boolean): Rect {
   const dCol = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0
   const dRow = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0
   return dragged(rect, resize ? 'resize' : 'move', dCol, dRow)
