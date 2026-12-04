@@ -160,3 +160,22 @@ test('saveLayout does not throw when storage refuses, and warns', () => {
   expect(warn).toHaveBeenCalled()
   warn.mockRestore()
 })
+
+test('saveLayout keeps the saved rects of other sources and replaces malformed data', () => {
+  const C: Rect = { x: 0, y: 0, w: 4, h: 2 }
+  saveLayout(
+    stored([
+      ['cam-1', C],
+      ['cam-3', B],
+    ]),
+    KEY,
+    new Map([['cam-1', A]]),
+  )
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([
+    ['cam-1', A],
+    ['cam-3', B],
+  ])
+
+  saveLayout(stored('not json'), KEY, new Map([['cam-2', B]]))
+  expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([['cam-2', B]])
+})

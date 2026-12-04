@@ -24,10 +24,16 @@ export function layoutKey(prefix: string): string {
   return `mv-layout:${prefix}`
 }
 
-/** Saves `layout` under `key`. A storage that refuses the write (quota, private mode) is logged, not thrown. */
+/**
+ * Saves the rects of `layout` under `key`. The saved rects of other sources stay, so a visit that
+ * shows fewer sources keeps the others' places; malformed saved data is replaced. A storage that
+ * refuses the read or the write (quota, private mode) is logged, not thrown.
+ */
 export function saveLayout(storage: Storage, key: string, layout: Layout): void {
   try {
-    storage.setItem(key, JSON.stringify([...layout]))
+    const saved = parse(storage.getItem(key)) ?? new Map<string, Rect>()
+    for (const [id, rect] of layout) saved.set(id, rect)
+    storage.setItem(key, JSON.stringify([...saved]))
   } catch (error) {
     logger.warn(LOG, `the layout was not saved under ${key}`, error)
   }
