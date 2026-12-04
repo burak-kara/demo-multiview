@@ -68,7 +68,7 @@ function element<K extends keyof HTMLElementTagNameMap>(
  *
  * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
  * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
- * `badges-hidden`.
+ * `badges-hidden`. The fullscreen button fullscreens the player's parent element (its wrapper).
  */
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
@@ -209,7 +209,10 @@ export class MvPlayer extends HTMLElement {
     fullscreen.type = 'button'
     fullscreen.setAttribute('aria-label', 'Fullscreen')
     fullscreen.addEventListener('click', () => {
-      this.requestFullscreen().catch((error: unknown) => logger.warn(LOG, 'fullscreen was refused', error))
+      // The parent goes fullscreen, not the player: the UA :fullscreen rule would force the
+      // player to the screen's size and aspect ratio, and its frame must stay 16:9.
+      const target = this.parentElement ?? this
+      target.requestFullscreen().catch((error: unknown) => logger.warn(LOG, 'fullscreen was refused', error))
     })
 
     this.#controls.append(live, this.#delay, this.#badges, reset, this.#add, this.#menu, fullscreen)

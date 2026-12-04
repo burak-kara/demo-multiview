@@ -219,12 +219,19 @@ test('the badges toggle sets badges-hidden and reset layout asks for a reset', (
   expect(resets).toHaveLength(1)
 })
 
-test('the fullscreen button fullscreens the player', () => {
-  const element = player()
-  const request = vi.fn(() => Promise.resolve())
-  element.requestFullscreen = request
+test('the fullscreen button fullscreens the parent of the player, not the player', () => {
+  // The UA :fullscreen rule would stretch the player to the screen's aspect ratio
+  const wrapper = document.createElement('div')
+  document.body.append(wrapper)
+  const element = document.createElement('mv-player')
+  wrapper.append(element)
+  const onWrapper = vi.fn(() => Promise.resolve())
+  const onPlayer = vi.fn(() => Promise.resolve())
+  wrapper.requestFullscreen = onWrapper
+  element.requestFullscreen = onPlayer
   element.querySelector<HTMLButtonElement>('.fullscreen')!.click()
-  expect(request).toHaveBeenCalledOnce()
+  expect(onWrapper).toHaveBeenCalledOnce()
+  expect(onPlayer).not.toHaveBeenCalled()
 })
 
 test('the error overlay shows the message and Retry asks again', () => {
