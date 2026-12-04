@@ -70,6 +70,14 @@ test('model, highlight and paused are kept', () => {
   expect(element.paused).toBe(true)
 })
 
+test('the canvas never gets a pixel width, so the host can shrink with its panel', async () => {
+  const element = timeline()
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  const canvas = element.querySelector('canvas')!
+  expect(canvas.style.height).not.toBe('')
+  expect(canvas.style.width).toBe('')
+})
+
 test('hovering a lane dispatches hoversource with its source, leaving clears it', async () => {
   const element = timeline()
   const model = new TimelineModel({ timeOrigin: 0 })

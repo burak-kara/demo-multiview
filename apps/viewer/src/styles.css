@@ -442,6 +442,7 @@ mv-player .add-note {
 /* Right column: the data timeline, then the wire log (Tasks 9 and 11 define their elements). */
 .side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--gap);
   min-block-size: 0;
@@ -451,6 +452,7 @@ mv-player .add-note {
   display: flex;
   flex-direction: column;
   min-block-size: 0;
+  min-inline-size: 0;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--card);
@@ -485,8 +487,11 @@ mv-timeline {
   overflow: auto;
 }
 
+/* The canvas follows the host's width (the host never depends on the canvas, so it can shrink);
+   the element sets only the backing store (width x DPR) and the height. */
 mv-timeline canvas {
   display: block;
+  inline-size: 100%;
 }
 
 mv-timeline .tip {
