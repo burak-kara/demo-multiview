@@ -138,8 +138,8 @@ export class MultiviewApp {
     this.#wireFeed = new WireLogFeed(deps.log, prefix, (sourceId, track) => {
       // The feed calls this as it notices the end, so now is that time
       const at = deps.now()
-      deps.model.ended(sourceId, track, at)
-      deps.model.marker(sourceId, track, at, 'ENDED')
+      // A publisher's PUBLISH_DONE ended the lane already (the timeline feed): only STOP_SENDING adds this
+      if (deps.model.ended(sourceId, track, at)) deps.model.marker(sourceId, track, at, 'ENDED')
     })
   }
 
