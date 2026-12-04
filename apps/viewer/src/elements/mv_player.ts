@@ -164,7 +164,9 @@ export class MvPlayer extends HTMLElement {
 
   /** Shows the time from the last resize to the first frame of the new rendition. */
   setSwitchDelay(ms: number, height: number): void {
-    this.#delay.textContent = `last resize → first ${height}p frame: ${(ms / 1000).toFixed(2)} s`
+    const text = `last resize → first ${height}p frame: ${(ms / 1000).toFixed(2)} s`
+    this.#delay.textContent = text
+    this.#delay.title = text
     this.#delay.hidden = false
   }
 
