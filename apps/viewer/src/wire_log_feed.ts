@@ -38,6 +38,9 @@ const OK_ANSWERED = new Set<Message['kind']>([
 /** Requests that wait for a reply of any kind (FETCH_OK is not paired, so a FETCH is left out). */
 const REPLIED = new Set<Message['kind']>([...OK_ANSWERED, 'subscribe'])
 
+/** How many REQUEST_UPDATE rows wait for a source at most (a call that never comes would keep one). */
+const MAX_UNNAMED_UPDATES = 32
+
 /** A request that was sent and waits for its reply. */
 interface Waiting {
   row: LogRow
@@ -76,9 +79,12 @@ export class WireLogFeed {
   readonly #prefix: string
   readonly #onEnded: ((sourceId: string, track: string, at: number) => void) | undefined
   readonly #waiting = new Map<bigint, Waiting>()
+  /** REQUEST_UPDATE rows still without a source, oldest first; a settled row leaves. */
   readonly #updates: Update[] = []
-  /** PUBLISH_DONE rows that wait for `peerpublishdone`, which names their subscription. */
-  readonly #publishDones: LogRow[] = []
+  /** How many `requestUpdated` calls came for each priority since its group last settled. */
+  readonly #updateCalls = new Map<number, number>()
+  /** PUBLISH_DONE rows that wait for `peerpublishdone`, by the message that made them. */
+  readonly #publishDones = new WeakMap<Message, LogRow>()
   /** Every SUBSCRIBE sent, until it ends. Ambiguous replies do not clear it. */
   readonly #subscriptions = new Map<bigint, Subscription>()
   #client: WireLogClient | undefined
@@ -114,28 +120,45 @@ export class WireLogFeed {
     this.#client?.off('messagesent', this.#onSent)
     this.#client?.off('messagereceived', this.#onReceived)
     this.#client?.off('peerpublishdone', this.#onPublishDone)
-    this.#publishDones.length = 0
     clearInterval(this.#timer)
     this.#timer = undefined
     this.#client = undefined
     this.#waiting.clear()
     this.#updates.length = 0
+    this.#updateCalls.clear()
     this.#subscriptions.clear()
   }
 
   /**
    * A REQUEST_UPDATE went out for the SUBSCRIBE `subscribeRequestId` (see `TimelineFeed`). The
    * update carries a new request ID, so its row names the source only when exactly one
-   * REQUEST_UPDATE row without a source has that priority.
+   * REQUEST_UPDATE row without a source has that priority. Each row of a priority gets one call:
+   * once the calls reach the rows and none could be named, the group is settled and its rows stay
+   * without a source, so they cannot block a later update.
    */
   requestUpdated(subscribeRequestId: bigint, priority: number): void {
     const track = this.#requestTrack(subscribeRequestId)
-    const candidates = this.#updates.filter((update) => update.priority === priority && !update.row.sourceId)
+    const candidates = this.#updates.filter((update) => update.priority === priority)
     const [update] = candidates
-    if (!track || !update || candidates.length !== 1) return
-    update.row.sourceId = track.sourceId
-    update.row.text += ` · ${track.sourceId}/${track.track}`
-    if (update.reply) update.reply.sourceId = track.sourceId
+    const calls = (this.#updateCalls.get(priority) ?? 0) + 1
+    if (track && update && candidates.length === 1) {
+      update.row.sourceId = track.sourceId
+      update.row.text += ` · ${track.sourceId}/${track.track}`
+      if (update.reply) update.reply.sourceId = track.sourceId
+    }
+    if (update && calls < candidates.length) {
+      this.#updateCalls.set(priority, calls)
+      return
+    }
+    this.#updateCalls.delete(priority)
+    this.#drop(priority)
+  }
+
+  /** Forgets the rows of `priority` that wait for a source. */
+  #drop(priority: number): void {
+    for (let i = this.#updates.length - 1; i >= 0; i--) {
+      if (this.#updates[i]?.priority === priority) this.#updates.splice(i, 1)
+    }
   }
 
   readonly #onSent = (message: Message): void => {
@@ -152,6 +175,7 @@ export class WireLogFeed {
     }
     if (message.kind === 'requestUpdate' && message.parameters.subscriberPriority !== undefined) {
       this.#updates.push({ row, priority: message.parameters.subscriberPriority })
+      if (this.#updates.length > MAX_UNNAMED_UPDATES) this.#updates.shift()
     }
     if ('requestId' in message && REPLIED.has(message.kind))
       this.#waiting.set(message.requestId, { row, kind: message.kind })
@@ -165,7 +189,7 @@ export class WireLogFeed {
     })
     switch (message.kind) {
       case 'publishDone':
-        this.#publishDones.push(row)
+        this.#publishDones.set(message, row)
         return
       case 'subscribeOk':
         // The client records the alias while it handles this message, after the event.
@@ -178,15 +202,15 @@ export class WireLogFeed {
         {
           const requestId = this.#pairReply(row, () => true)
           if (requestId !== undefined) this.#subscriptions.delete(requestId)
-          return
         }
         return
     }
   }
 
   /** The client decoded a PUBLISH_DONE (after `messagereceived`) and knows its SUBSCRIBE: names the row's source. */
-  readonly #onPublishDone = (_message: unknown, requestId: bigint): void => {
-    const row = this.#publishDones.pop()
+  readonly #onPublishDone = (message: Message, requestId: bigint): void => {
+    const row = this.#publishDones.get(message)
+    this.#publishDones.delete(message)
     const subscription = this.#subscriptions.get(requestId)
     if (subscription) subscription.publishDone = true
     const track = subscription?.track
