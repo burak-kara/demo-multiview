@@ -211,7 +211,7 @@ export class MvTimeline extends HTMLElement {
     // Setting the size clears the canvas: only when it changed
     if (this.#canvas.width !== pixelWidth) this.#canvas.width = pixelWidth
     if (this.#canvas.height !== pixelHeight) this.#canvas.height = pixelHeight
-    this.#canvas.style.width = `${width}px`
+    // The CSS width follows the host (styles.css); only the backing store is sized from it
     this.#canvas.style.height = `${geometry.height}px`
     const ctx = this.#canvas.getContext('2d')
     if (!ctx) return
