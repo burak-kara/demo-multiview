@@ -69,7 +69,7 @@ interface Geometry {
 }
 
 /** The tokens the drawing reads from the page's CSS. */
-interface Palette {
+export interface Palette {
   text: string
   muted: string
   hairline: string
@@ -198,20 +198,7 @@ export class MvTimeline extends HTMLElement {
   }
 
   #palette(): Palette {
-    const style = getComputedStyle(this)
-    const token = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
-    return {
-      text: token('--text', '#f8fafc'),
-      muted: token('--muted', '#94a3b8'),
-      hairline: token('--hairline', '#334155'),
-      high: token('--rendition-high', '#3b82f6'),
-      mid: token('--rendition-mid', '#7dd3fc'),
-      low: token('--rendition-low', '#22c55e'),
-      delay: token('--delay', '#f59e0b'),
-      delayHigh: token('--delay-high', '#ef4444'),
-      highlight: token('--highlight', '#fb923c'),
-      font: style.fontFamily || 'monospace',
-    }
+    return readPalette(getComputedStyle(this))
   }
 
   #draw(now: number): void {
@@ -264,8 +251,11 @@ export class MvTimeline extends HTMLElement {
     const lineHeight = g.laneHeight * 0.5
 
     if (lane.sourceId === this.#highlighted) {
-      ctx.fillStyle = withAlpha(palette.highlight, 0.16)
+      ctx.save()
+      ctx.globalAlpha = 0.16
+      ctx.fillStyle = palette.highlight
       ctx.fillRect(0, top, width, g.laneHeight)
+      ctx.restore()
       ctx.fillStyle = palette.highlight
       ctx.fillRect(0, top, 3, g.laneHeight)
     }
@@ -426,12 +416,25 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): str
   return `${text.slice(0, end)}…`
 }
 
-/** `color` (a `#rrggbb` token) with an alpha; any other form is returned unchanged. */
-function withAlpha(color: string, alpha: number): string {
-  const match = /^#([0-9a-f]{6})$/i.exec(color)
-  if (!match) return color
-  const value = parseInt(match[1]!, 16)
-  return `rgb(${value >> 16} ${(value >> 8) & 255} ${value & 255} / ${alpha})`
+/**
+ * The palette from the CSS alias tokens of `style`. A token is any CSS colour the canvas accepts
+ * (such as `oklch(...)`), passed through trimmed; an unset token gives the Tailwind 4.3.5 value
+ * of the colour the stylesheet maps it to.
+ */
+export function readPalette(style: Pick<CSSStyleDeclaration, 'getPropertyValue' | 'fontFamily'>): Palette {
+  const token = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
+  return {
+    text: token('--text', 'oklch(92.2% 0 none)'),
+    muted: token('--muted', 'oklch(70.8% 0 none)'),
+    hairline: token('--hairline', 'oklch(26.9% 0 none)'),
+    high: token('--rendition-high', 'oklch(62.3% 0.214 259.815)'),
+    mid: token('--rendition-mid', 'oklch(82.8% 0.111 230.318)'),
+    low: token('--rendition-low', 'oklch(72.3% 0.219 149.579)'),
+    delay: token('--delay', 'oklch(76.9% 0.188 70.08)'),
+    delayHigh: token('--delay-high', 'oklch(63.7% 0.237 25.331)'),
+    highlight: token('--highlight', 'oklch(75% 0.183 55.934)'),
+    font: style.fontFamily || 'monospace',
+  }
 }
 
 declare global {
