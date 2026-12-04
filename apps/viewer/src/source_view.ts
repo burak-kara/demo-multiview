@@ -29,7 +29,8 @@ const INITIAL_PRIORITY = 192
 /** A view's state: see {@link SourceView} for what sets each one. */
 export type SourceState = ViewState
 
-interface SourceViewEvents {
+/** The events of a {@link SourceView}. */
+export interface SourceViewEvents {
   state: (state: SourceState, detail?: string) => void
   /** The rendition the source switched to (the player's `renditionchange`). */
   rendition: (id: string) => void
