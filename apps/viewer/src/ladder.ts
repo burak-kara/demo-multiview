@@ -58,6 +58,26 @@ export function priorityOfRank(rank: number, count: number): number {
   return PRIORITY_HIGH + Math.round(((PRIORITY_LOW - PRIORITY_HIGH) * rank) / (count - 1))
 }
 
+/** How a rendition ranks in its ladder: the highest, the lowest, or between (a one-rendition ladder is `high`). */
+export type Tier = 'high' | 'mid' | 'low'
+
+/** A rendition with its rank (0 = highest) and tier in its ladder. */
+export interface RankedRendition {
+  id: string
+  rank: number
+  tier: Tier
+}
+
+/** Ranks the renditions by height, highest first. */
+export function rankLadder(renditions: readonly RenditionInfo[]): RankedRendition[] {
+  const ranked = [...renditions].sort((a, b) => b.height - a.height)
+  return ranked.map(({ id }, rank) => ({
+    id,
+    rank,
+    tier: rank === 0 ? 'high' : rank === ranked.length - 1 ? 'low' : 'mid',
+  }))
+}
+
 /**
  * Picks the rendition and priority for a view at `rect`. Renditions are ranked by height, highest
  * first. Throws `RangeError` when the ladder is empty.

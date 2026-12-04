@@ -73,8 +73,8 @@ type Hit = { kind: 'bar'; lane: Lane; bar: Bar } | { kind: 'marker'; lane: Lane;
 /**
  * `<mv-timeline>`: the data timeline on one `<canvas>`, in light DOM. One lane per subscribed
  * track of its {@link TimelineModel}: a label column (`<source>/<track>`, priority, current
- * delay), bars per data stream in the upper part (coloured by rendition: SUBSCRIBER_PRIORITY 64
- * high, 192 low, between mid), the delay line in the lower part, and a tick per marker. Hovering
+ * delay), bars per data stream in the upper part (coloured by the rendition's tier:
+ * high, mid, low), the delay line in the lower part, and a tick per marker. Hovering
  * a bar or a marker shows a tooltip.
  *
  * The canvas has the size of its host times `devicePixelRatio`, so it is sharp on any screen,
@@ -393,11 +393,9 @@ export class MvTimeline extends HTMLElement {
   }
 }
 
-/** Rendition class by SUBSCRIBER_PRIORITY (64 highest, 192 lowest, between: mid); rank 0 when it is unset. */
-function barColor(lane: Lane, palette: Palette): string {
-  const { priority, rank } = lane
-  if (priority !== undefined) return priority <= 64 ? palette.high : priority >= 192 ? palette.low : palette.mid
-  return rank === 0 ? palette.high : palette.mid
+/** The colour of the lane's rendition tier; a lane not described yet is drawn mid. */
+function barColor({ tier }: Lane, palette: Palette): string {
+  return tier === 'high' ? palette.high : tier === 'low' ? palette.low : palette.mid
 }
 
 function barText(bar: Bar): string {

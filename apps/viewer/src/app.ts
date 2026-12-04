@@ -22,7 +22,7 @@ import type { MvPlayer } from './elements/mv_player'
 import type { MvTimeline } from './elements/mv_timeline'
 import type { MvView } from './elements/mv_view'
 import { canPlace, freeSpot, type Layout, MAX_VIEWS, preset, type Rect } from './grid'
-import { type Choice, choose, type RenditionInfo } from './ladder'
+import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from './ladder'
 import { layoutKey, restoreLayout, saveLayout } from './layout_store'
 import type { SourceState, SourceViewEvents } from './source_view'
 import { type FeedClient, type TrackId, TimelineFeed } from './timeline_feed'
@@ -88,7 +88,7 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   that, new sources are only offered by "+".
  * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
  * - The data timeline follows the shared client too (attached once per instance). Each lane is
- *   described with the rendition rank and priority of the choice applied to its track.
+ *   described with the rank and tier of its rendition (every track of the ladder).
  * - Linking: hovering or selecting a view highlights its source in the timeline; hovering a lane
  *   highlights its view.
  * - A layout change applies a new choice to a view only when its rendition or priority changes;
@@ -105,8 +105,8 @@ export class MultiviewApp {
   readonly #choices = new Map<string, Choice>()
   readonly #pending = new Map<string, PendingSwitch>()
   readonly #feed: TimelineFeed
-  /** The rank and priority of each track a choice was applied to, by source id, then track. */
-  readonly #described = new Map<string, Map<string, { rank: number; priority: number }>>()
+  /** The rank and tier of each track of each view's ladder, by source id, then track. */
+  readonly #described = new Map<string, Map<string, { rank: number; tier: Tier }>>()
   #hovered: string | undefined
   #layout: Layout = new Map()
   /** The directory's last list, since the current client was attached. */
@@ -236,6 +236,7 @@ export class MultiviewApp {
     player.addEventListener('viewselect', () => this.#linkTimeline())
     timeline.addEventListener('hoversource', (event) => {
       const { sourceId } = detail<{ sourceId: string | undefined }>(event)
+      timeline.highlight(sourceId ?? player.selected)
       for (const [id, view] of this.#views) view.element.highlighted = id === sourceId
     })
   }
@@ -285,13 +286,10 @@ export class MultiviewApp {
     const rect = this.#layout.get(sourceId)
     if (this.#views.get(sourceId) !== view || !rect || view.ladder.length === 0) return undefined
     const choice = choose(view.ladder, rect)
+    this.#describeLadder(view)
     const previous = this.#choices.get(sourceId)
     if (previous?.id === choice.id && previous.priority === choice.priority) return undefined
     this.#choices.set(sourceId, choice)
-    const info = { rank: choice.rank, priority: choice.priority }
-    const tracks = this.#described.get(sourceId) ?? new Map()
-    this.#described.set(sourceId, tracks.set(choice.id, info))
-    this.#deps.model.describe(sourceId, choice.id, info)
     view.apply(choice).catch((error: unknown) => {
       logger.warn(LOG, `view ${sourceId} did not switch to ${choice.id}`, error)
       if (this.#choices.get(sourceId) !== choice) return
@@ -333,7 +331,14 @@ export class MultiviewApp {
     this.#updateAvailable()
   }
 
-  /** Gives a lane the rank and priority of the choice applied to its track, once it exists. */
+  /** Records the rank and tier of every track of the view's ladder and describes its lanes. */
+  #describeLadder(view: ViewHandle): void {
+    const tracks = new Map(rankLadder(view.ladder).map(({ id, rank, tier }) => [id, { rank, tier }] as const))
+    this.#described.set(view.sourceId, tracks)
+    for (const [track, info] of tracks) this.#deps.model.describe(view.sourceId, track, info)
+  }
+
+  /** Gives a lane the rank and tier of its track, once it exists. */
   #describe({ sourceId, track }: TrackId): void {
     const info = this.#described.get(sourceId)?.get(track)
     if (info) this.#deps.model.describe(sourceId, track, info)
