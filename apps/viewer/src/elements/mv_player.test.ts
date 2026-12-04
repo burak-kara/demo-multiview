@@ -405,3 +405,128 @@ test('a menu option carries the full source name in its title', () => {
   element.setAvailable(['a-very-long-source-name'], false, false)
   expect(element.querySelector('.add-option')!.getAttribute('title')).toBe('a-very-long-source-name')
 })
+
+// Control bar auto-hide: the host carries `controls-idle` while the bar is hidden.
+const IDLE_MS = 3000
+
+function idleFrame(): { element: MvPlayer; hidden: () => boolean } {
+  vi.useFakeTimers()
+  const element = player()
+  return { element, hidden: () => element.hasAttribute('controls-idle') }
+}
+
+function bar(element: MvPlayer, selector: string): HTMLElement {
+  const found = element.querySelector<HTMLElement>(selector)
+  if (!found) throw new Error(`no ${selector}`)
+  return found
+}
+
+test('the control bar is shown on load and hidden after 3000 ms without activity', () => {
+  const { hidden } = idleFrame()
+  expect(hidden()).toBe(false)
+  vi.advanceTimersByTime(IDLE_MS - 1)
+  expect(hidden()).toBe(false)
+  vi.advanceTimersByTime(1)
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('pointer activity shows the control bar and restarts the idle timer', () => {
+  const { element, hidden } = idleFrame()
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+  pointer(element, 'pointermove', 5, 5)
+  expect(hidden()).toBe(false)
+  vi.advanceTimersByTime(IDLE_MS - 1)
+  pointer(element, 'pointermove', 6, 6)
+  vi.advanceTimersByTime(IDLE_MS - 1)
+  expect(hidden()).toBe(false)
+  vi.advanceTimersByTime(1)
+  expect(hidden()).toBe(true)
+  for (const type of ['pointerenter', 'pointerdown']) {
+    pointer(element, type, 5, 5)
+    expect(hidden()).toBe(false)
+    vi.advanceTimersByTime(IDLE_MS)
+    expect(hidden()).toBe(true)
+  }
+  vi.useRealTimers()
+})
+
+test('pointerleave hides the control bar at once', () => {
+  const { element, hidden } = idleFrame()
+  pointer(element, 'pointerleave', 0, 0)
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('a touch pointerleave after a tap does not hide the control bar', () => {
+  const { element, hidden } = idleFrame()
+  vi.advanceTimersByTime(IDLE_MS)
+  element.dispatchEvent(
+    new PointerEvent('pointerdown', { pointerId: 2, pointerType: 'touch', bubbles: true, button: 0 }),
+  )
+  element.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 2, pointerType: 'touch' }))
+  expect(hidden()).toBe(false)
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('focus inside the control bar keeps it shown, also on pointerleave', () => {
+  const { element, hidden } = idleFrame()
+  bar(element, '.reset').focus()
+  vi.advanceTimersByTime(IDLE_MS * 2)
+  expect(hidden()).toBe(false)
+  pointer(element, 'pointerleave', 0, 0)
+  expect(hidden()).toBe(false)
+  bar(element, '.reset').blur()
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('an open "+ view" menu keeps the control bar shown, also on pointerleave', () => {
+  const { element, hidden } = idleFrame()
+  bar(element, '.add').click()
+  vi.advanceTimersByTime(IDLE_MS * 2)
+  expect(hidden()).toBe(false)
+  pointer(element, 'pointerleave', 0, 0)
+  expect(hidden()).toBe(false)
+  bar(element, '.add').click()
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('a handled key shows the control bar for 3000 ms', () => {
+  const { element, hidden } = idleFrame()
+  for (const key of ['1', 'ArrowLeft', 'Delete', 'Backspace', 'Escape']) {
+    vi.advanceTimersByTime(IDLE_MS)
+    expect(hidden()).toBe(true)
+    press(element, key)
+    expect(hidden()).toBe(false)
+  }
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+  press(element, 'q')
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('a new switch delay shows the control bar for 3000 ms', () => {
+  const { element, hidden } = idleFrame()
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+  element.setSwitchDelay(1500, 720)
+  expect(hidden()).toBe(false)
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+  vi.useRealTimers()
+})
+
+test('disconnecting clears the idle timer', () => {
+  const { element, hidden } = idleFrame()
+  element.remove()
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(IDLE_MS * 2)
+  expect(hidden()).toBe(false)
+  vi.useRealTimers()
+})

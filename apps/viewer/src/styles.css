@@ -423,7 +423,29 @@ mv-player .controls {
   backdrop-filter: blur(16px) saturate(125%);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-white) 6%, transparent);
   pointer-events: none;
+  transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
   @apply rounded-full bg-neutral-950/75 text-xs;
+}
+
+/* Idle: the bar (and its open menu) fades out as in the Video.js skin, then turns `visibility:
+   hidden` so its buttons leave the tab order. The player sets `controls-idle` (3 s without
+   activity); the transition is off under `prefers-reduced-motion` (block at the end). */
+mv-player[controls-idle] .controls {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.18s cubic-bezier(0, 0, 0.2, 1),
+    visibility 0s linear 0.18s;
+}
+
+mv-player[controls-idle] .controls > * {
+  pointer-events: none;
+}
+
+/* Fullscreen and idle: no cursor over the frame, as Video.js does. */
+.stage:fullscreen mv-player[controls-idle],
+.stage:fullscreen mv-player[controls-idle] * {
+  cursor: none;
 }
 
 /* One line: no control wraps or shrinks; only the delay text gives way (its title has it all). */
