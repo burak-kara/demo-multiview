@@ -17,11 +17,13 @@
 import { expect, test } from 'vitest'
 import { parseViewerConfig } from './config'
 
-test('parseViewerConfig clamps views', () => {
-  expect(parseViewerConfig('').views).toBe(5)
-  expect(parseViewerConfig('?views=0').views).toBe(1)
-  expect(parseViewerConfig('?views=9').views).toBe(5)
-  expect(parseViewerConfig('?views=abc').views).toBe(5)
+test('sources come from ?sources=, trimmed, unique, at most six', () => {
+  expect(parseViewerConfig('?sources= cam-1,cam-2,,cam-1').sources).toEqual(['cam-1', 'cam-2'])
+  expect(parseViewerConfig('?sources=a,b,c,d,e,f,g,h').sources).toHaveLength(6)
+})
+
+test('no parameters: default relay, prefix multiview, no sources', () => {
+  expect(parseViewerConfig('')).toEqual({ relayUrl: 'moqt://127.0.0.1:4433', prefix: 'multiview', sources: [] })
 })
 
 test('parseViewerConfig reads the relay URL, with a local default', () => {

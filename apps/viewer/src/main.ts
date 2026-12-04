@@ -30,10 +30,11 @@ interface PendingSwitch {
   at: number
 }
 
+const MVP_VIEWS = 5
 const config = parseViewerConfig(location.search)
 const grid = byId('grid')
 const statsPanel = byId('stats')
-const views = Array.from({ length: config.views }, (_, i) => new View(i + 1, config.relayUrl, grid))
+const views = Array.from({ length: MVP_VIEWS }, (_, i) => new View(i + 1, config.relayUrl, grid))
 const controller = new MultiviewController(views, showMain)
 
 let pendingSwitch: PendingSwitch | undefined

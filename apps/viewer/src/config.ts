@@ -17,18 +17,26 @@
 /** The viewer's settings, from the page URL. */
 export interface ViewerConfig {
   relayUrl: string
-  views: number
+  /** The namespace prefix the publishers announce under. */
+  prefix: string
+  /** Source IDs named in `?sources=`; empty when the viewer discovers them. */
+  sources: string[]
 }
 
 const DEFAULT_RELAY = 'moqt://127.0.0.1:4433'
-const MAX_VIEWS = 5
+const PREFIX = 'multiview'
+const MAX_SOURCES = 6
 
-/** Reads `?relay=` and `?views=` (clamped to 1..5; 5 when absent or not a number). */
+/** Reads `?relay=` and `?sources=` (comma-separated: trimmed, unique, the first six kept). */
 export function parseViewerConfig(search: string): ViewerConfig {
   const params = new URLSearchParams(search)
-  const views = Number.parseInt(params.get('views') ?? '', 10)
+  const names = (params.get('sources') ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name !== '')
   return {
     relayUrl: params.get('relay') || DEFAULT_RELAY,
-    views: Number.isNaN(views) ? MAX_VIEWS : Math.min(MAX_VIEWS, Math.max(1, views)),
+    prefix: PREFIX,
+    sources: [...new Set(names)].slice(0, MAX_SOURCES),
   }
 }
