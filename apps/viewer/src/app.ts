@@ -77,7 +77,8 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  * - The directory follows the shared client: SUBSCRIBE_NAMESPACE on its first instance and again
  *   on each new one (a reconnect).
  * - Until the user first adds, removes, moves or resizes a view, every announced source joins (up
- *   to six) and the preset is applied again; after that, new sources are only offered by "+".
+ *   to six) and the preset is applied again, linked sources first, then the others by id; after
+ *   that, new sources are only offered by "+".
  * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
  * - A layout change applies a new choice to a view only when its rendition or priority changes;
  *   the switch delay runs from the resize to the first `rendition` event of the new rendition.
@@ -334,9 +335,14 @@ export class MultiviewApp {
     this.#errors.delete(sourceId)
   }
 
-  /** The preset of the shown views. */
+  /**
+   * The preset of the shown views, in a stable order: the linked sources (`?sources=`) in link
+   * order, then the others by id. The layout's order is also the order of keys 1–6.
+   */
   #applyPreset(): void {
-    this.#place(preset([...this.#views.keys()]))
+    const linked = this.#config.sources.filter((id) => this.#views.has(id))
+    const others = [...this.#views.keys()].filter((id) => !linked.includes(id)).sort()
+    this.#place(preset([...linked, ...others]))
     for (const view of this.#views.values()) this.#choose(view)
     this.#updateAvailable()
   }
