@@ -419,17 +419,33 @@ test('the timeline follows the shared client once, and a new client replaces it'
   expect(lanes(model)[0]?.bars).toHaveLength(2)
 })
 
-test('a lane gets the rank and priority of the choice applied to its track', async () => {
+/** Reads the lanes far in the future, so every lane lapses and the next event revives its lane. */
+const prune = (model: TimelineModel) => model.lanes(performance.now() + 100_000)
+
+test('a revived lane gets the rank and tier of its track', async () => {
   const { app, model, view } = rig(['cam-1', 'cam-2', 'cam-3'])
   await app.start()
   const client = new FakeClient()
   view('cam-1').player.emit('client', client)
-  // cam-3 is a small view: its choice is LOW; its lane appears after the choice
   client.subscribe(1n, 'low', cameraTuple(3))
   client.subscribe(2n, 'high', cameraTuple(1))
+  // Both lanes lapse; their next events make them again
+  prune(model)
+  client.subscribe(3n, 'low', cameraTuple(3))
+  client.subscribe(4n, 'high', cameraTuple(1))
   const byKey = new Map(lanes(model).map((lane) => [lane.key, lane]))
-  expect(byKey.get('cam-3/low')).toMatchObject({ rank: 1, priority: 192 })
-  expect(byKey.get('cam-1/high')).toMatchObject({ rank: 0, priority: 64 })
+  expect(byKey.get('cam-3/low')).toMatchObject({ rank: 1, tier: 'low' })
+  expect(byKey.get('cam-1/high')).toMatchObject({ rank: 0, tier: 'high' })
+})
+
+test('every track of the ladder is described, not only the chosen one', async () => {
+  const { app, model, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  // cam-1 shows `high`; its `low` track was never chosen
+  client.subscribe(1n, 'low', cameraTuple(1))
+  expect(lanes(model).find((lane) => lane.key === 'cam-1/low')).toMatchObject({ rank: 1, tier: 'low' })
 })
 
 test('an old track keeps its description after a switch', async () => {
@@ -440,7 +456,9 @@ test('an old track keeps its description after a switch', async () => {
   app.request('cam-2', { x: 6, y: 0, w: 6, h: 2 })
   app.request('cam-2', { x: 6, y: 0, w: 6, h: 6 })
   client.subscribe(1n, 'low', cameraTuple(2))
-  expect(lanes(model).find((lane) => lane.key === 'cam-2/low')).toMatchObject({ rank: 1, priority: 192 })
+  prune(model)
+  client.subscribe(2n, 'low', cameraTuple(2))
+  expect(lanes(model).find((lane) => lane.key === 'cam-2/low')).toMatchObject({ rank: 1, tier: 'low' })
 })
 
 test('a REQUEST_UPDATE of a view puts a marker on the lane of its SUBSCRIBE', async () => {
@@ -496,4 +514,14 @@ test('removing the hovered view clears the timeline highlight', async () => {
   expect(timeline.highlighted).toBe('cam-1')
   app.remove('cam-1')
   expect(timeline.highlighted).toBeUndefined()
+})
+
+test('hovering a lane highlights its source in the timeline, falling back to the selection', async () => {
+  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
+  expect(timeline.highlighted).toBe('cam-2')
+  player.select('cam-1')
+  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
+  expect(timeline.highlighted).toBe('cam-1')
 })

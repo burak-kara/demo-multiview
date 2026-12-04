@@ -159,6 +159,19 @@ test('lanes are ordered by source, then rank', () => {
   expect(lanes[0]).toMatchObject({ rank: 0, priority: 64 })
 })
 
+test('describe does not make a lane', () => {
+  const model = newModel()
+  model.describe('cam-1', 'low', { rank: 1 })
+  expect(model.lanes(10)).toEqual([])
+})
+
+test('describe sets the rendition tier', () => {
+  const model = newModel()
+  model.header(header(1, 0), { sourceId: 'cam-1', track: 'low' })
+  model.describe('cam-1', 'low', { rank: 1, tier: 'low' })
+  expect(model.lanes(10)[0]).toMatchObject({ rank: 1, tier: 'low' })
+})
+
 test('a marker creates its lane', () => {
   const model = newModel()
   model.marker('cam-1', 'high', 5, 'SUBSCRIBE')

@@ -15,6 +15,7 @@
  */
 
 import type { DataHeaderEvent, DataObjectEvent, DataStreamEndEvent } from 'moqtail/client'
+import type { Tier } from './ladder'
 
 /** One data stream (one group's subgroup) as a bar. Times are `performance.now()` ms. */
 export interface Bar {
@@ -43,6 +44,9 @@ export interface Lane {
   track: string
   /** 0 is the highest rendition. */
   rank?: number | undefined
+  /** The rendition's place in its ladder; colours the lane's bars. */
+  tier?: Tier | undefined
+  /** The SUBSCRIBER_PRIORITY now in force on the subscription. */
   priority?: number | undefined
   bars: Bar[]
   /** Delay above the session baseline (ms) per object. */
@@ -73,6 +77,7 @@ interface RawLane {
   sourceId: string
   track: string
   rank?: number
+  tier?: Tier
   priority?: number
   bars: RawBar[]
   delays: { at: number; raw: number }[]
@@ -160,10 +165,16 @@ export class TimelineModel {
     if (lane) lane.endedAt = at
   }
 
-  /** Sets what the lane label shows: rendition rank and subscriber priority. */
-  describe(sourceId: string, track: string, info: { rank?: number; priority?: number }): void {
-    const lane = this.#lane(sourceId, track, 0)
+  /**
+   * Sets what the lane label and colour show: rendition rank and tier, subscriber priority. Does
+   * nothing for a track with no lane: it would show a lane with no data. The owner describes a
+   * lane when it appears, see `TimelineFeed`'s `onTrack`.
+   */
+  describe(sourceId: string, track: string, info: { rank?: number; tier?: Tier; priority?: number }): void {
+    const lane = this.#lanes.get(laneKey(sourceId, track))
+    if (!lane) return
     if (info.rank !== undefined) lane.rank = info.rank
+    if (info.tier !== undefined) lane.tier = info.tier
     if (info.priority !== undefined) lane.priority = info.priority
   }
 
@@ -179,6 +190,7 @@ export class TimelineModel {
       sourceId: lane.sourceId,
       track: lane.track,
       rank: lane.rank,
+      tier: lane.tier,
       priority: lane.priority,
       bars: lane.bars.map(({ bar, firstRaw, lastRaw }) => ({
         ...bar,
