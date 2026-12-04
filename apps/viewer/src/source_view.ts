@@ -1,0 +1,244 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { Tuple } from 'moqtail/model'
+import { liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
+import { Emitter, logger } from 'moqtail/util'
+import type { MvView, ViewState } from './elements/mv_view'
+import './elements/mv_view'
+import type { Choice, RenditionInfo } from './ladder'
+import { SubscriberPriority } from './subscriber_priority'
+
+const LOG = 'viewer/source'
+/** SUBSCRIBER_PRIORITY until the first `apply`: the lowest of the ladder (see `ladder.ts`). */
+const INITIAL_PRIORITY = 192
+
+/** A view's state: see {@link SourceView} for what sets each one. */
+export type SourceState = ViewState
+
+interface SourceViewEvents {
+  state: (state: SourceState, detail?: string) => void
+  /** The rendition the source switched to (the player's `renditionchange`). */
+  rendition: (id: string) => void
+}
+
+const STATUS_TEXT: Record<SourceState, string> = {
+  loading: 'Loading…',
+  playing: '',
+  left: 'Publisher left',
+  error: 'Error',
+}
+
+/**
+ * One source: a MOQtailPlayer drawing to the canvas of an `<mv-view>`, at a SUBSCRIBER_PRIORITY
+ * and a pinned rendition that `apply` sets. Every view's player shares the page's one MOQT
+ * session. The caller places `element` on the page and removes it.
+ *
+ * State: `loading` until the player emits `playing`; `playing` on `playing`; `error` on the
+ * player's `error` event or a failed `start` (detail: the message); `left` only by `markLeft`,
+ * and final: later player events no longer change it (the publisher's namespace ended).
+ */
+export class SourceView {
+  readonly sourceId: string
+  readonly element: MvView
+  readonly #catalogUrl: string
+  readonly #createPlayer: () => MOQtailPlayer
+  readonly #events = new Emitter<SourceViewEvents>()
+  readonly #priority: SubscriberPriority
+  #player: MOQtailPlayer | undefined
+  #state: SourceState = 'loading'
+  #lastPriority: number | undefined
+  /** The last choice whose switch succeeded: where a failed switch returns to. */
+  #applied: Choice | undefined
+  /** Settles when the running `apply` and those queued before it are done; never rejects. */
+  #tail: Promise<void> = Promise.resolve()
+  /** Counts `apply` calls: a queued call runs only if no newer call came after it. */
+  #ticket = 0
+  #destroyed = false
+
+  constructor(
+    sourceId: string,
+    catalogUrl: string,
+    namespace: Tuple,
+    createPlayer: () => MOQtailPlayer = defaultPlayer,
+  ) {
+    this.sourceId = sourceId
+    this.#catalogUrl = catalogUrl
+    this.#createPlayer = createPlayer
+    this.#priority = new SubscriberPriority(namespace, INITIAL_PRIORITY, (_requestId, priority) => {
+      this.#lastPriority = priority
+      this.#showBadge()
+    })
+    this.element = document.createElement('mv-view')
+    this.element.label = sourceId
+    this.#setState('loading')
+  }
+
+  get state(): SourceState {
+    return this.#state
+  }
+
+  get player(): MOQtailPlayer {
+    if (!this.#player) throw new Error(`view ${this.sourceId} is not started`)
+    return this.#player
+  }
+
+  /** The rendition playing now, if the player has one. */
+  get rendition(): string | undefined {
+    return this.#activeRendition()?.id
+  }
+
+  /** The SUBSCRIBER_PRIORITY of this view's latest REQUEST_UPDATE. */
+  get priority(): number | undefined {
+    return this.#lastPriority
+  }
+
+  /** The source's renditions with a known height (video), from its catalog; empty before `start`. */
+  get ladder(): RenditionInfo[] {
+    const renditions = this.#source()?.getRenditions() ?? []
+    return renditions.flatMap(({ id, height }) => (height === undefined ? [] : [{ id, height }]))
+  }
+
+  on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.#events.on(event, listener)
+  }
+
+  /**
+   * Starts the player on the source's catalog, with SWITCH_FROM, at priority 192 and with no
+   * rendition pinned: the caller applies a choice once `ladder` is known. Rejects, in state
+   * `error`, when the player cannot start.
+   */
+  async start(): Promise<void> {
+    const player = this.#createPlayer()
+    this.#player = player
+    // Emitted before the player subscribes, and again after each reconnect
+    player.on('client', (client) => {
+      if (!this.#destroyed) this.#priority.attach(client)
+    })
+    player.on('playing', () => {
+      this.#setState('playing')
+      this.#showBadge()
+    })
+    player.on('error', (error) => {
+      logger.warn(LOG, `view ${this.sourceId}`, error)
+      this.#setState('error', error.message)
+    })
+    player.on('renditionchange', (_source, rendition) => {
+      this.#showBadge()
+      this.#events.emit('rendition', rendition.id)
+    })
+    player.source(this.#catalogUrl, { switchFrom: true }).sink(this.element.canvas)
+    try {
+      await player.start()
+    } catch (error) {
+      this.#setState('error', error instanceof Error ? error.message : String(error))
+      throw error
+    }
+  }
+
+  /**
+   * Applies `choice`: its priority, sent with REQUEST_UPDATE, then its rendition, pinned, which
+   * switches with SWITCH_FROM. Calls run one at a time. A call queued behind a running one is
+   * replaced by a newer call: it resolves, without effect, when the running one ends. When the
+   * switch fails, the priority and rendition of the last successful choice come back and the call
+   * rejects. After `destroy`, a call resolves without effect.
+   */
+  apply(choice: Choice): Promise<void> {
+    if (this.#destroyed) return Promise.resolve()
+    const ticket = ++this.#ticket
+    const run = this.#tail.then(() => {
+      if (ticket === this.#ticket && !this.#destroyed) return this.#switch(choice)
+    })
+    this.#tail = run.catch(() => undefined)
+    return run
+  }
+
+  /** The source's namespace ended (NAMESPACE_DONE): the view stays and says so. */
+  markLeft(): void {
+    this.#setState('left')
+  }
+
+  /**
+   * Stops following priorities and destroys the player; a switch in flight ends without effect.
+   * Never rejects.
+   */
+  async destroy(): Promise<void> {
+    this.#destroyed = true
+    this.#priority.detach()
+    try {
+      await this.#player?.destroy()
+    } catch (error) {
+      logger.warn(LOG, `view ${this.sourceId} could not destroy its player`, error)
+    }
+  }
+
+  async #switch(choice: Choice): Promise<void> {
+    const source = this.#source()
+    if (!source) throw new Error(`view ${this.sourceId} has no media source`)
+    const previousPriority = this.#priority.priority
+    this.#priority.setPriority(choice.priority)
+
+    try {
+      await source.selectRenditions([choice.id])
+      this.#applied = choice
+    } catch (error) {
+      if (this.#destroyed) return
+      await this.#restore(source, previousPriority)
+      throw error
+    }
+  }
+
+  /** Goes back to the last successful choice, or to the first priority when there is none. */
+  async #restore(source: MediaSourceElement, priority: number): Promise<void> {
+    this.#priority.setPriority(priority)
+    const applied = this.#applied
+    if (!applied) return
+    try {
+      await source.selectRenditions([applied.id])
+    } catch (error) {
+      logger.warn(LOG, `view ${this.sourceId} could not restore ${applied.id}`, error)
+    }
+  }
+
+  #source(): MediaSourceElement | undefined {
+    return this.#player?.mediaSources[0]
+  }
+
+  #activeRendition() {
+    return this.#source()
+      ?.getRenditions()
+      .find((r) => r.active)
+  }
+
+  /** `<height>p · <priority>`, each part once it is known. */
+  #showBadge(): void {
+    const height = this.#activeRendition()?.height
+    const parts = [height === undefined ? undefined : `${height}p`, this.#lastPriority?.toString()]
+    this.element.badge = parts.filter((part) => part !== undefined).join(' · ')
+  }
+
+  #setState(state: SourceState, detail?: string): void {
+    if (this.#state === 'left') return
+    this.#state = state
+    this.element.state = state
+    this.element.message = detail ?? STATUS_TEXT[state]
+    this.#events.emit('state', state, detail)
+  }
+}
+
+function defaultPlayer(): MOQtailPlayer {
+  return new MOQtailPlayer({ plugins: [liveBuffer({ targetLatency: 0.5 })] })
+}

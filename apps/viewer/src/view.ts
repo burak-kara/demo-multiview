@@ -63,7 +63,6 @@ export class View {
     this.#createPlayer = createPlayer
     this.#priority = new SubscriberPriority(
       cameraNamespace(index),
-      Object.values(RENDITION),
       PRIORITY[this.#role],
       (_requestId, priority) => (this.#lastPriority = priority),
     )
