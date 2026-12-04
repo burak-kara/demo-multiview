@@ -240,6 +240,7 @@ mv-view .label {
 }
 
 mv-view:has(> .badge:empty) .label,
+mv-view:not([state='playing']) .label,
 mv-player[badges-hidden] mv-view .label {
   max-inline-size: calc(100% - 2.85rem);
 }
@@ -250,7 +251,9 @@ mv-view .badge {
   font-variant-numeric: tabular-nums;
 }
 
+/* No rendition plays while a view loads, has left or failed: the badge names none, so it hides. */
 mv-view .badge:empty,
+mv-view:not([state='playing']) .badge,
 mv-player[badges-hidden] mv-view .badge {
   display: none;
 }
@@ -276,8 +279,9 @@ mv-player[badges-hidden] mv-view .badge {
   }
 }
 
-/* The narrow layout's badge row sits under ×: the status starts below it. Without a badge there
-   is no second row. */
+/* The narrow layout's badge row sits under ×: the status starts below it. Without a badge (none
+   set, hidden, or the view not playing, when the status shows) there is no second row: the status
+   starts at 2.25rem, which leaves 1.79rem of a 64.7 px (4.04rem) view for its 1.1rem line. */
 @container (inline-size < 15rem) {
   mv-view {
     --status-top: calc(
@@ -286,6 +290,7 @@ mv-player[badges-hidden] mv-view .badge {
   }
 
   mv-view:has(> .badge:empty),
+  mv-view:not([state='playing']),
   mv-player[badges-hidden] mv-view {
     --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
   }
