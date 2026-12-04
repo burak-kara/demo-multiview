@@ -178,6 +178,7 @@ mv-view {
   min-inline-size: 0;
   min-block-size: 0;
   overflow: hidden;
+  container-type: inline-size;
   background: var(--video-bg);
   box-shadow: inset 0 0 0 1px var(--hairline);
   touch-action: none;
@@ -249,6 +250,23 @@ mv-view .badge {
 mv-view .badge:empty,
 mv-player[badges-hidden] mv-view .badge {
   display: none;
+}
+
+/* A narrow view (the 2-column minimum is about 115 px at 1280 px): the label keeps the first row
+   up to ×, the badge takes a row of its own below it, left-aligned; both stay inside the view. */
+@container (inline-size < 14rem) {
+  mv-view .label {
+    max-inline-size: calc(100% - 2.85rem);
+  }
+
+  mv-view .badge {
+    inset-block-start: 1.9rem;
+    inset-inline-start: 0.35rem;
+    inset-inline-end: auto;
+    max-inline-size: calc(100% - 0.7rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 mv-view .status {
