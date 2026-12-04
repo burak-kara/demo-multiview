@@ -378,7 +378,7 @@ mv-player .controls {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0.25rem 0.75rem;
+  column-gap: 0.75rem;
   padding: 0.25rem;
   backdrop-filter: blur(16px) saturate(125%);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-white) 6%, transparent);
@@ -386,8 +386,10 @@ mv-player .controls {
   @apply rounded-full bg-neutral-950/75 text-xs;
 }
 
+/* One line: no control wraps or shrinks; only the delay text gives way (its title has it all). */
 mv-player .controls > * {
   pointer-events: auto;
+  white-space: nowrap;
 }
 
 /* MOQtail apps/client-js/src/lib/videojs.css `.media-live-button` (Apache-2.0, The MOQtail
@@ -414,6 +416,9 @@ mv-player .live::before {
 }
 
 mv-player .delay {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   @apply font-mono text-neutral-300 tabular-nums;
 }
 
@@ -423,7 +428,7 @@ mv-player .reset {
 
 /* The control bar's buttons: Video.js 10.3.0 default video skin (Apache-2.0), transparent
    pills with a white wash on hover. */
-mv-player .controls button {
+mv-player .controls > button {
   block-size: 2rem;
   border: 0;
   background: transparent;
@@ -448,8 +453,8 @@ mv-player .retry {
 }
 
 mv-player .badges[aria-pressed='false'] {
-  color: var(--muted);
   text-decoration: line-through;
+  @apply text-neutral-300;
 }
 
 mv-player .add-menu {
