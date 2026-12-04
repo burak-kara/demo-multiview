@@ -73,17 +73,19 @@ class FakeSource {
     return g
   }
 
+  /** Like the player's switching set: the selection is set before the switch and stays if it fails. */
   async selectRenditions(ids: string[]): Promise<void> {
     this.switches.push(ids)
     this.updatesAtSwitch.push(this.client.updates.length)
+    this.selected = ids
     const held = this.gates.shift()
     await (held ? held.promise : Promise.resolve())
     if (this.failNext) {
       this.failNext = false
       throw new Error('switch failed')
     }
-    this.selected = ids
-    this.active = ids[0]!
+    // It switches only when the active rendition is no longer selected
+    if (!ids.includes(this.active)) this.active = ids[0]!
   }
 }
 
@@ -183,6 +185,19 @@ test('apply restores priority and rendition when the switch fails', async () => 
   expect(client.updates.map((u) => u.priority)).toEqual([64, 192])
   expect(source.switches).toEqual([['low'], ['high'], ['low']])
   expect(source.selected).toEqual(['low'])
+  expect(view.priority).toBe(192)
+})
+
+test('a failed first apply restores the full selection and priority 192', async () => {
+  const { client, source, view } = await started()
+  source.failNext = true
+
+  await expect(view.apply(HIGH)).rejects.toThrow('switch failed')
+  await flush()
+
+  expect(source.selected).toEqual(['high', 'low', 'audio'])
+  expect(source.active).toBe('low')
+  expect(client.updates.map((u) => u.priority)).toEqual([64, 192])
   expect(view.priority).toBe(192)
 })
 
