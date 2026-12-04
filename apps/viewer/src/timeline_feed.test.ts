@@ -52,10 +52,28 @@ test('a header without a track name is resolved through its alias', () => {
   expect(lane?.bars[0]?.objects).toBe(1)
 })
 
-test('a header with an unknown alias is ignored', () => {
+test('a stream that opens before its alias keeps its bar', () => {
   const { model, client } = setup()
-  client.header({ streamId: 1, at: now(), alias: 99n })
-  expect(model.lanes(now())).toEqual([])
+  client.subscribe(5n, 'high', cameraTuple(1))
+  client.header({ streamId: 1, at: 100, alias: 77n })
+  client.object({ streamId: 1, at: 110, payloadLength: 10 })
+  expect(model.lanes(now()).flatMap((lane) => lane.bars)).toEqual([])
+  client.recordAlias(5n, 77n)
+  client.object({ streamId: 1, at: 120, payloadLength: 20 })
+  client.streamEnd(1, 130)
+  const [lane] = model.lanes(130)
+  expect(lane?.key).toBe('cam-1/high')
+  expect(lane?.bars[0]).toMatchObject({ start: 100, end: 130, objects: 1, bytes: 20 })
+})
+
+test('a stream that never resolves is dropped at its end', () => {
+  const { model, client } = setup()
+  client.header({ streamId: 1, at: 100, alias: 99n })
+  client.streamEnd(1, 110)
+  client.recordAlias(5n, 99n)
+  client.subscribe(5n, 'high', cameraTuple(1))
+  client.object({ streamId: 1, at: 120, payloadLength: 10 })
+  expect(model.lanes(now()).flatMap((lane) => lane.bars)).toEqual([])
 })
 
 test('a track outside the prefix is ignored', () => {
