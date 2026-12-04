@@ -62,6 +62,8 @@ interface Subscription {
   row: LogRow
   track: Sent | undefined
   accepted: boolean
+  /** A PUBLISH_DONE arrived for it: the publisher ended it. */
+  publishDone: boolean
 }
 
 /**
@@ -146,7 +148,7 @@ export class WireLogFeed {
     if (message.kind === 'subscribe') {
       const track = this.#trackOf(message.fullTrackName)
       if (track) row.sourceId = track.sourceId
-      this.#subscriptions.set(message.requestId, { row, track, accepted: false })
+      this.#subscriptions.set(message.requestId, { row, track, accepted: false, publishDone: false })
     }
     if (message.kind === 'requestUpdate' && message.parameters.subscriberPriority !== undefined) {
       this.#updates.push({ row, priority: message.parameters.subscriberPriority })
@@ -185,7 +187,9 @@ export class WireLogFeed {
   /** The client decoded a PUBLISH_DONE (after `messagereceived`) and knows its SUBSCRIBE: names the row's source. */
   readonly #onPublishDone = (_message: unknown, requestId: bigint): void => {
     const row = this.#publishDones.pop()
-    const track = this.#subscriptions.get(requestId)?.track
+    const subscription = this.#subscriptions.get(requestId)
+    if (subscription) subscription.publishDone = true
+    const track = subscription?.track
     if (!row || !track) return
     row.requestId = requestId
     row.sourceId = track.sourceId
@@ -239,7 +243,8 @@ export class WireLogFeed {
       const { track } = subscription
       if (!subscription.accepted || !track) continue
       const { sourceId } = track
-      const publisher = request instanceof SubscribeRequest && request.publishDone !== undefined
+      const publisher =
+        subscription.publishDone || (request instanceof SubscribeRequest && request.publishDone !== undefined)
       const row = this.#add({
         direction: 'note',
         type: 'SUBSCRIPTION ENDED',
