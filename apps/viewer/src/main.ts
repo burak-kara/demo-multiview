@@ -14,77 +14,54 @@
  * limitations under the License.
  */
 
+import { Tuple } from 'moqtail/model'
+import { formatMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
+import { MultiviewApp } from './app'
 import { parseViewerConfig } from './config'
-import { MultiviewController } from './multiview'
-import { RENDITION } from './role'
-import { renderStats } from './stats'
-import { View } from './view'
+import { SourceDirectory } from './discovery'
+import './elements/mv_player'
+import { SourceView } from './source_view'
 
 const LOG = 'viewer/main'
-const STATS_INTERVAL_MS = 500
+const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source name.'
 
-/** A switch waiting for its new main view to play the main rendition. */
-interface PendingSwitch {
-  view: View
-  at: number
-}
-
-const MVP_VIEWS = 5
 const config = parseViewerConfig(location.search)
-const grid = byId('grid')
-const statsPanel = byId('stats')
-const views = Array.from({ length: MVP_VIEWS }, (_, i) => new View(i + 1, config.relayUrl, grid))
-const controller = new MultiviewController(views, showMain)
+const player = document.querySelector('mv-player')
+if (!player) throw new Error('<mv-player> is missing from the page')
+const relayHost = document.getElementById('relay-host')
+if (relayHost) relayHost.textContent = hostOf(config.relayUrl)
 
-let pendingSwitch: PendingSwitch | undefined
-let lastSwitchMs: number | undefined
-
-// View 1 is the main view from the start, so it subscribes to the main rendition at once. Not a
-// switch: no switch delay is measured for it.
-controller.setMain(0).catch((error: unknown) => logger.warn(LOG, 'view 1 did not become main', error))
-for (const [index, view] of views.entries()) {
-  view.start().catch((error: unknown) => logger.warn(LOG, `view ${view.index} did not start`, error))
-  view.player.on('renditionchange', (_source, rendition) => {
-    if (pendingSwitch?.view !== view || rendition.id !== RENDITION.main) return
-    lastSwitchMs = performance.now() - pendingSwitch.at
-    pendingSwitch = undefined
-  })
-  view.element.addEventListener('click', () => select(index))
-}
-
-document.addEventListener('keydown', (event) => {
-  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
-  const key = Number.parseInt(event.key, 10)
-  if (key >= 1 && key <= views.length) select(key - 1)
+const app = new MultiviewApp(config, {
+  player,
+  directory: new SourceDirectory(Tuple.fromUtf8Path(config.prefix)),
+  storage: pageStorage(),
+  createView: (sourceId) => {
+    const namespace = Tuple.fromUtf8Path(`${config.prefix}/${sourceId}`)
+    return new SourceView(sourceId, formatMsfUrl(config.relayUrl, namespace, 'catalog'), namespace)
+  },
+  now: () => performance.now(),
 })
 
-setInterval(() => renderStats(statsPanel, views, sessionCount(), lastSwitchMs), STATS_INTERVAL_MS)
+// The player is on the page and defined by now, so the empty state is not reset by its first connection
+if (config.sources.length === 0) player.setEmpty(EMPTY_TEXT)
+app.start().catch((error: unknown) => logger.warn(LOG, 'the viewer did not start', error))
 
-/** Makes view `index` the main view; the switch delay runs from here to its first main-rendition object. */
-function select(index: number): void {
-  const view = views[index]
-  if (!view) return
-
-  if (index !== controller.mainIndex) pendingSwitch = { view, at: performance.now() }
-  controller.setMain(index).catch((error: unknown) => logger.warn(LOG, `view ${view.index} did not become main`, error))
-}
-
-/** The layout of a swap: classes and pressed state only, no player is rebuilt. */
-function showMain(mainIndex: number): void {
-  for (const [index, view] of views.entries()) {
-    view.element.classList.toggle('main', index === mainIndex)
-    view.element.setAttribute('aria-pressed', String(index === mainIndex))
+/** `localStorage`, or `undefined` where the page may not use it (the layout is then not kept). */
+function pageStorage(): Storage | undefined {
+  try {
+    return window.localStorage
+  } catch (error) {
+    logger.warn(LOG, 'localStorage is not available: the layout is not kept', error)
+    return undefined
   }
 }
 
-/** The number of distinct MOQT sessions the views' players use. */
-function sessionCount(): number {
-  return new Set(views.map((v) => v.player.client).filter((client) => client !== undefined)).size
-}
-
-function byId(id: string): HTMLElement {
-  const el = document.getElementById(id)
-  if (!el) throw new Error(`#${id} is missing from the page`)
-  return el
+/** The host and port of the relay URL, or the URL itself when it has none. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url
+  } catch {
+    return url
+  }
 }
