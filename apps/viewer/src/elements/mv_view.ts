@@ -1,0 +1,128 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/** What a view shows: loading, playing, its publisher left, or an error. */
+export type ViewState = 'loading' | 'playing' | 'left' | 'error'
+
+/**
+ * `<mv-view>`: one source's view inside the player frame, in light DOM and unstyled. Children,
+ * by class: `canvas` (the video), `label`, `badge`, `status` (text over the video), `remove` (a
+ * button, `aria-label="Remove <label>"`) and `resize-handle`. Host attributes for the CSS:
+ * `state`, `selected`, `highlighted`.
+ *
+ * The remove button dispatches `removerequest` on the view. It does not bubble: the player that
+ * holds the view knows its source id and reports the request itself.
+ *
+ * The children exist from construction, so `canvas` can take a player's video before the view is
+ * on the page; they are added on the first connection (a custom element constructor must not add
+ * children). Moving the view does not re-create them.
+ */
+export class MvView extends HTMLElement {
+  readonly #canvas = document.createElement('canvas')
+  readonly #label = document.createElement('span')
+  readonly #badge = document.createElement('span')
+  readonly #status = document.createElement('span')
+  readonly #remove = document.createElement('button')
+  readonly #handle = document.createElement('div')
+  #built = false
+
+  constructor() {
+    super()
+    this.#remove.addEventListener('click', () => this.dispatchEvent(new Event('removerequest')))
+  }
+
+  connectedCallback(): void {
+    if (this.#built) return
+    this.#built = true
+    this.#canvas.className = 'canvas'
+    this.#label.className = 'label'
+    this.#badge.className = 'badge'
+    this.#status.className = 'status'
+    this.#remove.className = 'remove'
+    this.#remove.type = 'button'
+    this.#remove.textContent = '×'
+    this.#remove.setAttribute('aria-label', `Remove ${this.label}`)
+    this.#handle.className = 'resize-handle'
+    this.#handle.setAttribute('aria-hidden', 'true')
+    this.append(this.#canvas, this.#label, this.#badge, this.#status, this.#remove, this.#handle)
+  }
+
+  /** The canvas the source's player draws to. */
+  get canvas(): HTMLCanvasElement {
+    return this.#canvas
+  }
+
+  /** The source's name; it also names the remove button. */
+  get label(): string {
+    return this.#label.textContent ?? ''
+  }
+
+  set label(label: string) {
+    this.#label.textContent = label
+    this.#remove.setAttribute('aria-label', `Remove ${label}`)
+  }
+
+  /** Short rendition and priority text, such as `720p · 64`. */
+  get badge(): string {
+    return this.#badge.textContent ?? ''
+  }
+
+  set badge(badge: string) {
+    this.#badge.textContent = badge
+  }
+
+  /** Text over the video, such as the error message; empty while it plays. */
+  get message(): string {
+    return this.#status.textContent ?? ''
+  }
+
+  set message(message: string) {
+    this.#status.textContent = message
+  }
+
+  get state(): ViewState {
+    return (this.getAttribute('state') as ViewState | null) ?? 'loading'
+  }
+
+  set state(state: ViewState) {
+    this.setAttribute('state', state)
+  }
+
+  get selected(): boolean {
+    return this.hasAttribute('selected')
+  }
+
+  set selected(selected: boolean) {
+    this.toggleAttribute('selected', selected)
+  }
+
+  /** Marked because the same source is hovered or selected in another panel. */
+  get highlighted(): boolean {
+    return this.hasAttribute('highlighted')
+  }
+
+  set highlighted(highlighted: boolean) {
+    this.toggleAttribute('highlighted', highlighted)
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'mv-view': MvView
+  }
+}
+
+if (!customElements.get('mv-view')) customElements.define('mv-view', MvView)

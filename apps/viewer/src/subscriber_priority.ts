@@ -26,6 +26,8 @@ import { logger } from 'moqtail/util'
 
 const LOG = 'viewer/priority'
 const decoder = new TextDecoder()
+/** The MSF catalog track name (MSF-01 §5): it carries no media, so its priority is left alone. */
+const CATALOG_TRACK = 'catalog'
 
 /** What {@link SubscriberPriority} uses of a `MOQtailClient`. */
 export interface PriorityClient {
@@ -44,9 +46,10 @@ export type OnPriorityUpdated = (requestId: bigint, priority: number) => void
 type Readiness = 'ready' | 'waiting' | 'ended'
 
 /**
- * Keeps the SUBSCRIBER_PRIORITY of one namespace's subscriptions at a target value, with
- * REQUEST_UPDATE (moqt-22 §10.11). The player sends its SUBSCRIBEs at a fixed priority and has
- * no option to change it, so this follows them on the client's events.
+ * Keeps the SUBSCRIBER_PRIORITY of one namespace's media subscriptions (every track but
+ * `catalog`) at a target value, with REQUEST_UPDATE (moqt-22 §10.11). The player sends its
+ * SUBSCRIBEs at a fixed priority and has no option to change it, so this follows them on the
+ * client's events.
  *
  * `subscribeUpdate` closes the whole session when the request it updates has no track alias, no
  * subscription for that alias, or no open request stream; and the relay closes it when the
@@ -63,7 +66,6 @@ type Readiness = 'ready' | 'waiting' | 'ended'
  */
 export class SubscriberPriority {
   readonly #namespace: Tuple
-  readonly #trackNames: ReadonlySet<string>
   readonly #onUpdated: OnPriorityUpdated
   /** Sent, but the alias is not known yet. */
   readonly #pending = new Set<bigint>()
@@ -72,9 +74,8 @@ export class SubscriberPriority {
   #priority: number
   #client: PriorityClient | undefined
 
-  constructor(namespace: Tuple, trackNames: readonly string[], priority: number, onUpdated: OnPriorityUpdated) {
+  constructor(namespace: Tuple, priority: number, onUpdated: OnPriorityUpdated) {
     this.#namespace = namespace
-    this.#trackNames = new Set(trackNames)
     this.#priority = priority
     this.#onUpdated = onUpdated
   }
@@ -115,7 +116,7 @@ export class SubscriberPriority {
   readonly #onMessageSent = (message: Message): void => {
     if (message.kind !== 'subscribe') return
     const { namespace, name } = message.fullTrackName
-    if (!namespace.equals(this.#namespace) || !this.#trackNames.has(decoder.decode(name))) return
+    if (!namespace.equals(this.#namespace) || decoder.decode(name) === CATALOG_TRACK) return
 
     this.#pending.add(message.requestId)
   }

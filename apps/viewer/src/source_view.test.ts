@@ -1,0 +1,290 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { MOQtailPlayer } from 'moqtail/player'
+import { expect, test } from 'vitest'
+import type { Choice } from './ladder'
+import { SourceView, type SourceState } from './source_view'
+import { cameraTuple, FakeClient } from './testing'
+
+const NAMESPACE = cameraTuple(1)
+const CATALOG_URL = 'moqt://127.0.0.1:4433/multiview/cam-1#catalog'
+const HIGH: Choice = { id: 'high', rank: 0, priority: 64 }
+const LOW: Choice = { id: 'low', rank: 1, priority: 192 }
+
+interface Gate {
+  promise: Promise<void>
+  resolve(): void
+  reject(error: Error): void
+}
+
+function gate(): Gate {
+  let resolve!: () => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+/** Runs every queued task, so a switch that can start has started. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+/** A media source with a 720p and a 180p rendition (and an audio track without height). */
+class FakeSource {
+  selected = ['high', 'low', 'audio']
+  active = 'low'
+  /** The ids of each `selectRenditions` call. */
+  readonly switches: string[][] = []
+  /** How many REQUEST_UPDATEs the client had sent when each switch started. */
+  readonly updatesAtSwitch: number[] = []
+  /** Holds the next switches until the test settles them; the others succeed at once. */
+  readonly gates: Gate[] = []
+  failNext = false
+
+  constructor(readonly client: FakeClient) {}
+
+  getRenditions() {
+    return [
+      { id: 'high', height: 720, active: this.active === 'high', selected: this.selected.includes('high') },
+      { id: 'low', height: 180, active: this.active === 'low', selected: this.selected.includes('low') },
+      { id: 'audio', active: false, selected: this.selected.includes('audio') },
+    ]
+  }
+
+  /** Holds the next switch. */
+  hold(): Gate {
+    const g = gate()
+    this.gates.push(g)
+    return g
+  }
+
+  async selectRenditions(ids: string[]): Promise<void> {
+    this.switches.push(ids)
+    this.updatesAtSwitch.push(this.client.updates.length)
+    const held = this.gates.shift()
+    await (held ? held.promise : Promise.resolve())
+    if (this.failNext) {
+      this.failNext = false
+      throw new Error('switch failed')
+    }
+    this.selected = ids
+    this.active = ids[0]!
+  }
+}
+
+type Listener = (...args: unknown[]) => void
+
+/** A player that hands out `client` at once and lets the test emit its other events. */
+class FakePlayer {
+  readonly listeners = new Map<string, Listener[]>()
+  readonly mediaSources: FakeSource[]
+  sourceUrl: string | undefined
+  destroyed = false
+
+  constructor(
+    source: FakeSource,
+    readonly client: FakeClient,
+  ) {
+    this.mediaSources = [source]
+  }
+
+  on(event: string, listener: Listener): void {
+    if (event === 'client') listener(this.client)
+    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener])
+  }
+
+  emit(event: string, ...args: unknown[]): void {
+    for (const listener of this.listeners.get(event) ?? []) listener(...args)
+  }
+
+  source(url: string) {
+    this.sourceUrl = url
+    return { sink: () => undefined }
+  }
+
+  start(): Promise<void> {
+    return Promise.resolve()
+  }
+
+  destroy(): Promise<void> {
+    this.destroyed = true
+    return Promise.resolve()
+  }
+}
+
+/** A started view whose `low` subscription (request 4) was accepted, the updates cleared. */
+async function started() {
+  const client = new FakeClient()
+  const source = new FakeSource(client)
+  const player = new FakePlayer(source, client)
+  const view = new SourceView('cam-1', CATALOG_URL, NAMESPACE, () => player as unknown as MOQtailPlayer)
+  document.body.append(view.element)
+  await view.start()
+  client.subscribe(4n, 'low', NAMESPACE)
+  client.accept(4n)
+  await flush()
+  client.updates.length = 0
+  return { client, source, player, view }
+}
+
+test('start plays the catalog at priority 192 and pins no rendition', async () => {
+  const client = new FakeClient()
+  const source = new FakeSource(client)
+  const player = new FakePlayer(source, client)
+  const view = new SourceView('cam-1', CATALOG_URL, NAMESPACE, () => player as unknown as MOQtailPlayer)
+  expect(view.state).toBe('loading')
+
+  await view.start()
+  client.subscribe(4n, 'low', NAMESPACE)
+  client.accept(4n)
+  await flush()
+
+  expect(player.sourceUrl).toBe(CATALOG_URL)
+  expect(source.switches).toEqual([])
+  expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
+  expect(view.priority).toBe(192)
+})
+
+test('apply sends the priority first, then pins the rendition', async () => {
+  const { client, source, view } = await started()
+
+  await view.apply(HIGH)
+
+  expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 64 }])
+  expect(source.updatesAtSwitch).toEqual([1])
+  expect(source.selected).toEqual(['high'])
+  expect(view.rendition).toBe('high')
+  expect(view.priority).toBe(64)
+})
+
+test('apply restores priority and rendition when the switch fails', async () => {
+  const { client, source, view } = await started()
+  await view.apply(LOW)
+
+  source.failNext = true
+  await expect(view.apply(HIGH)).rejects.toThrow('switch failed')
+  await flush()
+
+  expect(client.updates.map((u) => u.priority)).toEqual([64, 192])
+  expect(source.switches).toEqual([['low'], ['high'], ['low']])
+  expect(source.selected).toEqual(['low'])
+  expect(view.priority).toBe(192)
+})
+
+test('apply after a failed switch tries again', async () => {
+  const { source, view } = await started()
+  source.failNext = true
+  await expect(view.apply(HIGH)).rejects.toThrow()
+
+  await view.apply(HIGH)
+
+  expect(source.selected).toEqual(['high'])
+})
+
+test('last apply wins', async () => {
+  const { client, source, view } = await started()
+  const held = source.hold()
+  const first = view.apply(HIGH)
+  await flush()
+  expect(source.switches).toEqual([['high']])
+
+  // Queued behind the running switch: the newest replaces the one before it
+  const second = view.apply(LOW)
+  const third = view.apply(HIGH)
+  held.resolve()
+  await Promise.all([first, second, third])
+
+  expect(source.switches).toEqual([['high'], ['high']])
+  expect(source.selected).toEqual(['high'])
+  // The replaced choice sent no REQUEST_UPDATE
+  expect(client.updates.map((u) => u.priority)).toEqual([64])
+})
+
+test('destroy during apply', async () => {
+  const { client, source, player, view } = await started()
+  const held = source.hold()
+  const applying = view.apply(HIGH)
+  await flush()
+  const sent = client.updates.length
+
+  // The switch is still in flight: destroy does not wait for it, nor does a later apply
+  await view.destroy()
+  expect(player.destroyed).toBe(true)
+  await expect(view.apply(LOW)).resolves.toBeUndefined()
+  held.reject(new Error('player destroyed'))
+  await expect(applying).resolves.toBeUndefined()
+
+  // A late `client` event (a reconnect) does not follow the client again
+  player.emit('client', client)
+  client.subscribe(6n, 'high', NAMESPACE)
+  client.accept(6n)
+  await flush()
+  expect(client.updates).toHaveLength(sent)
+  expect(source.switches).toEqual([['high']])
+})
+
+test('ladder lists renditions with a height', async () => {
+  const { view } = await started()
+
+  expect(view.ladder).toEqual([
+    { id: 'high', height: 720 },
+    { id: 'low', height: 180 },
+  ])
+})
+
+test('the badge shows the active height and the priority sent', async () => {
+  const { player, source, view } = await started()
+  const renditions: string[] = []
+  view.on('rendition', (id) => renditions.push(id))
+  player.emit('playing')
+  expect(view.element.badge).toBe('180p · 192')
+
+  await view.apply(HIGH)
+  player.emit('renditionchange', source, source.getRenditions()[0])
+  await flush()
+
+  expect(renditions).toEqual(['high'])
+  expect(view.element.badge).toBe('720p · 64')
+})
+
+test('player events set the state', async () => {
+  const { player, view } = await started()
+  const states: [SourceState, string | undefined][] = []
+  view.on('state', (state, detail) => states.push([state, detail]))
+
+  player.emit('playing')
+  player.emit('error', new Error('relay gone'))
+
+  expect(states).toEqual([
+    ['playing', undefined],
+    ['error', 'relay gone'],
+  ])
+  expect(view.element.state).toBe('error')
+})
+
+test('markLeft sets state left and keeps the element', async () => {
+  const { player, view } = await started()
+  player.emit('playing')
+
+  view.markLeft()
+  player.emit('playing')
+
+  expect(view.state).toBe('left')
+  expect(view.element.state).toBe('left')
+  expect(view.element.isConnected).toBe(true)
+})
