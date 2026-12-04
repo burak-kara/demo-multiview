@@ -17,7 +17,7 @@
 import { Tuple } from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { MultiviewApp, type ViewHandle } from './app'
+import { EMPTY_TEXT, MultiviewApp, type ViewHandle } from './app'
 import { type DirectoryClient, SourceDirectory } from './discovery'
 import type { MvPlayer } from './elements/mv_player'
 import './elements/mv_player'
@@ -350,6 +350,23 @@ test('add places at the first free spot; removing the last view still offers its
   expect(app.layout.size).toBe(0)
   expect(ids(player)).toEqual([])
   expect(setAvailable).toHaveBeenLastCalledWith(['cam-1'], false, false)
+})
+
+test('removing the last view shows the empty state when no source is announced', async () => {
+  const { app, player } = rig(['cam-1'])
+  await app.start()
+  const setEmpty = vi.spyOn(player, 'setEmpty')
+  app.remove('cam-1')
+  expect(setEmpty).toHaveBeenLastCalledWith(EMPTY_TEXT)
+})
+
+test('removing the last view keeps the empty state hidden while a source is announced', async () => {
+  const { app, player, directory } = rig(['cam-1'])
+  await app.start()
+  directory.emit('change', ['cam-1'])
+  const setEmpty = vi.spyOn(player, 'setEmpty')
+  app.remove('cam-1')
+  expect(setEmpty).not.toHaveBeenCalledWith(EMPTY_TEXT)
 })
 
 test('start restores the saved layout and leaves the saved rects as they are', async () => {
