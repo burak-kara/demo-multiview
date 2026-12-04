@@ -219,15 +219,26 @@ mv-view .badge {
   white-space: nowrap;
 }
 
+/* Top row of each view: label at the left, badge at the right next to ×. The control bar and the
+   resize handle cover only the bottom, so they never hide either. The label gives way: it ends
+   with an ellipsis (the full id is in its title); the badge never truncates. */
 mv-view .label {
   inset-block-start: 0.35rem;
   inset-inline-start: 0.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* The view less: the label's start, a gap, a badge of up to 10 characters, and × with its gaps. */
+  max-inline-size: max(calc(100% - 10ch - 3.65rem), 0px);
 }
 
-/* Bottom-right (the approved mockup), left of the resize handle. */
+mv-view:has(> .badge:empty) .label,
+mv-player[badges-hidden] mv-view .label {
+  max-inline-size: calc(100% - 2.85rem);
+}
+
 mv-view .badge {
-  inset-block-end: 0.35rem;
-  inset-inline-end: 1.6rem;
+  inset-block-start: 0.35rem;
+  inset-inline-end: 2.25rem;
   font-variant-numeric: tabular-nums;
 }
 

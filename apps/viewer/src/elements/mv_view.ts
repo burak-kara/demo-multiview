@@ -65,13 +65,15 @@ export class MvView extends HTMLElement {
     return this.#canvas
   }
 
-  /** The source's name; it also names the remove button. */
+  /** The source's name; it also names the remove button and is the label's title. */
   get label(): string {
     return this.#label.textContent ?? ''
   }
 
   set label(label: string) {
     this.#label.textContent = label
+    // The label can end with an ellipsis on a narrow view: the title keeps the full id
+    this.#label.title = label
     this.#remove.setAttribute('aria-label', `Remove ${label}`)
   }
 
