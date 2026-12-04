@@ -1,8 +1,9 @@
 # MOQtail multi-view demo
 
 A publisher sends several camera tracks over MOQT, and a viewer shows them as a multiview player
-on one WebTransport session. It uses MOQT draft-22, MSF-01 and LOC packaging, with
-[MOQtail](https://github.com/moqtail/moqtail) as the client library and relay.
+on one WebTransport session. It uses MOQT draft-22, MSF-01 with CMSF-01, and LOC packaging, with
+[MOQtail](https://github.com/moqtail/moqtail) as the client library and relay. SWITCH_FROM is not
+in draft-22: it comes from draft-ugur-moq-fast-switching-01 (moq-transport PRs #1674 and #1675).
 
 ## What it shows
 
@@ -16,7 +17,8 @@ selecting a view, a timeline lane or a log row highlights the same source in all
 - **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
   its bottom-right handle to resize it; edges snap to cells and views never overlap. Keys 1-6
   select a view, arrows move it, Shift+arrows resize it, Delete removes it, Escape clears the
-  selection. The layout is kept in `localStorage` per source.
+  selection. The layout is kept in `localStorage`, one saved place for each source: a source that
+  returns takes its place back when that place is free.
 - **View size sets rendition and priority.** The rendition follows the share of the frame height
   that the view's video fills (not screen pixels), so the same layout gives the same renditions
   on every screen. The rank in the catalog's ladder sets SUBSCRIBER_PRIORITY, from 64 (highest
@@ -24,13 +26,15 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   the priority, then a SUBSCRIBE with SWITCH_FROM for the new rendition; the relay hands over at
   the next group (every 2 s).
 - **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the prefix `multiview` on the shared
-  session. Sources that publish later appear in the "+ view" list (NAMESPACE) and leave it when
-  they stop (NAMESPACE_DONE). A source that is already shown stays on screen, marked "publisher
+  session. Sources that publish later (NAMESPACE) join the layout by themselves until you first
+  add, remove, move or resize a view; after that they go to the "+ view" list. They leave the
+  list when they stop (NAMESPACE_DONE). A source that is already shown stays on screen, marked "publisher
   left", until you remove its view.
 - **Data timeline.** One lane per subscribed track: a bar for each stream, a delay line for each
   object (arrival time minus LOC capture time, above the smallest delay seen), and markers for
   SUBSCRIBE, REQUEST_UPDATE and the end of a subscription. During a SWITCH_FROM handover the old
-  and the new lane overlap.
+  and the new lane overlap for a short time: the old rendition ends at a group boundary after the
+  new one starts.
 - **Wire log.** The control messages of the session, with time, direction, request id and the
   fields that matter; a reply shows its request id and round-trip time when the match is
   certain. Filter by view, pause, copy as text. A SUBSCRIPTION ENDED note says who ended a
@@ -105,8 +109,8 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
 - **One render group per catalog.** The player plays only the first render group of a catalog,
   so each camera has its own namespace and catalog.
 - **Old rendition overlaps the new one.** On a rendition switch, the old rendition stops only
-  after the new one plays (the relay ends it with PUBLISH_DONE), so for up to one more group the
-  view receives both.
+  after the new one plays (the relay ends it with PUBLISH_DONE). There is a short overlap: the
+  old rendition ends at a group boundary after the new one starts, so the view receives both.
 - **Restart the relay after the publisher.** When the publisher restarts on a running relay,
   new viewers get no data from the returning tracks. Stop and start the relay
   (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again.
