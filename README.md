@@ -1,19 +1,39 @@
 # MOQtail multi-view demo
 
-A publisher sends several camera tracks over MOQT, and a viewer shows them as a main view plus
-tiles on one WebTransport session. It uses MOQT draft-22, MSF-01 and LOC packaging, with
+A publisher sends several camera tracks over MOQT, and a viewer shows them as a multiview player
+on one WebTransport session. It uses MOQT draft-22, MSF-01 and LOC packaging, with
 [MOQtail](https://github.com/moqtail/moqtail) as the client library and relay.
 
 ## What it shows
 
-- **One session for all views.** Each view is its own `MOQtailPlayer`, and all players share
-  one MOQT session to the relay.
-- **Priority per view.** The main view's subscriptions run at SUBSCRIBER_PRIORITY 64, the tiles'
-  at 192 (lower is more important). The relay orders its streams by priority; this has not been
-  measured under a bandwidth limit yet.
-- **Fast main-view switch with SWITCH_FROM.** The main view plays the 720p rendition (`high`),
-  the tiles the 180p one (`low`). Selecting a tile switches both views with a SUBSCRIBE that
-  carries SWITCH_FROM; the relay hands over at the next group (every 2 s).
+The viewer page has three parts, all visible at once on a screen at least 1280 px wide: the
+player on the left, and on the right the data timeline with the wire log under it. Hovering or
+selecting a view, a timeline lane or a log row highlights the same source in all three.
+
+- **One session for all views.** One to six views, each its own `MOQtailPlayer`, share one MOQT
+  session to the relay. The header counts the distinct sessions (one expected), and shows the
+  ALPN, the relay and the switching mode.
+- **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
+  its bottom-right handle to resize it; edges snap to cells and views never overlap. Keys 1-6
+  select a view, arrows move it, Shift+arrows resize it, Delete removes it, Escape clears the
+  selection. The layout is kept in `localStorage` per source.
+- **View size sets rendition and priority.** The rendition follows the share of the frame height
+  that the view's video fills (not screen pixels), so the same layout gives the same renditions
+  on every screen. The rank in the catalog's ladder sets SUBSCRIBER_PRIORITY, from 64 (highest
+  rendition) to 192 (lowest). When a move or resize ends, the viewer sends REQUEST_UPDATE for
+  the priority, then a SUBSCRIBE with SWITCH_FROM for the new rendition; the relay hands over at
+  the next group (every 2 s).
+- **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the prefix `multiview` on the shared
+  session. Sources that publish later appear in the "+ view" list (NAMESPACE) and leave it when
+  they stop (NAMESPACE_DONE).
+- **Data timeline.** One lane per subscribed track: a bar for each stream, a delay line for each
+  object (arrival time minus LOC capture time, above the smallest delay seen), and markers for
+  SUBSCRIBE, REQUEST_UPDATE and the end of a subscription. During a SWITCH_FROM handover the old
+  and the new lane overlap.
+- **Wire log.** The control messages of the session, with time, direction, request id and the
+  fields that matter; a reply shows its request id and round-trip time when the match is
+  certain. Filter by view, pause, copy as text. A SUBSCRIPTION ENDED note says who ended a
+  subscription: PUBLISH_DONE from the publisher, or STOP_SENDING by this subscriber.
 
 Each camera is a namespace `multiview/cam-<n>` with an MSF catalog (`catalog`) and two LOC video
 tracks, `high` (1280×720, 2 Mbps) and `low` (320×180, 250 kbps), at 30 fps with a 2 s GoP.
@@ -41,10 +61,10 @@ npm run dev:publisher   # http://localhost:5173: pick 1-5 cameras, then Start
 npm run dev:viewer      # http://localhost:5174: the multi-view page
 ```
 
-Viewer URL parameters: `?views=1..5` (default 5) and `?relay=moqt://host:port` (default
-`moqt://127.0.0.1:4433`). Select a view, or press 1–5, to make it the main view. The stats
-panel under the views shows the number of MOQT sessions, the latest switch delay, and each view's
-role, rendition, priority and state.
+Viewer URL parameters: `?sources=cam-1,cam-2` names one to six published sources (the namespace
+suffixes under `multiview`; the camera numbers you started in the publisher) and `?relay=moqt://host:port`
+sets the relay (default `moqt://127.0.0.1:4433`). Open the viewer with at least one published source named in
+`?sources=`; without it the page asks for a source name.
 
 ## Codec
 
@@ -96,4 +116,16 @@ group. In a burst of clicks, the swap in progress finishes first, then the last 
 - **Restart the relay after the publisher.** When the publisher restarts on a running relay,
   new viewers get no data from the returning tracks. Stop and start the relay
   (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again.
-- **No SSTS yet.** Rendition choice is manual (main or tile), not relay-driven.
+- **No SSTS yet.** The rendition follows the view's size, not the relay.
+- **Discovery needs one named source.** The players' shared client is not exported by moqtail-ts,
+  so the viewer reaches it only from a started player. At least one source must be named in
+  `?sources=`; the others are then found with SUBSCRIBE_NAMESPACE.
+- **Replies are paired only when certain.** The client reports a reply without its request id.
+  SUBSCRIBE_OK is matched through its track alias; REQUEST_OK and REQUEST_ERROR only while one
+  request waits for such a reply. Other replies show no request id and no round-trip time.
+- **"Subscription ended" is the viewer's own note.** The client reports STOP_SENDING by no
+  event, so the viewer checks every 100 ms whether a SUBSCRIBE is gone; the note is timed to
+  within 100 ms and marked as approximate.
+- **A view whose publisher left keeps retrying.** Its player retries its subscriptions until
+  you remove the view: a player cannot stop one source's requests without `destroy()`, which
+  also releases the shared session.
