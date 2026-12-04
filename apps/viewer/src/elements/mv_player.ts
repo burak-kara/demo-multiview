@@ -282,6 +282,8 @@ export class MvPlayer extends HTMLElement {
       ...this.#available.map((sourceId) => {
         const option = element('button', 'add-option', sourceId)
         option.type = 'button'
+        // A long name ends with an ellipsis in the menu: the title keeps the whole name
+        option.title = sourceId
         option.addEventListener('click', () => {
           this.#closeMenu()
           this.#dispatch('addrequest', { sourceId })

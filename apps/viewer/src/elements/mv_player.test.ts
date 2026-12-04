@@ -399,3 +399,9 @@ test('keys 1–6 follow the layout order, not the order the views were added', (
   press(element, '2')
   expect(element.selected).toBe('cam-3')
 })
+
+test('a menu option carries the full source name in its title', () => {
+  const element = player()
+  element.setAvailable(['a-very-long-source-name'], false, false)
+  expect(element.querySelector('.add-option')!.getAttribute('title')).toBe('a-very-long-source-name')
+})
