@@ -180,7 +180,7 @@ export class MvWireLog extends HTMLElement {
   }
 
   #copyText(): void {
-    const text = this.#log?.toText() ?? ''
+    const text = this.#log?.toText(this.#filter) ?? ''
     if (!navigator.clipboard) {
       logger.warn(LOG, 'the clipboard is not available: the log was not copied')
       return

@@ -104,3 +104,10 @@ test('toText writes one line per row', () => {
     ['12  →  SUBSCRIBE  req 4 · cam-1/high prio 64', '40  ←  SUBSCRIBE_OK  req 4 · alias 7 · 28 ms'].join('\n'),
   )
 })
+
+test('toText with a source id writes only that source rows', () => {
+  const log = new WireLog()
+  log.add({ at: 1, direction: 'out', type: 'SUBSCRIBE', sourceId: 'cam-1', text: 'a' })
+  log.add({ at: 2, direction: 'out', type: 'SUBSCRIBE', sourceId: 'cam-2', text: 'b' })
+  expect(log.toText('cam-2')).toBe('2  →  SUBSCRIBE  b')
+})
