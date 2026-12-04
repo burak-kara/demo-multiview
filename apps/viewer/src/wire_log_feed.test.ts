@@ -181,6 +181,18 @@ test('a SUBSCRIBE ended by PUBLISH_DONE names the publisher', () => {
   expect(log.rows().at(-1)?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
 })
 
+test('a SUBSCRIBE whose PUBLISH_DONE arrived and whose request then went names the publisher', () => {
+  const { log, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  client.recordAlias(14n, 114n)
+  const done = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'switched' } as const
+  client.emit('messagereceived', done as never)
+  client.emit('peerpublishdone', done as never, 14n)
+  client.end(14n)
+  vi.advanceTimersByTime(100)
+  expect(log.rows().at(-1)?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
+})
+
 test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
