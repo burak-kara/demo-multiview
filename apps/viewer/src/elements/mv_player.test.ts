@@ -339,3 +339,20 @@ test('removing the pressed view mid-drag ends the drag; a later drag works', () 
   pointer(b, 'pointerup', 600, 100)
   expect(layouts).toEqual([{ sourceId: 'cam-2', rect: { x: 5, y: 0, w: 6, h: 6 } }])
 })
+
+test('keys 1–6 follow the layout order, not the order the views were added', () => {
+  const element = player()
+  element.addView(view('cam-3'), 'cam-3')
+  element.addView(view('cam-2'), 'cam-2')
+  element.setLayout(
+    new Map([
+      ['cam-2', { x: 0, y: 0, w: 6, h: 6 }],
+      ['cam-3', { x: 6, y: 0, w: 6, h: 6 }],
+    ]),
+  )
+  element.focus()
+  press(element, '1')
+  expect(element.selected).toBe('cam-2')
+  press(element, '2')
+  expect(element.selected).toBe('cam-3')
+})

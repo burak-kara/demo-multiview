@@ -63,7 +63,8 @@ function element<K extends keyof HTMLElementTagNameMap>(
  * `removerequest {sourceId}`, `addrequest {sourceId}`, `viewselect {sourceId}`,
  * `resetrequest`, `retryrequest`.
  *
- * Moving or resizing a view only changes its `grid-area`; its element and canvas stay.
+ * Moving or resizing a view only changes its `grid-area`; its element and canvas stay. Keys 1–6
+ * select the views in the order of the layout given to `setLayout`.
  *
  * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
  * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
@@ -271,6 +272,11 @@ export class MvPlayer extends HTMLElement {
     )
   }
 
+  /** The views in layout order (the order keys 1–6 select them), then any view without a place. */
+  #order(): string[] {
+    return [...new Set([...this.#layout.keys(), ...this.#views.keys()])].filter((id) => this.#views.has(id))
+  }
+
   #place(sourceId: string): void {
     const view = this.#views.get(sourceId)?.view
     const rect = this.#layout.get(sourceId)
@@ -288,7 +294,7 @@ export class MvPlayer extends HTMLElement {
     if (event.target !== this || event.ctrlKey || event.metaKey || event.altKey) return
     const { key } = event
     if (/^[1-6]$/.test(key)) {
-      const sourceId = [...this.#views.keys()][Number(key) - 1]
+      const sourceId = this.#order()[Number(key) - 1]
       if (sourceId === undefined) return
       event.preventDefault()
       this.select(sourceId)
