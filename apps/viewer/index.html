@@ -4,16 +4,41 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Multi-view viewer</title>
+    <meta name="color-scheme" content="dark" />
+    <title>MOQtail multiview</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
-    <header>
-      <h1>Multi-view viewer</h1>
-      <p>Select a view, or press 1–5, to make it the main view.</p>
+    <header id="header">
+      <h1>MOQtail multiview</h1>
+      <ul class="facts" aria-label="Session">
+        <li id="sessions" class="sessions">WebTransport sessions: –</li>
+        <li class="mono">moqt-22</li>
+        <li>relay <span id="relay-host" class="mono">–</span></li>
+      </ul>
+      <ul class="chips" aria-label="Switching mode">
+        <li class="chip chip-on">SWITCH_FROM</li>
+        <li class="chip chip-off" title="later">SSTS (later)</li>
+      </ul>
     </header>
-    <main id="grid"></main>
-    <section id="stats" aria-label="Stats"></section>
+    <main id="app">
+      <div class="stage">
+        <mv-player
+          role="group"
+          aria-label="Player: keys 1–6 select a view, arrows move it, Shift+arrows resize it"
+        ></mv-player>
+      </div>
+      <aside class="side">
+        <section class="panel" aria-labelledby="timeline-title">
+          <h2 id="timeline-title">Data timeline <span class="panel-note">last 20 s</span></h2>
+          <mv-timeline></mv-timeline>
+        </section>
+        <section class="panel" aria-labelledby="log-title">
+          <h2 id="log-title">Wire log <span class="panel-note">control messages</span></h2>
+          <mv-wire-log></mv-wire-log>
+        </section>
+      </aside>
+    </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
