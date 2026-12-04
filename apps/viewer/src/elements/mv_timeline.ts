@@ -35,6 +35,21 @@ export function timeToX(at: number, now: number, width: number, windowMs: number
 }
 
 /**
+ * The top of the delay scale (ms): the largest delay of the points in `[now - windowMs, now]`, at
+ * least {@link MIN_SCALE_MS}. A point after `now` (the timeline is paused) does not count, so the
+ * scale of a paused timeline stays as it was.
+ */
+export function delayScale(lanes: readonly Pick<Lane, 'delays'>[], now: number, windowMs: number): number {
+  let max = MIN_SCALE_MS
+  for (const { delays } of lanes) {
+    for (const { at, delay } of delays) {
+      if (at >= now - windowMs && at <= now && delay > max) max = delay
+    }
+  }
+  return max
+}
+
+/**
  * The y of `delay` in a line area from `laneTop`, `laneHeight` high: 0 is its bottom, `maxDelay`
  * its top. A delay outside 0..`maxDelay` is clamped; with no maximum every delay sits at the bottom.
  */
@@ -226,7 +241,7 @@ export class MvTimeline extends HTMLElement {
       ctx.fillText('Waiting for data…', geometry.fontPx * 0.6, geometry.fontPx * 1.2)
       return
     }
-    const maxDelay = Math.max(MIN_SCALE_MS, ...this.#lanes.flatMap((lane) => lane.delays.map((d) => d.delay)))
+    const maxDelay = delayScale(this.#lanes, now, WINDOW_MS)
     this.#lanes.forEach((lane, index) => this.#drawLane(ctx, lane, index, geometry, palette, maxDelay, width))
   }
 
