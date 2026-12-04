@@ -109,6 +109,11 @@ export class MvPlayer extends HTMLElement {
     this.append(this.#outline, this.#empty, this.#error, this.#controls)
   }
 
+  disconnectedCallback(): void {
+    // The listener is on the document: do not leave it behind
+    document.removeEventListener('pointerdown', this.#onOutsidePress)
+  }
+
   /** The selected view's source id, if any. */
   get selected(): string | undefined {
     return this.#selected
@@ -246,11 +251,20 @@ export class MvPlayer extends HTMLElement {
   #openMenu(): void {
     this.#menu.hidden = false
     this.#add.setAttribute('aria-expanded', 'true')
+    document.addEventListener('pointerdown', this.#onOutsidePress)
   }
 
   #closeMenu(): void {
     this.#menu.hidden = true
     this.#add.setAttribute('aria-expanded', 'false')
+    document.removeEventListener('pointerdown', this.#onOutsidePress)
+  }
+
+  /** Closes the open menu on a press outside the menu and its button. */
+  readonly #onOutsidePress = (event: PointerEvent): void => {
+    const { target } = event
+    if (target instanceof Node && (this.#menu.contains(target) || this.#add.contains(target))) return
+    this.#closeMenu()
   }
 
   #renderMenu(): void {
@@ -293,6 +307,12 @@ export class MvPlayer extends HTMLElement {
   }
 
   #onKey(event: KeyboardEvent): void {
+    // Escape closes the open menu, whichever of its controls has the focus
+    if (event.key === 'Escape' && !this.#menu.hidden) {
+      this.#closeMenu()
+      this.#add.focus()
+      return
+    }
     // Only the focused player acts: not a control or the source-name field inside it.
     if (event.target !== this || event.ctrlKey || event.metaKey || event.altKey) return
     const { key } = event
@@ -303,7 +323,7 @@ export class MvPlayer extends HTMLElement {
       this.select(sourceId)
     } else if (key === 'Escape') {
       this.select(undefined)
-    } else if (this.#selected !== undefined && key === 'Delete') {
+    } else if (this.#selected !== undefined && (key === 'Delete' || key === 'Backspace')) {
       event.preventDefault()
       this.#dispatch('removerequest', { sourceId: this.#selected })
     } else if (this.#selected !== undefined && isArrow(key)) {
