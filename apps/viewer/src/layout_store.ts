@@ -60,6 +60,12 @@ export function restoreLayout(storage: Storage, key: string, ids: readonly strin
   return clash ? undefined : layout
 }
 
+/** The rect saved under `key` for `id`, or `undefined` when there is none or it is not valid. */
+export function savedRect(storage: Storage, key: string, id: string): Rect | undefined {
+  const rect = parse(storage.getItem(key))?.get(id)
+  return rect && isValid(rect) ? rect : undefined
+}
+
 function isRect(value: unknown): value is Rect {
   if (typeof value !== 'object' || value === null) return false
   const fields = value as Record<string, unknown>
