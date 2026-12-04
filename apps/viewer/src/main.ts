@@ -17,7 +17,7 @@
 import { Tuple } from 'moqtail/model'
 import { formatMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
-import { MultiviewApp } from './app'
+import { EMPTY_TEXT, MultiviewApp } from './app'
 import { parseViewerConfig } from './config'
 import { SourceDirectory } from './discovery'
 import './elements/mv_player'
@@ -28,7 +28,6 @@ import { TimelineModel } from './timeline_model'
 import { WireLog } from './wire_log'
 
 const LOG = 'viewer/main'
-const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source name.'
 
 const config = parseViewerConfig(location.search)
 const player = document.querySelector('mv-player')
