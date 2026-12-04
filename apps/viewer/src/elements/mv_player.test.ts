@@ -199,6 +199,40 @@ test('choosing a source in the + menu requests it', () => {
   expect(menu.hasAttribute('hidden')).toBe(true)
 })
 
+test('Backspace removes the selected view as Delete does', () => {
+  const { element } = twoViews()
+  const removals = listen<{ sourceId: string }>(element, 'removerequest')
+  element.select('cam-1')
+  press(element, 'Backspace')
+  expect(removals).toEqual([{ sourceId: 'cam-1' }])
+})
+
+test('the + menu closes on Escape and on a press outside, not on a press inside', () => {
+  const element = player()
+  element.setAvailable(['cam-3', 'cam-4'], false, false)
+  const add = element.querySelector<HTMLButtonElement>('.add')!
+  const menu = element.querySelector<HTMLElement>('.add-menu')!
+  const open = (): void => {
+    if (menu.hidden) add.click()
+    expect(menu.hidden).toBe(false)
+  }
+
+  open()
+  press(add, 'Escape')
+  expect(menu.hidden).toBe(true)
+  expect(add.getAttribute('aria-expanded')).toBe('false')
+
+  open()
+  pointer(menu, 'pointerdown', 1, 1)
+  expect(menu.hidden).toBe(false)
+  pointer(document.body, 'pointerdown', 1, 1)
+  expect(menu.hidden).toBe(true)
+
+  // A closed menu leaves no listener behind that acts on the next press
+  pointer(document.body, 'pointerdown', 1, 1)
+  expect(menu.hidden).toBe(true)
+})
+
 test('setSwitchDelay formats seconds', () => {
   const element = player()
   element.setSwitchDelay(1210, 720)
