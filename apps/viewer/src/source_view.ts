@@ -34,6 +34,8 @@ export interface SourceViewEvents {
   state: (state: SourceState, detail?: string) => void
   /** The rendition the source switched to (the player's `renditionchange`). */
   rendition: (id: string) => void
+  /** A REQUEST_UPDATE went out for a subscription: the SUBSCRIBE's request ID and the priority sent. */
+  priorityupdate: (requestId: bigint, priority: number) => void
 }
 
 const STATUS_TEXT: Record<SourceState, string> = {
@@ -77,9 +79,10 @@ export class SourceView {
     this.sourceId = sourceId
     this.#catalogUrl = catalogUrl
     this.#createPlayer = createPlayer
-    this.#priority = new SubscriberPriority(namespace, INITIAL_PRIORITY, (_requestId, priority) => {
+    this.#priority = new SubscriberPriority(namespace, INITIAL_PRIORITY, (requestId, priority) => {
       this.#lastPriority = priority
       this.#showBadge()
+      this.#events.emit('priorityupdate', requestId, priority)
     })
     this.element = document.createElement('mv-view')
     this.element.label = sourceId

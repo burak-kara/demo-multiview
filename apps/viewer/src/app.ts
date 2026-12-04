@@ -14,21 +14,25 @@
  * limitations under the License.
  */
 
+import { Tuple } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 import type { ViewerConfig } from './config'
 import type { DirectoryClient, SourceDirectory } from './discovery'
 import type { MvPlayer } from './elements/mv_player'
+import type { MvTimeline } from './elements/mv_timeline'
 import type { MvView } from './elements/mv_view'
 import { canPlace, freeSpot, type Layout, MAX_VIEWS, preset, type Rect } from './grid'
 import { type Choice, choose, type RenditionInfo } from './ladder'
 import { layoutKey, restoreLayout, saveLayout } from './layout_store'
 import type { SourceState, SourceViewEvents } from './source_view'
+import { type FeedClient, type TrackId, TimelineFeed } from './timeline_feed'
+import type { TimelineModel } from './timeline_model'
 
 const LOG = 'viewer/app'
 
 /** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
 export interface ClientSource {
-  on(event: 'client', listener: (client: DirectoryClient) => void): void
+  on(event: 'client', listener: (client: DirectoryClient & FeedClient) => void): void
 }
 
 /** What the app uses of a {@link SourceView}; tests give a fake. */
@@ -50,6 +54,9 @@ export interface ViewHandle {
 export interface AppDeps {
   player: MvPlayer
   directory: SourceDirectory
+  /** The data timeline's model and its element; the app feeds the model from the shared client. */
+  model: TimelineModel
+  timeline: MvTimeline
   /** Where the layout is kept between visits; `undefined` when the page has no usable storage. */
   storage: Storage | undefined
   createView(sourceId: string): ViewHandle
@@ -80,6 +87,10 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   to six) and the preset is applied again, linked sources first, then the others by id; after
  *   that, new sources are only offered by "+".
  * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
+ * - The data timeline follows the shared client too (attached once per instance). Each lane is
+ *   described with the rendition rank and priority of the choice applied to its track.
+ * - Linking: hovering or selecting a view highlights its source in the timeline; hovering a lane
+ *   highlights its view.
  * - A layout change applies a new choice to a view only when its rendition or priority changes;
  *   the switch delay runs from the resize to the first `rendition` event of the new rendition.
  * - When every view is in `error`, the player shows the first error and a retry, which recreates
@@ -93,6 +104,10 @@ export class MultiviewApp {
   /** The last choice applied to each view (not the ABR state the view reports). */
   readonly #choices = new Map<string, Choice>()
   readonly #pending = new Map<string, PendingSwitch>()
+  readonly #feed: TimelineFeed
+  /** The rank and priority of each track a choice was applied to, by source id, then track. */
+  readonly #described = new Map<string, Map<string, { rank: number; priority: number }>>()
+  #hovered: string | undefined
   #layout: Layout = new Map()
   /** The directory's last list, since the current client was attached. */
   #announced: readonly string[] = []
@@ -104,6 +119,7 @@ export class MultiviewApp {
   constructor(config: ViewerConfig, deps: AppDeps) {
     this.#config = config
     this.#deps = deps
+    this.#feed = new TimelineFeed(deps.model, Tuple.fromUtf8Path(config.prefix), (track) => this.#describe(track))
   }
 
   /** Source id to rect, for every shown view. */
@@ -160,6 +176,7 @@ export class MultiviewApp {
     this.#forget(sourceId)
     this.#views.delete(sourceId)
     this.#deps.player.removeView(sourceId)
+    if (this.#hovered === sourceId) this.#hover(undefined)
     const layout = new Map(this.#layout)
     layout.delete(sourceId)
     this.#place(layout)
@@ -212,6 +229,15 @@ export class MultiviewApp {
     player.addEventListener('resetrequest', () => this.reset())
     player.addEventListener('retryrequest', () => this.#retry())
     directory.on('change', (sources) => this.#onDirectory(sources))
+
+    const { timeline } = this.#deps
+    player.addEventListener('pointerover', (event) => this.#hover(this.#viewAt(event.target)))
+    player.addEventListener('pointerleave', () => this.#hover(undefined))
+    player.addEventListener('viewselect', () => this.#linkTimeline())
+    timeline.addEventListener('hoversource', (event) => {
+      const { sourceId } = detail<{ sourceId: string | undefined }>(event)
+      for (const [id, view] of this.#views) view.element.highlighted = id === sourceId
+    })
   }
 
   /**
@@ -225,6 +251,7 @@ export class MultiviewApp {
     this.#deps.player.setEmpty(undefined)
     view.on('state', (state, message) => this.#onState(view, state, message))
     view.on('rendition', (renditionId) => this.#onRendition(view, renditionId))
+    view.on('priorityupdate', (requestId, priority) => this.#feed.requestUpdated(requestId, priority))
     const run = view.start()
     // The player exists once start is called; it emits `client` only after it connects
     view.player.on('client', this.#onClient)
@@ -261,6 +288,10 @@ export class MultiviewApp {
     const previous = this.#choices.get(sourceId)
     if (previous?.id === choice.id && previous.priority === choice.priority) return undefined
     this.#choices.set(sourceId, choice)
+    const info = { rank: choice.rank, priority: choice.priority }
+    const tracks = this.#described.get(sourceId) ?? new Map()
+    this.#described.set(sourceId, tracks.set(choice.id, info))
+    this.#deps.model.describe(sourceId, choice.id, info)
     view.apply(choice).catch((error: unknown) => {
       logger.warn(LOG, `view ${sourceId} did not switch to ${choice.id}`, error)
       if (this.#choices.get(sourceId) !== choice) return
@@ -271,10 +302,11 @@ export class MultiviewApp {
     return choice
   }
 
-  readonly #onClient = (client: DirectoryClient): void => {
+  readonly #onClient = (client: DirectoryClient & FeedClient): void => {
     // Every player emits the same shared instance: only a new one (a reconnect) is attached
     if (client === this.#client) return
     this.#client = client
+    this.#feed.attach(client)
     // The directory lists the new client's namespaces from empty; that is no NAMESPACE_DONE
     this.#announced = []
     this.#deps.directory
@@ -299,6 +331,29 @@ export class MultiviewApp {
       }
     }
     this.#updateAvailable()
+  }
+
+  /** Gives a lane the rank and priority of the choice applied to its track, once it exists. */
+  #describe({ sourceId, track }: TrackId): void {
+    const info = this.#described.get(sourceId)?.get(track)
+    if (info) this.#deps.model.describe(sourceId, track, info)
+  }
+
+  /** The source id of the view that holds `target`, if any. */
+  #viewAt(target: EventTarget | null): string | undefined {
+    const element = target instanceof Element ? target.closest('mv-view') : null
+    return element ? element.label : undefined
+  }
+
+  #hover(sourceId: string | undefined): void {
+    if (sourceId === this.#hovered) return
+    this.#hovered = sourceId
+    this.#linkTimeline()
+  }
+
+  /** The timeline marks the hovered view's source, else the selected one. */
+  #linkTimeline(): void {
+    this.#deps.timeline.highlight(this.#hovered ?? this.#deps.player.selected)
   }
 
   #onState(view: ViewHandle, state: SourceState, message: string | undefined): void {
@@ -331,6 +386,7 @@ export class MultiviewApp {
 
   #forget(sourceId: string): void {
     this.#choices.delete(sourceId)
+    this.#described.delete(sourceId)
     this.#pending.delete(sourceId)
     this.#errors.delete(sourceId)
   }

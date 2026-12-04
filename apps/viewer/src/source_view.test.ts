@@ -174,6 +174,16 @@ test('apply sends the priority first, then pins the rendition', async () => {
   expect(view.priority).toBe(64)
 })
 
+test('priorityupdate names the SUBSCRIBE and the priority of each REQUEST_UPDATE', async () => {
+  const { view } = await started()
+  const updates: [bigint, number][] = []
+  view.on('priorityupdate', (requestId, priority) => updates.push([requestId, priority]))
+
+  await view.apply(HIGH)
+
+  expect(updates).toEqual([[4n, 64]])
+})
+
 test('apply restores priority and rendition when the switch fails', async () => {
   const { client, source, view } = await started()
   await view.apply(LOW)

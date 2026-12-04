@@ -96,13 +96,32 @@ test('SUBSCRIBE puts a marker, SWITCH_FROM names it', () => {
   expect(labels).toEqual(['SUBSCRIBE', 'SUBSCRIBE SWITCH_FROM'])
 })
 
-test('REQUEST_UPDATE puts a marker on its request track', () => {
-  const { model, client } = setup()
+test('requestUpdated puts a REQUEST_UPDATE marker on the track of the SUBSCRIBE', () => {
+  const { model, feed, client } = setup()
   client.subscribe(1n, 'low', cameraTuple(2))
-  client.requestUpdate(1n, 64)
+  feed.requestUpdated(1n, 64)
   const lane = model.lanes(now())[0]
   expect(lane?.key).toBe('cam-2/low')
   expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'REQUEST_UPDATE 64'])
+})
+
+test('requestUpdated for an unknown request does nothing', () => {
+  const { model, feed } = setup()
+  feed.requestUpdated(9n, 64)
+  expect(keys(model)).toEqual([])
+})
+
+test('onTrack is called for each header and marker with the track', () => {
+  const model = new TimelineModel({ timeOrigin: 0 })
+  const seen: string[] = []
+  const feed = new TimelineFeed(model, Tuple.fromUtf8Path('multiview'), (track) =>
+    seen.push(`${track.sourceId}/${track.track}`),
+  )
+  const client = new FakeClient()
+  feed.attach(client)
+  client.subscribe(1n, 'low', cameraTuple(2))
+  client.header({ streamId: 1, at: now(), track: { namespace: cameraTuple(2), name: 'low' } })
+  expect(seen).toEqual(['cam-2/low', 'cam-2/low'])
 })
 
 test('PUBLISH_DONE puts a marker and ends the lane', () => {

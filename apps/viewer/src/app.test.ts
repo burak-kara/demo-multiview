@@ -26,7 +26,9 @@ import { preset, type Rect } from './grid'
 import { layoutKey } from './layout_store'
 import type { Choice } from './ladder'
 import type { SourceState, SourceView, SourceViewEvents } from './source_view'
-import { FakeClient } from './testing'
+import { cameraTuple, FakeClient } from './testing'
+import { TimelineModel } from './timeline_model'
+import './elements/mv_timeline'
 
 /** Typecheck: the real view satisfies what the app uses. */
 const _realView = (view: SourceView): ViewHandle => view
@@ -90,6 +92,10 @@ class FakeView implements ViewHandle {
     this.#events.emit('state', 'error', message)
   }
 
+  priorityUpdated(requestId: bigint, priority: number): void {
+    this.#events.emit('priorityupdate', requestId, priority)
+  }
+
   switched(renditionId: string): void {
     this.#events.emit('rendition', renditionId)
   }
@@ -106,16 +112,27 @@ function rig(sources: string[]) {
     created.push(view)
     return view
   })
+  const timeline = document.createElement('mv-timeline')
+  document.body.append(timeline)
+  const model = new TimelineModel({ timeOrigin: 0 })
   const clock = { now: 0 }
   const config = { relayUrl: 'moqt://127.0.0.1:4433', prefix: 'multiview', sources }
-  const app = new MultiviewApp(config, { player, directory, storage: localStorage, createView, now: () => clock.now })
+  const app = new MultiviewApp(config, {
+    player,
+    directory,
+    model,
+    timeline,
+    storage: localStorage,
+    createView,
+    now: () => clock.now,
+  })
   /** The latest view made for `sourceId`. */
   const view = (sourceId: string): FakeView => {
     const found = created.findLast((v) => v.sourceId === sourceId)
     if (!found) throw new Error(`no view for ${sourceId}`)
     return found
   }
-  return { app, player, directory, created, createView, clock, view }
+  return { app, player, directory, model, timeline, created, createView, clock, view }
 }
 
 /** Lets pending promises and the directory's subscription settle. */
@@ -380,4 +397,103 @@ test('the preset orders the linked sources first, then the others by id', async 
   await settle()
   expect([...app.layout]).toEqual([...preset(['cam-4', 'cam-1', 'cam-2', 'cam-3'])])
   expect(app.layout.get('cam-1')).toEqual({ x: 8, y: 0, w: 4, h: 2 })
+})
+
+const lanes = (model: TimelineModel) => model.lanes(performance.now())
+
+test('the timeline follows the shared client once, and a new client replaces it', async () => {
+  const { app, model, view } = rig(['cam-1'])
+  await app.start()
+  const first = new FakeClient()
+  view('cam-1').player.emit('client', first)
+  view('cam-1').player.emit('client', first)
+  first.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  expect(lanes(model).map((lane) => lane.key)).toEqual(['cam-1/high'])
+  expect(lanes(model)[0]?.bars).toHaveLength(1)
+
+  const second = new FakeClient()
+  view('cam-1').player.emit('client', second)
+  first.header({ streamId: 2, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  expect(lanes(model)[0]?.bars).toHaveLength(1)
+  second.header({ streamId: 3, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  expect(lanes(model)[0]?.bars).toHaveLength(2)
+})
+
+test('a lane gets the rank and priority of the choice applied to its track', async () => {
+  const { app, model, view } = rig(['cam-1', 'cam-2', 'cam-3'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  // cam-3 is a small view: its choice is LOW; its lane appears after the choice
+  client.subscribe(1n, 'low', cameraTuple(3))
+  client.subscribe(2n, 'high', cameraTuple(1))
+  const byKey = new Map(lanes(model).map((lane) => [lane.key, lane]))
+  expect(byKey.get('cam-3/low')).toMatchObject({ rank: 1, priority: 192 })
+  expect(byKey.get('cam-1/high')).toMatchObject({ rank: 0, priority: 64 })
+})
+
+test('an old track keeps its description after a switch', async () => {
+  const { app, model, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-2').player.emit('client', client)
+  app.request('cam-2', { x: 6, y: 0, w: 6, h: 2 })
+  app.request('cam-2', { x: 6, y: 0, w: 6, h: 6 })
+  client.subscribe(1n, 'low', cameraTuple(2))
+  expect(lanes(model).find((lane) => lane.key === 'cam-2/low')).toMatchObject({ rank: 1, priority: 192 })
+})
+
+test('a REQUEST_UPDATE of a view puts a marker on the lane of its SUBSCRIBE', async () => {
+  const { app, model, view } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  client.subscribe(7n, 'high', cameraTuple(1))
+  view('cam-1').priorityUpdated(7n, 64)
+  const lane = lanes(model).find((l) => l.key === 'cam-1/high')
+  expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'REQUEST_UPDATE 64'])
+})
+
+test('hovering a view highlights its source in the timeline; leaving clears it', async () => {
+  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const second = [...player.querySelectorAll('mv-view')][1]!
+  second.dispatchEvent(new Event('pointerover', { bubbles: true }))
+  expect(timeline.highlighted).toBe('cam-2')
+  player.dispatchEvent(new Event('pointerleave'))
+  expect(timeline.highlighted).toBeUndefined()
+})
+
+test('selecting a view highlights its source in the timeline; hovering wins while it lasts', async () => {
+  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  player.select('cam-1')
+  expect(timeline.highlighted).toBe('cam-1')
+  const second = [...player.querySelectorAll('mv-view')][1]!
+  second.dispatchEvent(new Event('pointerover', { bubbles: true }))
+  expect(timeline.highlighted).toBe('cam-2')
+  player.dispatchEvent(new Event('pointerleave'))
+  expect(timeline.highlighted).toBe('cam-1')
+  player.select(undefined)
+  expect(timeline.highlighted).toBeUndefined()
+})
+
+test('hovering a lane highlights its view', async () => {
+  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const views = [...player.querySelectorAll('mv-view')]
+  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
+  expect(views.map((v) => v.highlighted)).toEqual([false, true])
+  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
+  expect(views.map((v) => v.highlighted)).toEqual([false, false])
+})
+
+test('removing the hovered view clears the timeline highlight', async () => {
+  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const first = player.querySelector('mv-view')!
+  first.dispatchEvent(new Event('pointerover', { bubbles: true }))
+  expect(timeline.highlighted).toBe('cam-1')
+  app.remove('cam-1')
+  expect(timeline.highlighted).toBeUndefined()
 })
