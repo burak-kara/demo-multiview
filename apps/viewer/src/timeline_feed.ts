@@ -41,6 +41,8 @@ export class TimelineFeed {
   /** Incoming streams whose track was unknown at their header, by stream id. */
   readonly #unresolved = new Map<number, Extract<DataEvent, { kind: 'header' }>>()
   readonly #onTrack: ((track: TrackId) => void) | undefined
+  /** The SUBSCRIBER_PRIORITY last seen for each track (`sourceId`, NUL, track), to restore a lane that was pruned. */
+  readonly #priorities = new Map<string, number>()
   #client: FeedClient | undefined
 
   /**
@@ -69,6 +71,7 @@ export class TimelineFeed {
     this.#client?.off('peerpublishdone', this.#onPublishDone)
     this.#client = undefined
     this.#unresolved.clear()
+    this.#priorities.clear()
   }
 
   readonly #onDataEvent = (event: DataEvent): void => {
@@ -113,7 +116,13 @@ export class TimelineFeed {
     const at = performance.now()
     if (message.kind === 'subscribe') {
       const track = this.#trackOf(message.fullTrackName)
-      if (track) this.#mark(track, at, message.parameters.switchFrom ? 'SUBSCRIBE SWITCH_FROM' : 'SUBSCRIBE')
+      if (track)
+        this.#mark(
+          track,
+          at,
+          message.parameters.switchFrom ? 'SUBSCRIBE SWITCH_FROM' : 'SUBSCRIBE',
+          message.parameters.subscriberPriority,
+        )
     }
   }
 
@@ -124,7 +133,7 @@ export class TimelineFeed {
    */
   requestUpdated(requestId: bigint, priority: number): void {
     const track = this.#requestTrack(requestId)
-    if (track) this.#mark(track, performance.now(), `REQUEST_UPDATE ${priority}`)
+    if (track) this.#mark(track, performance.now(), `REQUEST_UPDATE ${priority}`, priority)
   }
 
   readonly #onPublishDone = (_message: PublishDone, requestId: bigint): void => {
@@ -137,11 +146,20 @@ export class TimelineFeed {
 
   #header(header: Extract<DataEvent, { kind: 'header' }>, track: TrackId): void {
     this.#model.header(header, track)
-    this.#onTrack?.(track)
+    this.#touch(track)
   }
 
-  #mark(track: TrackId, at: number, label: string): void {
+  /** Puts a marker on the lane; `priority`, when given, is the one now in force on the subscription. */
+  #mark(track: TrackId, at: number, label: string, priority?: number): void {
+    if (priority !== undefined) this.#priorities.set(priorityKey(track), priority)
     this.#model.marker(track.sourceId, track.track, at, label)
+    this.#touch(track)
+  }
+
+  /** The lane of `track` exists (maybe new): gives it its priority and lets the owner describe it. */
+  #touch(track: TrackId): void {
+    const priority = this.#priorities.get(priorityKey(track))
+    if (priority !== undefined) this.#model.describe(track.sourceId, track.track, { priority })
     this.#onTrack?.(track)
   }
 
@@ -175,3 +193,5 @@ export interface TrackId {
   sourceId: string
   track: string
 }
+
+const priorityKey = ({ sourceId, track }: TrackId): string => `${sourceId}\0${track}`

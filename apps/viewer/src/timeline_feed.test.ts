@@ -105,6 +105,27 @@ test('requestUpdated puts a REQUEST_UPDATE marker on the track of the SUBSCRIBE'
   expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'REQUEST_UPDATE 64'])
 })
 
+test('the SUBSCRIBE priority and each REQUEST_UPDATE set the current priority of the lane', () => {
+  const { model, feed, client } = setup()
+  client.subscribe(1n, 'low', cameraTuple(2), 192)
+  expect(model.lanes(now())[0]?.priority).toBe(192)
+  feed.requestUpdated(1n, 64)
+  expect(model.lanes(now())[0]?.priority).toBe(64)
+})
+
+test('the priority comes back when a pruned lane is revived', () => {
+  const model = new TimelineModel({ timeOrigin: 0, lingerMs: 0 })
+  const feed = new TimelineFeed(model, Tuple.fromUtf8Path('multiview'))
+  const client = new FakeClient()
+  feed.attach(client)
+  client.subscribe(1n, 'low', cameraTuple(2), 192)
+  const at = now()
+  client.header({ streamId: 1, at, track: { namespace: cameraTuple(2), name: 'low' } })
+  expect(model.lanes(at + 10)).toEqual([])
+  client.header({ streamId: 2, at: at + 20, track: { namespace: cameraTuple(2), name: 'low' } })
+  expect(model.lanes(at + 20)[0]?.priority).toBe(192)
+})
+
 test('requestUpdated for an unknown request does nothing', () => {
   const { model, feed } = setup()
   feed.requestUpdated(9n, 64)
