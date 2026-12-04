@@ -14,7 +14,13 @@
  * limitations under the License.
  */
 
-import { SubscribeRequest, type ClientEvents, type MOQtailRequest, type SubscribeUpdateOptions } from 'moqtail/client'
+import {
+  SubscribeRequest,
+  type ClientEvents,
+  type DataStreamEndEvent,
+  type MOQtailRequest,
+  type SubscribeUpdateOptions,
+} from 'moqtail/client'
 import { FullTrackName, Tuple } from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
 
@@ -80,6 +86,56 @@ export class FakeClient extends Emitter<ClientEvents> {
 
   dataHeader(): void {
     this.emit('dataevent', { kind: 'header', direction: 'in', stream: 'subgroup', streamId: 1, at: 0 })
+  }
+
+  /**
+   * An incoming subgroup stream opens. Give `track` for a header that names its track, or `alias`
+   * for one that is resolved through `subscriptions`.
+   */
+  header(args: {
+    streamId: number
+    at: number
+    groupId?: bigint
+    track?: { namespace: Tuple; name: string }
+    alias?: bigint
+  }): void {
+    this.emit('dataevent', {
+      kind: 'header',
+      direction: 'in',
+      stream: 'subgroup',
+      streamId: args.streamId,
+      at: args.at,
+      groupId: args.groupId ?? 0n,
+      ...(args.alias !== undefined && { trackAlias: args.alias }),
+      ...(args.track && { fullTrackName: FullTrackName.tryNew(args.track.namespace, args.track.name) }),
+    })
+  }
+
+  /** An object arrives on an open stream; `locTimestamp` is wall-clock µs. */
+  object(args: { streamId: number; at: number; payloadLength: number; locTimestamp?: bigint; groupId?: bigint }): void {
+    this.emit('dataevent', {
+      kind: 'object',
+      direction: 'in',
+      streamId: args.streamId,
+      at: args.at,
+      groupId: args.groupId ?? 0n,
+      objectId: 0n,
+      payloadLength: args.payloadLength,
+      ...(args.locTimestamp !== undefined && { locTimestamp: args.locTimestamp }),
+    })
+  }
+
+  /** A stream ends. */
+  streamEnd(streamId: number, at: number, reason: DataStreamEndEvent['reason'] = 'fin'): void {
+    this.emit('dataevent', { kind: 'end', direction: 'in', streamId, at, reason })
+  }
+
+  /**
+   * A REQUEST_UPDATE is sent. Its `requestId` here is the updated SUBSCRIBE's. The real client
+   * writes a new request ID in it, which names no track.
+   */
+  requestUpdate(requestId: bigint, priority: number): void {
+    this.emit('messagesent', { kind: 'requestUpdate', requestId, parameters: { subscriberPriority: priority } })
   }
 
   request(requestId: bigint): SubscribeRequest {

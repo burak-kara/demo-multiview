@@ -1,0 +1,124 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { MOQtailClient } from 'moqtail/client'
+import { Tuple } from 'moqtail/model'
+import { expect, test, vi } from 'vitest'
+import { TimelineFeed, type FeedClient } from './timeline_feed'
+import { TimelineModel } from './timeline_model'
+import { cameraTuple, FakeClient } from './testing'
+
+/** Typecheck: the real client satisfies the structural subset. */
+const _realClient = (client: MOQtailClient): FeedClient => client
+void _realClient
+
+const setup = () => {
+  const model = new TimelineModel({ timeOrigin: 0 })
+  const feed = new TimelineFeed(model, Tuple.fromUtf8Path('multiview'))
+  const client = new FakeClient()
+  feed.attach(client)
+  return { model, feed, client }
+}
+const keys = (model: TimelineModel) => model.lanes(performance.now()).map((lane) => lane.key)
+const now = () => performance.now()
+
+test('a header that names its track makes a lane', () => {
+  const { model, client } = setup()
+  client.header({ streamId: 1, at: now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  expect(keys(model)).toEqual(['cam-1/high'])
+})
+
+test('a header without a track name is resolved through its alias', () => {
+  const { model, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  client.recordAlias(5n, 77n)
+  client.header({ streamId: 1, at: now(), alias: 77n })
+  client.object({ streamId: 1, at: now(), payloadLength: 10 })
+  const [lane] = model.lanes(now())
+  expect(lane?.key).toBe('cam-1/high')
+  expect(lane?.bars[0]?.objects).toBe(1)
+})
+
+test('a header with an unknown alias is ignored', () => {
+  const { model, client } = setup()
+  client.header({ streamId: 1, at: now(), alias: 99n })
+  expect(model.lanes(now())).toEqual([])
+})
+
+test('a track outside the prefix is ignored', () => {
+  const { model, client } = setup()
+  client.header({ streamId: 1, at: now(), track: { namespace: Tuple.fromUtf8Path('other/cam-1'), name: 'high' } })
+  client.subscribe(1n, 'high', Tuple.fromUtf8Path('other/cam-1'))
+  expect(model.lanes(now())).toEqual([])
+})
+
+test('SUBSCRIBE puts a marker, SWITCH_FROM names it', () => {
+  const { model, client } = setup()
+  client.subscribe(1n, 'high', cameraTuple(1))
+  client.emit('messagesent', {
+    kind: 'subscribe',
+    requestId: 2n,
+    fullTrackName: client.request(1n).fullTrackName,
+    parameters: { switchFrom: { requestId: 1n, mode: 0, publishDone: true } },
+  } as never)
+  const labels = model.lanes(now())[0]?.markers.map((marker) => marker.label)
+  expect(labels).toEqual(['SUBSCRIBE', 'SUBSCRIBE SWITCH_FROM'])
+})
+
+test('REQUEST_UPDATE puts a marker on its request track', () => {
+  const { model, client } = setup()
+  client.subscribe(1n, 'low', cameraTuple(2))
+  client.requestUpdate(1n, 64)
+  const lane = model.lanes(now())[0]
+  expect(lane?.key).toBe('cam-2/low')
+  expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'REQUEST_UPDATE 64'])
+})
+
+test('PUBLISH_DONE puts a marker and ends the lane', () => {
+  const { model, client } = setup()
+  client.subscribe(1n, 'high', cameraTuple(1))
+  client.emit('peerpublishdone', { kind: 'publishDone', statusCode: 0, streamCount: 0n, errorReason: '' } as never, 1n)
+  const lane = model.lanes(now())[0]
+  expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'PUBLISH_DONE'])
+  expect(lane?.endedAt).toBeDefined()
+})
+
+test('attach replaces the earlier client', () => {
+  const { model, feed, client: old } = setup()
+  const next = new FakeClient()
+  feed.attach(next)
+  old.header({ streamId: 1, at: now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  expect(keys(model)).toEqual([])
+  next.header({ streamId: 2, at: now(), track: { namespace: cameraTuple(2), name: 'high' } })
+  expect(keys(model)).toEqual(['cam-2/high'])
+})
+
+test('attaching the same client again changes nothing', () => {
+  const { model, feed, client } = setup()
+  const on = vi.spyOn(client, 'on')
+  feed.attach(client)
+  expect(on).not.toHaveBeenCalled()
+  client.header({ streamId: 1, at: now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  client.object({ streamId: 1, at: now(), payloadLength: 10 })
+  expect(model.lanes(now())[0]?.bars[0]?.objects).toBe(1)
+})
+
+test('detach stops the feed', () => {
+  const { model, feed, client } = setup()
+  feed.detach()
+  client.header({ streamId: 1, at: now(), track: { namespace: cameraTuple(1), name: 'high' } })
+  expect(keys(model)).toEqual([])
+})
