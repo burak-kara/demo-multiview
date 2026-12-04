@@ -25,9 +25,10 @@
   --font-ui: system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Fluid from 1280 px (≈ 14 px) to 3840 px (20 px); the maximum stays under 2.5× the minimum,
-     so browser zoom can still double the text. */
-  --text-base: clamp(0.875rem, 0.55rem + 0.42vw, 1.25rem);
+  /* Fluid from 1280 px (14 px) to 3840 px (20 px): 0.6875rem + 0.234vw is 11 px + 3 px at 1280 px
+     and 11 px + 9 px at 3840 px. The maximum stays under 2.5× the minimum, so browser zoom can
+     still double the text. */
+  --text-base: clamp(0.875rem, 0.6875rem + 0.234vw, 1.25rem);
   --gap: clamp(0.5rem, 0.2rem + 0.4vw, 1rem);
   --radius: 0.25rem;
 }
