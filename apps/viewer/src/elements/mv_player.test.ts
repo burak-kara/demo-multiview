@@ -237,6 +237,8 @@ test('setSwitchDelay formats seconds', () => {
   const element = player()
   element.setSwitchDelay(1210, 720)
   expect(element.querySelector('.delay')!.textContent).toBe('last resize → first 720p frame: 1.21 s')
+  // The text may be cut by the bar's width: the title keeps it whole
+  expect(element.querySelector('.delay')!.getAttribute('title')).toBe('last resize → first 720p frame: 1.21 s')
 })
 
 test('the badges toggle sets badges-hidden and reset layout asks for a reset', () => {
