@@ -177,3 +177,11 @@ test('a marker creates its lane', () => {
   model.marker('cam-1', 'high', 5, 'SUBSCRIBE')
   expect(model.lanes(10)[0]?.markers).toEqual([{ at: 5, label: 'SUBSCRIBE' }])
 })
+
+test('ended keeps the first end until new data revives the lane', () => {
+  const model = new TimelineModel({ timeOrigin: 0 })
+  model.marker('cam-1', 'high', 1, 'SUBSCRIBE')
+  expect(model.ended('cam-1', 'high', 10)).toBe(true)
+  expect(model.ended('cam-1', 'high', 50)).toBe(false)
+  expect(model.lanes(60)[0]?.endedAt).toBe(10)
+})
