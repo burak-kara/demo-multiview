@@ -23,11 +23,14 @@ import { SourceDirectory } from './discovery'
 import './elements/mv_player'
 import './elements/mv_timeline'
 import './elements/mv_wire_log'
+import { sessionStatus } from './sessions'
 import { SourceView } from './source_view'
 import { TimelineModel } from './timeline_model'
 import { WireLog } from './wire_log'
 
 const LOG = 'viewer/main'
+/** True once any view's player held a client (declared before `app.start()`, which calls `showSessions`). */
+let seenClient = false
 
 const config = parseViewerConfig(location.search)
 const player = document.querySelector('mv-player')
@@ -86,7 +89,9 @@ function hostOf(url: string): string {
 function showSessions(count: number): void {
   const item = document.getElementById('sessions')
   if (!item) return
-  item.textContent = `${count} WebTransport session${count === 1 ? '' : 's'}`
-  item.classList.toggle('ok', count === 1)
-  item.classList.toggle('warning', count !== 1)
+  seenClient ||= count > 0
+  const { text, state } = sessionStatus(count, seenClient)
+  item.textContent = text
+  item.classList.toggle('ok', state === 'ok')
+  item.classList.toggle('warning', state === 'warning')
 }
