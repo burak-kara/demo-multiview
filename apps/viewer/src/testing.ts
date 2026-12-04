@@ -130,14 +130,6 @@ export class FakeClient extends Emitter<ClientEvents> {
     this.emit('dataevent', { kind: 'end', direction: 'in', streamId, at, reason })
   }
 
-  /**
-   * A REQUEST_UPDATE is sent. Its `requestId` here is the updated SUBSCRIBE's. The real client
-   * writes a new request ID in it, which names no track.
-   */
-  requestUpdate(requestId: bigint, priority: number): void {
-    this.emit('messagesent', { kind: 'requestUpdate', requestId, parameters: { subscriberPriority: priority } })
-  }
-
   request(requestId: bigint): SubscribeRequest {
     const request = this.requests.get(requestId)
     if (!(request instanceof SubscribeRequest)) throw new Error(`no SUBSCRIBE request ${requestId}`)

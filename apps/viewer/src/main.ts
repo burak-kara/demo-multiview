@@ -21,7 +21,9 @@ import { MultiviewApp } from './app'
 import { parseViewerConfig } from './config'
 import { SourceDirectory } from './discovery'
 import './elements/mv_player'
+import './elements/mv_timeline'
 import { SourceView } from './source_view'
+import { TimelineModel } from './timeline_model'
 
 const LOG = 'viewer/main'
 const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source name.'
@@ -29,12 +31,18 @@ const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source n
 const config = parseViewerConfig(location.search)
 const player = document.querySelector('mv-player')
 if (!player) throw new Error('<mv-player> is missing from the page')
+const timeline = document.querySelector('mv-timeline')
+if (!timeline) throw new Error('<mv-timeline> is missing from the page')
+const model = new TimelineModel({ timeOrigin: performance.timeOrigin })
+timeline.model = model
 const relayHost = document.getElementById('relay-host')
 if (relayHost) relayHost.textContent = hostOf(config.relayUrl)
 
 const app = new MultiviewApp(config, {
   player,
   directory: new SourceDirectory(Tuple.fromUtf8Path(config.prefix)),
+  model,
+  timeline,
   storage: pageStorage(),
   createView: (sourceId) => {
     const namespace = Tuple.fromUtf8Path(`${config.prefix}/${sourceId}`)

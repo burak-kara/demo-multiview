@@ -32,19 +32,25 @@ export interface FeedClient {
 }
 
 /**
- * Feeds a {@link TimelineModel} from one client: data events become bars and delays; SUBSCRIBE,
- * REQUEST_UPDATE and PUBLISH_DONE become markers. Tracks outside the namespace prefix are ignored.
+ * Feeds a {@link TimelineModel} from one client: data events become bars and delays; SUBSCRIBE
+ * and PUBLISH_DONE become markers, and `requestUpdated` adds REQUEST_UPDATE markers. Tracks outside the namespace prefix are ignored.
  */
 export class TimelineFeed {
   readonly #model: TimelineModel
   readonly #prefix: string
   /** Incoming streams whose track was unknown at their header, by stream id. */
   readonly #unresolved = new Map<number, Extract<DataEvent, { kind: 'header' }>>()
+  readonly #onTrack: ((track: TrackId) => void) | undefined
   #client: FeedClient | undefined
 
-  constructor(model: TimelineModel, prefix: Tuple) {
+  /**
+   * `onTrack` is called each time the feed puts a header or a marker on a track's lane (which
+   * may be new): the place to describe the lane, see `TimelineModel.describe`.
+   */
+  constructor(model: TimelineModel, prefix: Tuple, onTrack?: (track: TrackId) => void) {
     this.#model = model
     this.#prefix = prefix.toUtf8Path()
+    this.#onTrack = onTrack
   }
 
   /** Follows `client`. Does nothing when it is the one already followed; another one replaces it. */
@@ -89,7 +95,7 @@ export class TimelineFeed {
    */
   #openStream(header: Extract<DataEvent, { kind: 'header' }>): void {
     const track = this.#headerTrack(header)
-    if (track) this.#model.header(header, track)
+    if (track) this.#header(header, track)
     else if (header.stream === 'subgroup') this.#unresolved.set(header.streamId, header)
   }
 
@@ -100,34 +106,43 @@ export class TimelineFeed {
     const track = this.#headerTrack(header)
     if (!track) return
     this.#unresolved.delete(streamId)
-    this.#model.header(header, track)
+    this.#header(header, track)
   }
 
   readonly #onMessageSent = (message: Message): void => {
     const at = performance.now()
     if (message.kind === 'subscribe') {
       const track = this.#trackOf(message.fullTrackName)
-      if (track)
-        this.#model.marker(
-          track.sourceId,
-          track.track,
-          at,
-          message.parameters.switchFrom ? 'SUBSCRIBE SWITCH_FROM' : 'SUBSCRIBE',
-        )
-    } else if (message.kind === 'requestUpdate') {
-      const priority = message.parameters.subscriberPriority
-      const track = this.#requestTrack(message.requestId)
-      if (track && priority !== undefined)
-        this.#model.marker(track.sourceId, track.track, at, `REQUEST_UPDATE ${priority}`)
+      if (track) this.#mark(track, at, message.parameters.switchFrom ? 'SUBSCRIBE SWITCH_FROM' : 'SUBSCRIBE')
     }
+  }
+
+  /**
+   * A REQUEST_UPDATE went out for the SUBSCRIBE `requestId`: puts a marker on its track. The
+   * client's `messagesent` cannot name that track (the update carries a new request ID), so the
+   * sender of the update calls this, see `SubscriberPriority`.
+   */
+  requestUpdated(requestId: bigint, priority: number): void {
+    const track = this.#requestTrack(requestId)
+    if (track) this.#mark(track, performance.now(), `REQUEST_UPDATE ${priority}`)
   }
 
   readonly #onPublishDone = (_message: PublishDone, requestId: bigint): void => {
     const track = this.#requestTrack(requestId)
     if (!track) return
     const at = performance.now()
-    this.#model.marker(track.sourceId, track.track, at, 'PUBLISH_DONE')
+    this.#mark(track, at, 'PUBLISH_DONE')
     this.#model.ended(track.sourceId, track.track, at)
+  }
+
+  #header(header: Extract<DataEvent, { kind: 'header' }>, track: TrackId): void {
+    this.#model.header(header, track)
+    this.#onTrack?.(track)
+  }
+
+  #mark(track: TrackId, at: number, label: string): void {
+    this.#model.marker(track.sourceId, track.track, at, label)
+    this.#onTrack?.(track)
   }
 
   #headerTrack(event: Extract<DataEvent, { kind: 'header' }>): TrackId | undefined {
@@ -155,7 +170,8 @@ export class TimelineFeed {
   }
 }
 
-interface TrackId {
+/** A track as the timeline names it. */
+export interface TrackId {
   sourceId: string
   track: string
 }
