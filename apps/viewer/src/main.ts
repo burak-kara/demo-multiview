@@ -22,8 +22,10 @@ import { parseViewerConfig } from './config'
 import { SourceDirectory } from './discovery'
 import './elements/mv_player'
 import './elements/mv_timeline'
+import './elements/mv_wire_log'
 import { SourceView } from './source_view'
 import { TimelineModel } from './timeline_model'
+import { WireLog } from './wire_log'
 
 const LOG = 'viewer/main'
 const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source name.'
@@ -33,6 +35,10 @@ const player = document.querySelector('mv-player')
 if (!player) throw new Error('<mv-player> is missing from the page')
 const timeline = document.querySelector('mv-timeline')
 if (!timeline) throw new Error('<mv-timeline> is missing from the page')
+const wireLog = document.querySelector('mv-wire-log')
+if (!wireLog) throw new Error('<mv-wire-log> is missing from the page')
+const log = new WireLog()
+wireLog.log = log
 const model = new TimelineModel({ timeOrigin: performance.timeOrigin })
 timeline.model = model
 const relayHost = document.getElementById('relay-host')
@@ -43,6 +49,9 @@ const app = new MultiviewApp(config, {
   directory: new SourceDirectory(Tuple.fromUtf8Path(config.prefix)),
   model,
   timeline,
+  log,
+  wireLog,
+  showSessions,
   storage: pageStorage(),
   createView: (sourceId) => {
     const namespace = Tuple.fromUtf8Path(`${config.prefix}/${sourceId}`)
@@ -72,4 +81,13 @@ function hostOf(url: string): string {
   } catch {
     return url
   }
+}
+
+/** The header's session count: one shared session is the expectation, anything else is a warning. */
+function showSessions(count: number): void {
+  const item = document.getElementById('sessions')
+  if (!item) return
+  item.textContent = `${count} WebTransport session${count === 1 ? '' : 's'}`
+  item.classList.toggle('ok', count === 1)
+  item.classList.toggle('warning', count !== 1)
 }

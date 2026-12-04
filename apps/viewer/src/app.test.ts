@@ -29,6 +29,8 @@ import type { SourceState, SourceView, SourceViewEvents } from './source_view'
 import { cameraTuple, FakeClient } from './testing'
 import { TimelineModel } from './timeline_model'
 import './elements/mv_timeline'
+import './elements/mv_wire_log'
+import { WireLog } from './wire_log'
 
 /** Typecheck: the real view satisfies what the app uses. */
 const _realView = (view: SourceView): ViewHandle => view
@@ -46,10 +48,21 @@ function seed(entries: [string, Rect][]): string {
   return text
 }
 
+/** The part of a player that the app reads: the `client` event and the client it holds. */
+class FakePlayer extends Emitter<{ client: (client: DirectoryClient) => void }> {
+  client: DirectoryClient | undefined
+
+  /** The player connects: it holds `client` and emits it. */
+  connect(client: DirectoryClient): void {
+    this.client = client
+    this.emit('client', client)
+  }
+}
+
 /** A source view with a fixed ladder that records what the app asks of it. */
 class FakeView implements ViewHandle {
   readonly element = document.createElement('mv-view')
-  readonly player = new Emitter<{ client: (client: DirectoryClient) => void }>()
+  readonly player = new FakePlayer()
   readonly ladder = [
     { id: 'high', height: 720 },
     { id: 'low', height: 180 },
@@ -115,6 +128,11 @@ function rig(sources: string[]) {
   const timeline = document.createElement('mv-timeline')
   document.body.append(timeline)
   const model = new TimelineModel({ timeOrigin: 0 })
+  const wireLog = document.createElement('mv-wire-log')
+  document.body.append(wireLog)
+  const log = new WireLog()
+  wireLog.log = log
+  const sessions: number[] = []
   const clock = { now: 0 }
   const config = { relayUrl: 'moqt://127.0.0.1:4433', prefix: 'multiview', sources }
   const app = new MultiviewApp(config, {
@@ -122,6 +140,9 @@ function rig(sources: string[]) {
     directory,
     model,
     timeline,
+    log,
+    wireLog,
+    showSessions: (count) => sessions.push(count),
     storage: localStorage,
     createView,
     now: () => clock.now,
@@ -132,7 +153,7 @@ function rig(sources: string[]) {
     if (!found) throw new Error(`no view for ${sourceId}`)
     return found
   }
-  return { app, player, directory, model, timeline, created, createView, clock, view }
+  return { app, player, directory, model, timeline, log, wireLog, sessions, created, createView, clock, view }
 }
 
 /** Lets pending promises and the directory's subscription settle. */
@@ -524,4 +545,106 @@ test('hovering a lane highlights its source in the timeline, falling back to the
   player.select('cam-1')
   timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
   expect(timeline.highlighted).toBe('cam-1')
+})
+
+test('the wire log follows the shared client once, and a new client replaces it', async () => {
+  const { app, log, view } = rig(['cam-1'])
+  await app.start()
+  const first = new FakeClient()
+  view('cam-1').player.connect(first)
+  view('cam-1').player.connect(first)
+  expect(log.rows().filter((row) => row.type === 'SESSION')).toHaveLength(1)
+  view('cam-1').player.connect(new FakeClient())
+  expect(log.rows().filter((row) => row.type === 'SESSION')).toHaveLength(2)
+})
+
+test('a REQUEST_UPDATE the view reports names its source in the wire log', async () => {
+  const { app, log, view } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.connect(client)
+  client.subscribe(7n, 'high', cameraTuple(1), 64)
+  client.emit('messagesent', { kind: 'requestUpdate', requestId: 9n, parameters: { subscriberPriority: 64 } } as never)
+  view('cam-1').priorityUpdated(7n, 64)
+  expect(log.rows().find((row) => row.type === 'REQUEST_UPDATE')?.sourceId).toBe('cam-1')
+})
+
+test('a subscription the wire log sees end also ends its lane in the timeline', async () => {
+  vi.useFakeTimers()
+  try {
+    const { app, model, view, clock } = rig(['cam-1'])
+    await app.start()
+    const client = new FakeClient()
+    view('cam-1').player.connect(client)
+    clock.now = performance.now()
+    client.subscribe(7n, 'high', cameraTuple(1))
+    client.accept(7n)
+    client.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
+    client.requests.delete(7n)
+    vi.advanceTimersByTime(100)
+    const lane = lanes(model).find((l) => l.key === 'cam-1/high')
+    expect(lane?.markers.map((marker) => marker.label)).toContain('ENDED')
+    expect(lane?.endedAt).toBeDefined()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('hovering a view or selecting one highlights its rows in the wire log', async () => {
+  const { app, player, wireLog } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  player.select('cam-1')
+  expect(wireLog.selected).toBe('cam-1')
+  const spy = vi.spyOn(wireLog, 'highlight')
+  const second = [...player.querySelectorAll('mv-view')][1]!
+  second.dispatchEvent(new Event('pointerover', { bubbles: true }))
+  expect(spy).toHaveBeenLastCalledWith('cam-2')
+  player.dispatchEvent(new Event('pointerleave'))
+  expect(spy).toHaveBeenLastCalledWith('cam-1')
+  player.select(undefined)
+  expect(wireLog.selected).toBeUndefined()
+})
+
+test('hovering a log row highlights its view and its lanes, leaving clears them', async () => {
+  const { app, player, timeline, wireLog } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const views = [...player.querySelectorAll('mv-view')]
+  wireLog.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
+  expect(views.map((v) => v.highlighted)).toEqual([false, true])
+  expect(timeline.highlighted).toBe('cam-2')
+  wireLog.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
+  expect(views.map((v) => v.highlighted)).toEqual([false, false])
+  expect(timeline.highlighted).toBeUndefined()
+})
+
+test('hovering a lane highlights its rows in the wire log', async () => {
+  const { app, timeline, wireLog } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const spy = vi.spyOn(wireLog, 'highlight')
+  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
+  expect(spy).toHaveBeenLastCalledWith('cam-2')
+})
+
+test('pausing the wire log pauses the timeline too, and resuming resumes it', async () => {
+  const { app, timeline, wireLog } = rig(['cam-1'])
+  await app.start()
+  wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: true } }))
+  expect(timeline.paused).toBe(true)
+  wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: false } }))
+  expect(timeline.paused).toBe(false)
+})
+
+test('the header counts the distinct sessions of the shown views', async () => {
+  const { app, view, sessions } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  expect(sessions.at(-1)).toBe(0)
+  const shared = new FakeClient()
+  view('cam-1').player.connect(shared)
+  expect(sessions.at(-1)).toBe(1)
+  view('cam-2').player.connect(shared)
+  expect(sessions.at(-1)).toBe(1)
+  view('cam-2').player.connect(new FakeClient())
+  expect(sessions.at(-1)).toBe(2)
+  app.remove('cam-2')
+  expect(sessions.at(-1)).toBe(1)
 })

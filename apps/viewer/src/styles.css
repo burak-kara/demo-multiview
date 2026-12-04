@@ -514,6 +514,84 @@ mv-wire-log:not(:defined)::before {
   color: var(--muted);
 }
 
+/* Wire log: a toolbar, then the rows (the list scrolls, newest at the bottom). */
+mv-wire-log {
+  display: flex;
+  flex-direction: column;
+}
+
+mv-wire-log .bar {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  border-block-end: 1px solid var(--hairline);
+}
+
+mv-wire-log button {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  cursor: pointer;
+}
+
+mv-wire-log button:hover:not(:disabled) {
+  background: var(--bg);
+}
+
+mv-wire-log button:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+mv-wire-log button[aria-pressed='true'] {
+  border-color: var(--delay);
+  color: var(--delay);
+}
+
+mv-wire-log .rows {
+  flex: 1;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+mv-wire-log .row {
+  display: grid;
+  grid-template-columns: 6ch 1.5ch 18ch minmax(0, 1fr);
+  gap: 0 0.75ch;
+  padding: 0.05rem 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+mv-wire-log .time {
+  text-align: end;
+  color: var(--muted);
+}
+
+mv-wire-log .type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+mv-wire-log .detail {
+  overflow-wrap: anywhere;
+}
+
+/* A viewer note is not a wire message: italic and muted. */
+mv-wire-log .row.note {
+  color: var(--muted);
+  font-style: italic;
+}
+
+mv-wire-log .row.highlighted {
+  background: rgb(251 146 60 / 0.18);
+  box-shadow: inset 2px 0 0 var(--highlight);
+}
+
 /* Below 1280 px: the right column stacks under the player (a fallback, not a designed layout). */
 @media (width < 1280px) {
   body {
