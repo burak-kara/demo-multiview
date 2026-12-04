@@ -38,6 +38,8 @@ export interface FeedClient {
 export class TimelineFeed {
   readonly #model: TimelineModel
   readonly #prefix: string
+  /** Incoming streams whose track was unknown at their header, by stream id. */
+  readonly #unresolved = new Map<number, Extract<DataEvent, { kind: 'header' }>>()
   #client: FeedClient | undefined
 
   constructor(model: TimelineModel, prefix: Tuple) {
@@ -60,20 +62,45 @@ export class TimelineFeed {
     this.#client?.off('messagesent', this.#onMessageSent)
     this.#client?.off('peerpublishdone', this.#onPublishDone)
     this.#client = undefined
+    this.#unresolved.clear()
   }
 
   readonly #onDataEvent = (event: DataEvent): void => {
     switch (event.kind) {
       case 'header':
-        if (event.direction === 'in') this.#model.header(event, this.#headerTrack(event))
+        if (event.direction !== 'in') return
+        this.#openStream(event)
         return
       case 'object':
+        this.#resolve(event.streamId)
         this.#model.object(event)
         return
       case 'end':
+        this.#resolve(event.streamId)
+        this.#unresolved.delete(event.streamId)
         this.#model.end(event)
         return
     }
+  }
+
+  /**
+   * A stream can open before the response that names its alias (the client says so in its header
+   * event), so an unresolved header waits for a later event of the same stream.
+   */
+  #openStream(header: Extract<DataEvent, { kind: 'header' }>): void {
+    const track = this.#headerTrack(header)
+    if (track) this.#model.header(header, track)
+    else if (header.stream === 'subgroup') this.#unresolved.set(header.streamId, header)
+  }
+
+  /** Registers the waiting header of `streamId` once its track is known. */
+  #resolve(streamId: number): void {
+    const header = this.#unresolved.get(streamId)
+    if (!header) return
+    const track = this.#headerTrack(header)
+    if (!track) return
+    this.#unresolved.delete(streamId)
+    this.#model.header(header, track)
   }
 
   readonly #onMessageSent = (message: Message): void => {
