@@ -83,23 +83,15 @@ it does not keep up with this load.
 
 ## Switch delay
 
-The switch delay runs from the click to the first object of the new main view's `high`
-rendition. Measured on the same machine, with a local relay and a 2 s GoP:
-
-| Case                                  | Switch delay |
-| ------------------------------------- | ------------ |
-| 5 cameras, select tile 3              | 1887 ms      |
-| 5 cameras, select tile 3 (again)      | 1842 ms      |
-| 4 cameras, select tile 2              | 971 ms       |
-| 5 cameras, 10 clicks in 3 s, last one | 5060–5086 ms |
-
-The delay depends on where in the GoP the click falls, since the relay switches at the next
-group. In a burst of clicks, the swap in progress finishes first, then the last click applies.
+A switch happens when a view changes rendition (a resize or a layout change): the SUBSCRIBE for
+the new rendition carries SWITCH_FROM, and the relay switches at the next group, so the delay
+depends on where in the 2 s GoP the change falls. The switch delay with the current layout
+(resize end to the first object of the new rendition) is not measured yet.
 
 ## Known limitations
 
 - **Priority shows only under congestion.** On a local relay every stream fits on the link, so
-  the main view and the tiles play the same. A bandwidth limit between the relay and the viewer
+  large and small views play the same. A bandwidth limit between the relay and the viewer
   is needed to see an effect; that test is not done yet.
 - **The player subscribes at a fixed priority.** The viewer changes each subscription's priority
   with REQUEST_UPDATE right after the relay accepts it. The relay applies a new priority to the
@@ -111,8 +103,9 @@ group. In a burst of clicks, the swap in progress finishes first, then the last 
   at that moment cannot be detected. All views then reconnect.
 - **One render group per catalog.** The player plays only the first render group of a catalog,
   so each camera has its own namespace and catalog.
-- **Demotion after promotion.** On a switch, the old main view leaves `high` only after the new
-  one plays it, so for up to one more group both views receive `high`.
+- **Old rendition overlaps the new one.** On a rendition switch, the old rendition stops only
+  after the new one plays (the relay ends it with PUBLISH_DONE), so for up to one more group the
+  view receives both.
 - **Restart the relay after the publisher.** When the publisher restarts on a running relay,
   new viewers get no data from the returning tracks. Stop and start the relay
   (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again.
