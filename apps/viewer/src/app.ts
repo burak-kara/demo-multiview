@@ -24,7 +24,7 @@ import type { MvView } from './elements/mv_view'
 import type { MvWireLog } from './elements/mv_wire_log'
 import { canPlace, freeSpot, type Layout, MAX_VIEWS, preset, type Rect } from './grid'
 import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from './ladder'
-import { layoutKey, restoreLayout, saveLayout } from './layout_store'
+import { layoutKey, restoreLayout, savedRect, saveLayout } from './layout_store'
 import type { SourceState, SourceViewEvents } from './source_view'
 import { type FeedClient, type TrackId, TimelineFeed } from './timeline_feed'
 import type { TimelineModel } from './timeline_model'
@@ -93,6 +93,8 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   restored layout counts as the user's (touched). Only the user's layouts are saved.
  * - The directory follows the shared client: SUBSCRIBE_NAMESPACE on its first instance and again
  *   on each new one (a reconnect).
+ * - Once the user has changed the layout, a source announced later still takes its saved place
+ *   when that place is free (no view moves); otherwise "+" offers it.
  * - Until the user first adds, removes, moves or resizes a view, every announced source joins (up
  *   to six) and the preset is applied again, linked sources first, then the others by id; after
  *   that, new sources are only offered by "+".
@@ -179,7 +181,7 @@ export class MultiviewApp {
       void this.#show(sourceId)
       this.#place(preset([sourceId]))
     } else {
-      const rect = freeSpot(this.#layout)
+      const rect = this.#savedSpot(sourceId) ?? freeSpot(this.#layout)
       if (!rect) return
       this.#touched = true
       void this.#show(sourceId)
@@ -355,7 +357,16 @@ export class MultiviewApp {
     for (const [sourceId, view] of this.#views) {
       if (previous.has(sourceId) && !this.#announced.includes(sourceId)) view.markLeft()
     }
-    if (!this.#touched) {
+    if (this.#touched) {
+      // A source that returns takes its saved place when it is free; no view moves
+      for (const id of this.#announced) {
+        if (previous.has(id) || this.#views.has(id) || this.#views.size >= MAX_VIEWS) continue
+        const rect = this.#savedSpot(id)
+        if (!rect) continue
+        void this.#show(id)
+        this.#place(new Map(this.#layout).set(id, rect))
+      }
+    } else {
       const joining = this.#announced
         .filter((id) => !this.#views.has(id))
         .slice(0, Math.max(MAX_VIEWS - this.#views.size, 0))
@@ -469,6 +480,19 @@ export class MultiviewApp {
   #save(): void {
     const { storage } = this.#deps
     if (storage) saveLayout(storage, layoutKey(this.#config.prefix), this.#layout)
+  }
+
+  /** The saved place of `sourceId`, when the layout has room for it as it is. */
+  #savedSpot(sourceId: string): Rect | undefined {
+    const { storage } = this.#deps
+    if (!storage) return undefined
+    try {
+      const rect = savedRect(storage, layoutKey(this.#config.prefix), sourceId)
+      return rect && canPlace(this.#layout, sourceId, rect) ? rect : undefined
+    } catch (error) {
+      logger.warn(LOG, 'the saved layout could not be read', error)
+      return undefined
+    }
   }
 
   #restore(ids: readonly string[]): Layout | undefined {
