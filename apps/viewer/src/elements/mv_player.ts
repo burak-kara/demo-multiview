@@ -1,0 +1,371 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { logger } from 'moqtail/util'
+import { type ArrowKey, COLUMNS, dragged, keyed, type Layout, MAX_VIEWS, type Rect, ROWS } from '../grid'
+import type { MvView } from './mv_view'
+
+const LOG = 'MvPlayer'
+
+/** Pointer travel, in px, before a press becomes a drag. */
+const DRAG_THRESHOLD = 4
+
+const ARROWS: ReadonlySet<string> = new Set<ArrowKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+
+const isArrow = (key: string): key is ArrowKey => ARROWS.has(key)
+
+const gridArea = ({ x, y, w, h }: Rect): string => `${y + 1} / ${x + 1} / span ${h} / span ${w}`
+
+const same = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+
+/** A pressed pointer: a drag once it has travelled `DRAG_THRESHOLD`. */
+interface Press {
+  readonly sourceId: string
+  readonly mode: 'move' | 'resize'
+  readonly pointerId: number
+  readonly startX: number
+  readonly startY: number
+  readonly rect: Rect
+  dragging: boolean
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+/**
+ * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
+ * elements in a 12×6 grid (the CSS makes the host a grid; the player sets only `grid-area` on
+ * the views and the outline), the control bar, and the empty and error overlays.
+ *
+ * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
+ * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
+ * `removerequest {sourceId}`, `addrequest {sourceId}`, `selectionchange {sourceId}`,
+ * `resetrequest`, `retryrequest`.
+ *
+ * Moving or resizing a view only changes its `grid-area`; its element and canvas stay.
+ *
+ * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
+ * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
+ * `badges-hidden`.
+ */
+export class MvPlayer extends HTMLElement {
+  readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
+  #layout: Layout = new Map()
+  #selected: string | undefined
+  #press: Press | undefined
+  #available: readonly string[] = []
+  #noSpace = false
+  #built = false
+
+  readonly #controls = element('div', 'controls')
+  readonly #delay = element('span', 'delay')
+  readonly #badges = element('button', 'badges', 'badges')
+  readonly #add = element('button', 'add', '+ view')
+  readonly #menu = element('div', 'add-menu')
+  readonly #outline = element('div', 'outline')
+  readonly #empty = element('div', 'empty')
+  readonly #emptyText = element('p', 'empty-text')
+  readonly #emptyField = element('input', 'source-name')
+  readonly #error = element('div', 'error')
+  readonly #errorText = element('p', 'error-text')
+
+  constructor() {
+    super()
+    this.addEventListener('keydown', (event) => this.#onKey(event))
+    this.addEventListener('pointerdown', (event) => this.#onPointerDown(event))
+    this.addEventListener('pointermove', (event) => this.#onPointerMove(event))
+    this.addEventListener('pointerup', (event) => this.#onPointerUp(event))
+    this.addEventListener('pointercancel', (event) => this.#onPointerCancel(event))
+  }
+
+  connectedCallback(): void {
+    if (this.#built) return
+    this.#built = true
+    this.setAttribute('tabindex', '0')
+    this.#build()
+    this.#renderMenu()
+    this.append(this.#outline, this.#empty, this.#error, this.#controls)
+  }
+
+  /** The selected view's source id, if any. */
+  get selected(): string | undefined {
+    return this.#selected
+  }
+
+  /** Adds `view` as a child, for the source `sourceId`; throws at six views or a repeated id. It gets no place until `setLayout`. */
+  addView(view: MvView, sourceId: string): void {
+    if (this.#views.size >= MAX_VIEWS) throw new Error(`The player holds at most ${MAX_VIEWS} views`)
+    if (this.#views.has(sourceId)) throw new Error(`The player already has a view for ${sourceId}`)
+    const onRemove = (): void => this.#dispatch('removerequest', { sourceId })
+    view.addEventListener('removerequest', onRemove)
+    this.#views.set(sourceId, { view, onRemove })
+    this.append(view)
+    this.#place(sourceId)
+  }
+
+  /** Removes the view of `sourceId`; the selection clears when it was selected. */
+  removeView(sourceId: string): void {
+    const entry = this.#views.get(sourceId)
+    if (!entry) return
+    entry.view.removeEventListener('removerequest', entry.onRemove)
+    entry.view.remove()
+    this.#views.delete(sourceId)
+    if (this.#selected === sourceId) this.select(undefined)
+  }
+
+  /** Places each view by `grid-area`. No view is created, moved in the DOM or re-parented. */
+  setLayout(layout: Layout): void {
+    this.#layout = new Map(layout)
+    for (const sourceId of this.#views.keys()) this.#place(sourceId)
+  }
+
+  /**
+   * Sets the sources the "+ view" menu offers. `full` hides the button (six views); `noSpace`
+   * replaces the list with a note.
+   */
+  setAvailable(ids: readonly string[], full: boolean, noSpace: boolean): void {
+    this.#available = [...ids]
+    this.#noSpace = noSpace
+    this.#add.toggleAttribute('hidden', full)
+    if (full) this.#closeMenu()
+    this.#renderMenu()
+  }
+
+  /** Shows the time from the last resize to the first frame of the new rendition. */
+  setSwitchDelay(ms: number, height: number): void {
+    this.#delay.textContent = `last resize → first ${height}p frame: ${(ms / 1000).toFixed(2)} s`
+    this.#delay.hidden = false
+  }
+
+  /** Shows the empty state with `message` and a source-name field; `undefined` hides it. */
+  setEmpty(message: string | undefined): void {
+    this.#emptyText.textContent = message ?? ''
+    this.#empty.hidden = message === undefined
+  }
+
+  /** Shows an overlay with `message` and a Retry button; `undefined` hides it. */
+  setError(message: string | undefined): void {
+    this.#errorText.textContent = message ?? ''
+    this.#error.hidden = message === undefined
+  }
+
+  /** Selects the view of `sourceId` (and only that one), or none. */
+  select(sourceId: string | undefined): void {
+    const next = sourceId !== undefined && this.#views.has(sourceId) ? sourceId : undefined
+    if (next === this.#selected) return
+    this.#selected = next
+    for (const [id, { view }] of this.#views) view.selected = id === next
+    this.#dispatch('selectionchange', { sourceId: next })
+  }
+
+  #build(): void {
+    const live = element('span', 'live', 'LIVE')
+    this.#delay.hidden = true
+
+    this.#badges.type = 'button'
+    this.#badges.setAttribute('aria-pressed', 'true')
+    this.#badges.addEventListener('click', () => {
+      const hidden = this.toggleAttribute('badges-hidden')
+      this.#badges.setAttribute('aria-pressed', String(!hidden))
+    })
+
+    const reset = element('button', 'reset', 'reset layout')
+    reset.type = 'button'
+    reset.addEventListener('click', () => this.#dispatch('resetrequest'))
+
+    this.#add.type = 'button'
+    this.#add.setAttribute('aria-haspopup', 'true')
+    this.#add.setAttribute('aria-expanded', 'false')
+    this.#add.addEventListener('click', () => (this.#menu.hidden ? this.#openMenu() : this.#closeMenu()))
+    this.#menu.hidden = true
+
+    const fullscreen = element('button', 'fullscreen', '⛶')
+    fullscreen.type = 'button'
+    fullscreen.setAttribute('aria-label', 'Fullscreen')
+    fullscreen.addEventListener('click', () => {
+      this.requestFullscreen().catch((error: unknown) => logger.warn(LOG, 'fullscreen was refused', error))
+    })
+
+    this.#controls.append(live, this.#delay, this.#badges, reset, this.#add, this.#menu, fullscreen)
+
+    this.#outline.hidden = true
+    this.#outline.setAttribute('aria-hidden', 'true')
+
+    const form = element('form', 'source-form')
+    this.#emptyField.type = 'text'
+    this.#emptyField.placeholder = 'cam-1'
+    this.#emptyField.setAttribute('aria-label', 'Source name')
+    const open = element('button', 'source-open', 'Open')
+    open.type = 'submit'
+    form.append(this.#emptyField, open)
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      const sourceId = this.#emptyField.value.trim()
+      if (sourceId) this.#dispatch('addrequest', { sourceId })
+    })
+    this.#empty.hidden = true
+    this.#empty.append(this.#emptyText, form)
+
+    const retry = element('button', 'retry', 'Retry')
+    retry.type = 'button'
+    retry.addEventListener('click', () => this.#dispatch('retryrequest'))
+    this.#error.hidden = true
+    this.#error.setAttribute('role', 'alert')
+    this.#error.append(this.#errorText, retry)
+  }
+
+  #openMenu(): void {
+    this.#menu.hidden = false
+    this.#add.setAttribute('aria-expanded', 'true')
+  }
+
+  #closeMenu(): void {
+    this.#menu.hidden = true
+    this.#add.setAttribute('aria-expanded', 'false')
+  }
+
+  #renderMenu(): void {
+    if (this.#noSpace) {
+      this.#menu.replaceChildren(element('p', 'add-note', 'No free space: shrink or remove a view'))
+      return
+    }
+    if (this.#available.length === 0) {
+      this.#menu.replaceChildren(element('p', 'add-note', 'No other source is announced'))
+      return
+    }
+    this.#menu.replaceChildren(
+      ...this.#available.map((sourceId) => {
+        const option = element('button', 'add-option', sourceId)
+        option.type = 'button'
+        option.addEventListener('click', () => {
+          this.#closeMenu()
+          this.#dispatch('addrequest', { sourceId })
+        })
+        return option
+      }),
+    )
+  }
+
+  #place(sourceId: string): void {
+    const view = this.#views.get(sourceId)?.view
+    const rect = this.#layout.get(sourceId)
+    if (!view) return
+    if (rect) view.style.setProperty('grid-area', gridArea(rect))
+    else view.style.removeProperty('grid-area')
+  }
+
+  #dispatch(type: string, detail?: object): void {
+    this.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }))
+  }
+
+  #onKey(event: KeyboardEvent): void {
+    // Only the focused player acts: not a control or the source-name field inside it.
+    if (event.target !== this || event.ctrlKey || event.metaKey || event.altKey) return
+    const { key } = event
+    if (/^[1-6]$/.test(key)) {
+      const sourceId = [...this.#views.keys()][Number(key) - 1]
+      if (sourceId === undefined) return
+      event.preventDefault()
+      this.select(sourceId)
+    } else if (key === 'Escape') {
+      this.select(undefined)
+    } else if (this.#selected !== undefined && key === 'Delete') {
+      event.preventDefault()
+      this.#dispatch('removerequest', { sourceId: this.#selected })
+    } else if (this.#selected !== undefined && isArrow(key)) {
+      event.preventDefault()
+      const start = this.#layout.get(this.#selected)
+      if (!start) return
+      const rect = keyed(start, key, event.shiftKey)
+      if (!same(rect, start)) this.#dispatch('layoutrequest', { sourceId: this.#selected, rect })
+    }
+  }
+
+  #onPointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || this.#press || !(event.target instanceof Element)) return
+    if (event.target.closest('.remove')) return
+    const view = event.target.closest('mv-view')
+    const sourceId = [...this.#views].find(([, entry]) => entry.view === view)?.[0]
+    const rect = sourceId === undefined ? undefined : this.#layout.get(sourceId)
+    if (!view || sourceId === undefined || !rect) return
+    this.focus()
+    view.setPointerCapture(event.pointerId)
+    this.#press = {
+      sourceId,
+      mode: event.target.closest('.resize-handle') ? 'resize' : 'move',
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      rect,
+      dragging: false,
+    }
+  }
+
+  #onPointerMove(event: PointerEvent): void {
+    const press = this.#press
+    if (!press || event.pointerId !== press.pointerId) return
+    const dx = event.clientX - press.startX
+    const dy = event.clientY - press.startY
+    if (!press.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+    press.dragging = true
+    this.#outline.style.setProperty('grid-area', gridArea(this.#preview(press, dx, dy)))
+    this.#outline.hidden = false
+  }
+
+  #onPointerUp(event: PointerEvent): void {
+    const press = this.#press
+    if (!press || event.pointerId !== press.pointerId) return
+    this.#press = undefined
+    this.#outline.hidden = true
+    if (!press.dragging) {
+      this.select(press.sourceId)
+      return
+    }
+    const rect = this.#preview(press, event.clientX - press.startX, event.clientY - press.startY)
+    if (!same(rect, press.rect)) this.#dispatch('layoutrequest', { sourceId: press.sourceId, rect })
+  }
+
+  #onPointerCancel(event: PointerEvent): void {
+    if (event.pointerId !== this.#press?.pointerId) return
+    this.#press = undefined
+    this.#outline.hidden = true
+  }
+
+  /** The press's rect after a pointer travel of `dx`, `dy` px, snapped to whole cells. */
+  #preview(press: Press, dx: number, dy: number): Rect {
+    const frame = this.getBoundingClientRect()
+    if (frame.width === 0 || frame.height === 0) return press.rect
+    const dCol = Math.round(dx / (frame.width / COLUMNS))
+    const dRow = Math.round(dy / (frame.height / ROWS))
+    return dragged(press.rect, press.mode, dCol, dRow)
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'mv-player': MvPlayer
+  }
+}
+
+if (!customElements.get('mv-player')) customElements.define('mv-player', MvPlayer)
