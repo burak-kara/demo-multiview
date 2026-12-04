@@ -501,10 +501,16 @@ mv-player .add-menu {
   flex-direction: column;
   gap: 0.25rem;
   min-inline-size: 12rem;
+  /* The bar's width less the menu's own offset: a long option name ends with an ellipsis. */
+  max-inline-size: calc(100% - 0.5rem);
   @apply rounded-xl border border-white/8 bg-neutral-900 p-1.5 shadow-2xl;
 }
 
 mv-player .add-option {
+  overflow: hidden;
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 0;
   background: transparent;
   cursor: pointer;
