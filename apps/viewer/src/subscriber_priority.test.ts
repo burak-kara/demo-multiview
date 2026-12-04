@@ -34,7 +34,7 @@ let priority: SubscriberPriority
 beforeEach(() => {
   client = new FakeClient()
   updated = []
-  priority = new SubscriberPriority(NAMESPACE, ['high', 'low'], 192, (id, p) => updated.push([id, p]))
+  priority = new SubscriberPriority(NAMESPACE, 192, (id, p) => updated.push([id, p]))
   priority.attach(client)
 })
 
@@ -53,12 +53,18 @@ test('sends REQUEST_UPDATE with the priority once the subscription is accepted, 
   expect(client.updates).toHaveLength(1)
 })
 
-test('ignores other namespaces and tracks outside the list', () => {
-  client.subscribe(2n, 'catalog', NAMESPACE)
+test('ignores other namespaces', () => {
   client.subscribe(6n, 'low', Tuple.fromUtf8Path('multiview/cam-2'))
-  client.accept(2n)
   client.accept(6n)
   expect(client.updates).toEqual([])
+})
+
+test('a non-catalog track of the namespace is followed; the catalog is not', () => {
+  client.subscribe(2n, 'catalog', NAMESPACE)
+  client.subscribe(4n, 'mid', NAMESPACE)
+  client.accept(2n)
+  client.accept(4n)
+  expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
 })
 
 test('setPriority updates live subscriptions and skips ended ones', () => {
