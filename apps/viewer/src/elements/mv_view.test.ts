@@ -41,6 +41,7 @@ test('the label names the remove button', () => {
   view.label = 'cam-2'
 
   expect(view.querySelector('.label')?.textContent).toBe('cam-2')
+  expect(view.querySelector('.label')?.getAttribute('title')).toBe('cam-2')
   expect(view.querySelector('.remove')?.getAttribute('aria-label')).toBe('Remove cam-2')
 })
 
