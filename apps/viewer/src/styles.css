@@ -211,7 +211,6 @@ mv-view[state='left'] .canvas {
 mv-view .label,
 mv-view .badge {
   position: absolute;
-  inset-block-start: 0.35rem;
   padding: 0.05rem 0.4rem;
   border-radius: var(--radius);
   background: rgb(15 23 42 / 0.75);
@@ -221,13 +220,14 @@ mv-view .badge {
 }
 
 mv-view .label {
+  inset-block-start: 0.35rem;
   inset-inline-start: 0.35rem;
 }
 
-/* Under the label, clear of the control bar that covers the frame's bottom. */
+/* Bottom-right (the approved mockup), left of the resize handle. */
 mv-view .badge {
-  inset-block-start: 1.9rem;
-  inset-inline-start: 0.35rem;
+  inset-block-end: 0.35rem;
+  inset-inline-end: 1.6rem;
   font-variant-numeric: tabular-nums;
 }
 

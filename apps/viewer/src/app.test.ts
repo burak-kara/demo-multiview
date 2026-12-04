@@ -367,3 +367,17 @@ test('a restored layout counts as touched: announced sources are only listed', a
   expect([...app.layout.keys()]).toEqual(['cam-1'])
   expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false, false)
 })
+
+test('the preset orders the linked sources first, then the others by id', async () => {
+  const { app, view } = rig(['cam-4'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-4').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-3')
+  client.announce('multiview', 'cam-1')
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect([...app.layout]).toEqual([...preset(['cam-4', 'cam-1', 'cam-2', 'cam-3'])])
+  expect(app.layout.get('cam-1')).toEqual({ x: 8, y: 0, w: 4, h: 2 })
+})
