@@ -391,7 +391,7 @@ test('a layout the user did not make is not saved; reset applies and saves the p
   expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([...preset(['cam-1', 'cam-2'])])
 })
 
-test('a restored layout counts as touched: announced sources are only listed', async () => {
+test('a restored layout counts as touched: announced sources without a saved place are only listed', async () => {
   seed([['cam-1', { x: 0, y: 0, w: 6, h: 6 }]])
   const { app, player, view } = rig(['cam-1'])
   await app.start()
@@ -404,6 +404,55 @@ test('a restored layout counts as touched: announced sources are only listed', a
   await settle()
   expect([...app.layout.keys()]).toEqual(['cam-1'])
   expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false, false)
+})
+
+test('announced sources with a saved place come back at it', async () => {
+  seed([
+    ['cam-1', { x: 0, y: 0, w: 4, h: 2 }],
+    ['cam-2', { x: 4, y: 3, w: 4, h: 3 }],
+    ['cam-3', { x: 8, y: 0, w: 4, h: 2 }],
+  ])
+  const { app, player, view } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-1')
+  client.announce('multiview', 'cam-2')
+  client.announce('multiview', 'cam-3')
+  await settle()
+  expect(app.layout.get('cam-1')).toEqual({ x: 0, y: 0, w: 4, h: 2 })
+  expect(app.layout.get('cam-2')).toEqual({ x: 4, y: 3, w: 4, h: 3 })
+  expect(app.layout.get('cam-3')).toEqual({ x: 8, y: 0, w: 4, h: 2 })
+  expect(ids(player)).toEqual(['cam-1', 'cam-2', 'cam-3'])
+})
+
+test('a saved place that is taken leaves the source to "+"', async () => {
+  seed([
+    ['cam-1', { x: 0, y: 0, w: 6, h: 6 }],
+    ['cam-2', { x: 2, y: 2, w: 4, h: 2 }],
+  ])
+  const { app, player, view } = rig(['cam-1'])
+  await app.start()
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect([...app.layout.keys()]).toEqual(['cam-1'])
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false, false)
+})
+
+test('"+" puts a source back at its saved place', async () => {
+  seed([
+    ['cam-1', { x: 0, y: 0, w: 4, h: 2 }],
+    ['cam-2', { x: 6, y: 3, w: 4, h: 3 }],
+  ])
+  const { app } = rig(['cam-1'])
+  await app.start()
+  app.add('cam-2')
+  expect(app.layout.get('cam-2')).toEqual({ x: 6, y: 3, w: 4, h: 3 })
 })
 
 test('the preset orders the linked sources first, then the others by id', async () => {

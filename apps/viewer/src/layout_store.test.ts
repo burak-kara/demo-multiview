@@ -17,7 +17,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { logger } from 'moqtail/util'
 import type { Rect } from './grid'
-import { layoutKey, restoreLayout, saveLayout } from './layout_store'
+import { layoutKey, restoreLayout, savedRect, saveLayout } from './layout_store'
 
 const KEY = layoutKey('multiview')
 const IDS = ['cam-1', 'cam-2']
@@ -178,4 +178,15 @@ test('saveLayout keeps the saved rects of other sources and replaces malformed d
 
   saveLayout(stored('not json'), KEY, new Map([['cam-2', B]]))
   expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([['cam-2', B]])
+})
+
+test('savedRect gives the valid rect of one id, else undefined', () => {
+  const storage = stored([
+    ['cam-1', A],
+    ['cam-2', { x: 11, y: 0, w: 4, h: 2 }],
+  ])
+  expect(savedRect(storage, KEY, 'cam-1')).toEqual(A)
+  expect(savedRect(storage, KEY, 'cam-2')).toBeUndefined()
+  expect(savedRect(storage, KEY, 'cam-3')).toBeUndefined()
+  expect(savedRect(stored('not json'), KEY, 'cam-1')).toBeUndefined()
 })
