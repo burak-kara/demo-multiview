@@ -163,7 +163,7 @@ test('a cancelled SUBSCRIBE gets one SUBSCRIPTION ENDED note', () => {
     direction: 'note',
     type: 'SUBSCRIPTION ENDED',
     approximate: true,
-    text: 'req 14 cam-2/low · STOP_SENDING (subscriber)',
+    text: 'cam-2/low · STOP_SENDING (subscriber)',
   })
   expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low', notes[0]?.at)
   vi.advanceTimersByTime(100)
@@ -178,7 +178,35 @@ test('a SUBSCRIBE ended by PUBLISH_DONE names the publisher', () => {
   request.publishDone = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: '' }
   request.isCanceled = true
   vi.advanceTimersByTime(100)
-  expect(log.rows().at(-1)?.text).toBe('req 14 cam-2/low · PUBLISH_DONE (publisher)')
+  expect(log.rows().at(-1)?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
+})
+
+test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', () => {
+  const { log, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  client.recordAlias(14n, 114n)
+  client.end(14n)
+  vi.advanceTimersByTime(100)
+  const note = log.rows().at(-1)
+  expect(note?.requestId).toBe(14n)
+  expect(note?.text).not.toContain('req')
+  expect(log.toText().split('\n').at(-1)).toContain('req 14 · cam-2/low')
+  expect(log.toText().split('\n').at(-1)).not.toContain('req 14 · req 14')
+})
+
+test('a PUBLISH_DONE row gets the source and track of its subscription', () => {
+  const { log, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  const done = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'switched' } as const
+  client.emit('messagereceived', done as never)
+  client.emit('peerpublishdone', done as never, 14n)
+  const row = log.rows().at(-1)
+  expect(row).toMatchObject({ type: 'PUBLISH_DONE', sourceId: 'cam-2' })
+  expect(row?.text).toContain('cam-2/low')
+  // A PUBLISH_DONE of an unknown request stays without a source
+  client.emit('messagereceived', done as never)
+  client.emit('peerpublishdone', done as never, 99n)
+  expect(log.rows().at(-1)?.sourceId).toBeUndefined()
 })
 
 test('the interval stops on detach', () => {

@@ -75,6 +75,8 @@ export class WireLogFeed {
   readonly #onEnded: ((sourceId: string, track: string, at: number) => void) | undefined
   readonly #waiting = new Map<bigint, Waiting>()
   readonly #updates: Update[] = []
+  /** PUBLISH_DONE rows that wait for `peerpublishdone`, which names their subscription. */
+  readonly #publishDones: LogRow[] = []
   /** Every SUBSCRIBE sent, until it ends. Ambiguous replies do not clear it. */
   readonly #subscriptions = new Map<bigint, Subscription>()
   #client: WireLogClient | undefined
@@ -102,12 +104,15 @@ export class WireLogFeed {
     })
     client.on('messagesent', this.#onSent)
     client.on('messagereceived', this.#onReceived)
+    client.on('peerpublishdone', this.#onPublishDone)
     this.#timer = setInterval(() => this.#checkEnded(), ENDED_CHECK_MS)
   }
 
   detach(): void {
     this.#client?.off('messagesent', this.#onSent)
     this.#client?.off('messagereceived', this.#onReceived)
+    this.#client?.off('peerpublishdone', this.#onPublishDone)
+    this.#publishDones.length = 0
     clearInterval(this.#timer)
     this.#timer = undefined
     this.#client = undefined
@@ -157,6 +162,9 @@ export class WireLogFeed {
       text: describe(message, this.#prefix.slice(1)),
     })
     switch (message.kind) {
+      case 'publishDone':
+        this.#publishDones.push(row)
+        return
       case 'subscribeOk':
         // The client records the alias while it handles this message, after the event.
         setTimeout(() => this.#pairSubscribeOk(row, message.trackAlias), 0)
@@ -172,6 +180,16 @@ export class WireLogFeed {
         }
         return
     }
+  }
+
+  /** The client decoded a PUBLISH_DONE (after `messagereceived`) and knows its SUBSCRIBE: names the row's source. */
+  readonly #onPublishDone = (_message: unknown, requestId: bigint): void => {
+    const row = this.#publishDones.pop()
+    const track = this.#subscriptions.get(requestId)?.track
+    if (!row || !track) return
+    row.requestId = requestId
+    row.sourceId = track.sourceId
+    row.text = [row.text, `${track.sourceId}/${track.track}`].filter(Boolean).join(' · ')
   }
 
   /** Pairs SUBSCRIBE_OK `row` through its alias, once the client has recorded it. */
@@ -228,7 +246,7 @@ export class WireLogFeed {
         requestId,
         sourceId,
         approximate: true,
-        text: `req ${requestId} ${sourceId}/${track.track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
+        text: `${sourceId}/${track.track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
       })
       this.#onEnded?.(sourceId, track.track, row.at)
     }
