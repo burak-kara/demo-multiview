@@ -186,6 +186,10 @@ mv-view {
   min-block-size: 0;
   overflow: hidden;
   container-type: inline-size;
+  /* The remove button's place and size; the narrow layout puts the badge's row below it. */
+  --chrome-inset: 0.25rem;
+  --remove-size: 1.75rem;
+  --chrome-gap: 0.25rem;
   background: var(--video-bg);
   box-shadow: inset 0 0 0 1px var(--hairline);
   touch-action: none;
@@ -260,14 +264,18 @@ mv-player[badges-hidden] mv-view .badge {
 }
 
 /* A narrow view (the 2-column minimum is about 115 px at 1280 px): the label keeps the first row
-   up to ×, the badge takes a row of its own below it, left-aligned; both stay inside the view. */
-@container (inline-size < 14rem) {
+   up to ×, the badge takes a row of its own below × (never beside it), left-aligned; all stay
+   inside the view. One row needs W >= label start and padding (0.35rem + 0.8rem) + 8 label
+   characters + a badge of 10 characters (+ 0.8rem padding) + the badge's offset and × (2.25rem
+   + gap): about 18ch + 4.45rem = 13.9rem with a 0.525rem monospace character. 15rem keeps
+   a margin. */
+@container (inline-size < 15rem) {
   mv-view .label {
     max-inline-size: calc(100% - 2.85rem);
   }
 
   mv-view .badge {
-    inset-block-start: 1.9rem;
+    inset-block-start: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
     inset-inline-start: 0.35rem;
     inset-inline-end: auto;
     max-inline-size: calc(100% - 0.7rem);
@@ -298,10 +306,10 @@ mv-view[state='left'] .status {
 
 mv-view .remove {
   position: absolute;
-  inset-block-start: 0.25rem;
-  inset-inline-end: 0.25rem;
-  inline-size: 1.75rem;
-  block-size: 1.75rem;
+  inset-block-start: var(--chrome-inset);
+  inset-inline-end: var(--chrome-inset);
+  inline-size: var(--remove-size);
+  block-size: var(--remove-size);
   padding: 0;
   border: 0;
   border-radius: var(--radius);
