@@ -137,6 +137,56 @@ test('requestUpdated names the source of a REQUEST_UPDATE row only when certain'
   ).toEqual([undefined, undefined])
 })
 
+test('a settled ambiguous group does not block later updates', () => {
+  const { log, feed, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  update(client, 12n, 128)
+  update(client, 13n, 128)
+  feed.requestUpdated(5n, 128)
+  feed.requestUpdated(5n, 128)
+  expect(
+    log
+      .rows()
+      .slice(-2)
+      .map((row) => row.sourceId),
+  ).toEqual([undefined, undefined])
+
+  update(client, 14n, 128)
+  feed.requestUpdated(5n, 128)
+  expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_UPDATE', requestId: 14n, sourceId: 'cam-1' })
+})
+
+test('an update whose SUBSCRIBE is gone is dropped and does not block later ones', () => {
+  const { log, feed, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  update(client, 12n, 64)
+  client.end(5n)
+  feed.requestUpdated(5n, 64)
+  expect(log.rows().at(-1)?.sourceId).toBeUndefined()
+
+  client.subscribe(6n, 'high', cameraTuple(2))
+  update(client, 13n, 64)
+  feed.requestUpdated(6n, 64)
+  expect(log.rows().at(-1)).toMatchObject({ requestId: 13n, sourceId: 'cam-2' })
+})
+
+test('interleaved PUBLISH_DONE rows each get their own subscription', () => {
+  const { log, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  client.subscribe(15n, 'high', cameraTuple(3))
+  const first = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'a' } as const
+  const second = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'b' } as const
+  client.emit('messagereceived', first as never)
+  client.emit('messagereceived', second as never)
+  client.emit('peerpublishdone', first as never, 14n)
+  client.emit('peerpublishdone', second as never, 15n)
+  const rows = log.rows().filter((row) => row.type === 'PUBLISH_DONE')
+  expect(rows.map((row) => [row.requestId, row.sourceId])).toEqual([
+    [14n, 'cam-2'],
+    [15n, 'cam-3'],
+  ])
+})
+
 test('attach replaces the earlier client', () => {
   const { log, feed, client } = setup()
   const next = new FakeClient()
