@@ -115,6 +115,16 @@ test('"copy" writes the log as text to the clipboard', () => {
   expect(writeText).toHaveBeenCalledWith(log.toText())
 })
 
+test('"copy" writes only the filtered rows', () => {
+  const { element, log } = rig()
+  const writeText = vi.fn(() => Promise.resolve())
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  element.filter('cam-2')
+  button(element, 'copy').click()
+  expect(writeText).toHaveBeenCalledWith(log.toText('cam-2'))
+  expect(writeText).not.toHaveBeenCalledWith(log.toText())
+})
+
 test('"copy" without a clipboard does not throw', () => {
   const { element } = rig()
   Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
