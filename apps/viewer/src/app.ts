@@ -21,18 +21,23 @@ import type { DirectoryClient, SourceDirectory } from './discovery'
 import type { MvPlayer } from './elements/mv_player'
 import type { MvTimeline } from './elements/mv_timeline'
 import type { MvView } from './elements/mv_view'
+import type { MvWireLog } from './elements/mv_wire_log'
 import { canPlace, freeSpot, type Layout, MAX_VIEWS, preset, type Rect } from './grid'
 import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from './ladder'
 import { layoutKey, restoreLayout, saveLayout } from './layout_store'
 import type { SourceState, SourceViewEvents } from './source_view'
 import { type FeedClient, type TrackId, TimelineFeed } from './timeline_feed'
 import type { TimelineModel } from './timeline_model'
+import type { WireLog } from './wire_log'
+import { WireLogFeed, type WireLogClient } from './wire_log_feed'
 
 const LOG = 'viewer/app'
 
 /** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
 export interface ClientSource {
-  on(event: 'client', listener: (client: DirectoryClient & FeedClient) => void): void
+  /** The shared client while the player holds it. */
+  readonly client?: object | undefined
+  on(event: 'client', listener: (client: DirectoryClient & FeedClient & WireLogClient) => void): void
 }
 
 /** What the app uses of a {@link SourceView}; tests give a fake. */
@@ -57,6 +62,11 @@ export interface AppDeps {
   /** The data timeline's model and its element; the app feeds the model from the shared client. */
   model: TimelineModel
   timeline: MvTimeline
+  /** The wire log's rows and its element; the app feeds the log from the shared client. */
+  log: WireLog
+  wireLog: MvWireLog
+  /** Shows the number of distinct sessions the shown views use (the header). */
+  showSessions(count: number): void
   /** Where the layout is kept between visits; `undefined` when the page has no usable storage. */
   storage: Storage | undefined
   createView(sourceId: string): ViewHandle
@@ -89,8 +99,11 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
  * - The data timeline follows the shared client too (attached once per instance). Each lane is
  *   described with the rank and tier of its rendition (every track of the ladder).
- * - Linking: hovering or selecting a view highlights its source in the timeline; hovering a lane
- *   highlights its view.
+ * - The wire log follows the shared client too. A subscription it sees end also ends its lane.
+ * - The header gets the number of distinct clients among the views' players (expected 1).
+ * - Linking: hovering or selecting a view highlights its source in the timeline and the wire log;
+ *   hovering a lane or a log row highlights its view and the source in the other panel. Pausing
+ *   the wire log pauses the timeline.
  * - A layout change applies a new choice to a view only when its rendition or priority changes;
  *   the switch delay runs from the resize to the first `rendition` event of the new rendition.
  * - When every view is in `error`, the player shows the first error and a retry, which recreates
@@ -105,6 +118,7 @@ export class MultiviewApp {
   readonly #choices = new Map<string, Choice>()
   readonly #pending = new Map<string, PendingSwitch>()
   readonly #feed: TimelineFeed
+  readonly #wireFeed: WireLogFeed
   /** The rank and tier of each track of each view's ladder, by source id, then track. */
   readonly #described = new Map<string, Map<string, { rank: number; tier: Tier }>>()
   #hovered: string | undefined
@@ -119,7 +133,14 @@ export class MultiviewApp {
   constructor(config: ViewerConfig, deps: AppDeps) {
     this.#config = config
     this.#deps = deps
-    this.#feed = new TimelineFeed(deps.model, Tuple.fromUtf8Path(config.prefix), (track) => this.#describe(track))
+    const prefix = Tuple.fromUtf8Path(config.prefix)
+    this.#feed = new TimelineFeed(deps.model, prefix, (track) => this.#describe(track))
+    this.#wireFeed = new WireLogFeed(deps.log, prefix, (sourceId, track) => {
+      // The feed calls this as it notices the end, so now is that time
+      const at = deps.now()
+      deps.model.ended(sourceId, track, at)
+      deps.model.marker(sourceId, track, at, 'ENDED')
+    })
   }
 
   /** Source id to rect, for every shown view. */
@@ -182,6 +203,7 @@ export class MultiviewApp {
     this.#place(layout)
     this.#save()
     void view.destroy()
+    this.#showSessions()
     this.#updateAvailable()
     this.#showError()
   }
@@ -230,14 +252,22 @@ export class MultiviewApp {
     player.addEventListener('retryrequest', () => this.#retry())
     directory.on('change', (sources) => this.#onDirectory(sources))
 
-    const { timeline } = this.#deps
+    const { timeline, wireLog } = this.#deps
     player.addEventListener('pointerover', (event) => this.#hover(this.#viewAt(event.target)))
     player.addEventListener('pointerleave', () => this.#hover(undefined))
-    player.addEventListener('viewselect', () => this.#linkTimeline())
-    timeline.addEventListener('hoversource', (event) => {
-      const { sourceId } = detail<{ sourceId: string | undefined }>(event)
-      timeline.highlight(sourceId ?? player.selected)
-      for (const [id, view] of this.#views) view.element.highlighted = id === sourceId
+    player.addEventListener('viewselect', () => {
+      wireLog.selected = player.selected
+      this.#link()
+    })
+    for (const panel of [timeline, wireLog]) {
+      panel.addEventListener('hoversource', (event) => {
+        const { sourceId } = detail<{ sourceId: string | undefined }>(event)
+        this.#highlight(sourceId ?? player.selected)
+        for (const [id, view] of this.#views) view.element.highlighted = id === sourceId
+      })
+    }
+    wireLog.addEventListener('pausechange', (event) => {
+      timeline.paused = detail<{ paused: boolean }>(event).paused
     })
   }
 
@@ -252,10 +282,14 @@ export class MultiviewApp {
     this.#deps.player.setEmpty(undefined)
     view.on('state', (state, message) => this.#onState(view, state, message))
     view.on('rendition', (renditionId) => this.#onRendition(view, renditionId))
-    view.on('priorityupdate', (requestId, priority) => this.#feed.requestUpdated(requestId, priority))
+    view.on('priorityupdate', (requestId, priority) => {
+      this.#feed.requestUpdated(requestId, priority)
+      this.#wireFeed.requestUpdated(requestId, priority)
+    })
     const run = view.start()
     // The player exists once start is called; it emits `client` only after it connects
     view.player.on('client', this.#onClient)
+    this.#showSessions()
     return run.then(
       () => void this.#choose(view),
       (error: unknown) => logger.warn(LOG, `view ${sourceId} did not start`, error),
@@ -271,6 +305,7 @@ export class MultiviewApp {
       void view.destroy()
       void this.#show(sourceId)
     }
+    this.#showSessions()
     this.#deps.player.setLayout(this.#layout)
     this.#errorShown = false
     this.#deps.player.setError(undefined)
@@ -301,10 +336,12 @@ export class MultiviewApp {
   }
 
   readonly #onClient = (client: DirectoryClient & FeedClient): void => {
+    this.#showSessions()
     // Every player emits the same shared instance: only a new one (a reconnect) is attached
     if (client === this.#client) return
     this.#client = client
     this.#feed.attach(client)
+    this.#wireFeed.attach(client)
     // The directory lists the new client's namespaces from empty; that is no NAMESPACE_DONE
     this.#announced = []
     this.#deps.directory
@@ -353,12 +390,27 @@ export class MultiviewApp {
   #hover(sourceId: string | undefined): void {
     if (sourceId === this.#hovered) return
     this.#hovered = sourceId
-    this.#linkTimeline()
+    this.#link()
   }
 
-  /** The timeline marks the hovered view's source, else the selected one. */
-  #linkTimeline(): void {
-    this.#deps.timeline.highlight(this.#hovered ?? this.#deps.player.selected)
+  /** The timeline and the wire log mark the hovered view's source, else the selected one. */
+  #link(): void {
+    this.#highlight(this.#hovered ?? this.#deps.player.selected)
+  }
+
+  #highlight(sourceId: string | undefined): void {
+    this.#deps.timeline.highlight(sourceId)
+    this.#deps.wireLog.highlight(sourceId)
+  }
+
+  /** Tells the header how many distinct clients the shown views' players hold (none are not counted). */
+  #showSessions(): void {
+    const clients = new Set<object>()
+    for (const view of this.#views.values()) {
+      const { client } = view.player
+      if (client) clients.add(client)
+    }
+    this.#deps.showSessions(clients.size)
   }
 
   #onState(view: ViewHandle, state: SourceState, message: string | undefined): void {
