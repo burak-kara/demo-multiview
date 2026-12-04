@@ -15,7 +15,7 @@
  */
 
 import { MOQtailClient } from 'moqtail/client'
-import { Tuple, type Message, type Setup } from 'moqtail/model'
+import { FullTrackName, Tuple, type Message, type Setup } from 'moqtail/model'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { WireLog } from './wire_log'
 import { WireLogFeed, type WireLogClient } from './wire_log_feed'
@@ -154,6 +154,7 @@ test('a cancelled SUBSCRIBE gets one SUBSCRIPTION ENDED note', () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
   client.subscribe(14n, 'low', cameraTuple(2))
+  client.recordAlias(14n, 114n)
   client.end(14n)
   vi.advanceTimersByTime(100)
   const notes = log.rows().filter((row) => row.type === 'SUBSCRIPTION ENDED')
@@ -172,6 +173,7 @@ test('a cancelled SUBSCRIBE gets one SUBSCRIPTION ENDED note', () => {
 test('a SUBSCRIBE ended by PUBLISH_DONE names the publisher', () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
+  client.recordAlias(14n, 114n)
   const request = client.request(14n)
   request.publishDone = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: '' }
   request.isCanceled = true
@@ -186,4 +188,72 @@ test('the interval stops on detach', () => {
   client.end(14n)
   vi.advanceTimersByTime(300)
   expect(types(log)).toEqual(['SESSION', 'SUBSCRIBE'])
+})
+
+test('a refused SUBSCRIBE gets no SUBSCRIPTION ENDED note', () => {
+  const onEnded = vi.fn()
+  const { log, client } = setup(onEnded)
+  client.subscribe(14n, 'low', cameraTuple(2))
+  client.emit('messagereceived', errorMessage)
+  client.end(14n)
+  vi.advanceTimersByTime(100)
+  expect(types(log)).not.toContain('SUBSCRIPTION ENDED')
+  expect(onEnded).not.toHaveBeenCalled()
+})
+
+test('a SUBSCRIBE that vanishes without an alias gets no note', () => {
+  const onEnded = vi.fn()
+  const { log, client } = setup(onEnded)
+  client.subscribe(14n, 'low', cameraTuple(2))
+  client.end(14n)
+  vi.advanceTimersByTime(100)
+  expect(types(log)).not.toContain('SUBSCRIPTION ENDED')
+  expect(onEnded).not.toHaveBeenCalled()
+})
+
+test('a SUBSCRIBE accepted before the check but never paired still gets its note', () => {
+  const { log, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  client.recordAlias(14n, 114n)
+  vi.advanceTimersByTime(100)
+  client.end(14n)
+  vi.advanceTimersByTime(100)
+  expect(types(log)).toContain('SUBSCRIPTION ENDED')
+})
+
+test('an ended request no longer makes a later REQUEST_ERROR ambiguous', () => {
+  const { log, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  client.end(5n)
+  vi.advanceTimersByTime(100)
+  update(client, 11n, 64)
+  client.emit('messagereceived', errorMessage)
+  expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 11n })
+})
+
+test('a FETCH never makes a later REQUEST_ERROR ambiguous', () => {
+  const { log, client } = setup()
+  client.emit('messagesent', {
+    kind: 'fetch',
+    requestId: 3n,
+    fullTrackName: FullTrackName.tryNew(cameraTuple(1), 'high'),
+    parameters: {},
+  })
+  update(client, 11n, 64)
+  client.emit('messagereceived', errorMessage)
+  expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 11n })
+})
+
+test('SUBSCRIBE_OK still pairs after an ambiguous reply cleared the waiting set', () => {
+  const { log, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  client.emit('messagereceived', { kind: 'subscribeOk', trackAlias: 77n, parameters: {}, trackProperties: [] })
+  const ok = log.rows().at(-1)
+  update(client, 11n, 64)
+  update(client, 12n, 64)
+  client.emit('messagereceived', okMessage)
+  client.recordAlias(5n, 77n)
+  vi.advanceTimersByTime(0)
+  expect(ok).toMatchObject({ type: 'SUBSCRIBE_OK', requestId: 5n, sourceId: 'cam-1' })
+  expect(ok?.rttMs).toBeDefined()
 })
