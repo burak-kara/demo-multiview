@@ -84,7 +84,7 @@ export function rankLadder(renditions: readonly RenditionInfo[]): RankedRenditio
  */
 export function choose(renditions: readonly RenditionInfo[], rect: Rect): Choice {
   if (renditions.length === 0) throw new RangeError('rendition ladder is empty')
-  const ranked = [...renditions].sort((a, b) => b.height - a.height)
+  const ranked = rankLadder(renditions)
   const rank = renditionRank(videoFraction(rect), ranked.length)
   return { id: ranked[rank]!.id, rank, priority: priorityOfRank(rank, ranked.length) }
 }
