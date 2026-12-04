@@ -166,9 +166,16 @@ mv-player {
   border-radius: var(--radius);
 }
 
-mv-player:fullscreen {
-  inline-size: min(100vw, 100vh * 16 / 9);
-  margin: auto;
+/* Fullscreen goes to the stage, not to the player: the UA :fullscreen rule would override the
+   player's size and stretch it to the screen's aspect ratio. The stage is a size container, so the
+   player's own rule gives the largest 16:9 frame that fits, centred on black. */
+.stage:fullscreen {
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+
+.stage:fullscreen mv-player {
   border-radius: 0;
 }
 
