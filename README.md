@@ -25,7 +25,8 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   the next group (every 2 s).
 - **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the prefix `multiview` on the shared
   session. Sources that publish later appear in the "+ view" list (NAMESPACE) and leave it when
-  they stop (NAMESPACE_DONE).
+  they stop (NAMESPACE_DONE). A source that is already shown stays on screen, marked "publisher
+  left", until you remove its view.
 - **Data timeline.** One lane per subscribed track: a bar for each stream, a delay line for each
   object (arrival time minus LOC capture time, above the smallest delay seen), and markers for
   SUBSCRIBE, REQUEST_UPDATE and the end of a subscription. During a SWITCH_FROM handover the old
@@ -61,10 +62,10 @@ npm run dev:publisher   # http://localhost:5173: pick 1-5 cameras, then Start
 npm run dev:viewer      # http://localhost:5174: the multi-view page
 ```
 
-Viewer URL parameters: `?sources=cam-1,cam-2` names one to six published sources (the namespace
-suffixes under `multiview`; the camera numbers you started in the publisher) and `?relay=moqt://host:port`
-sets the relay (default `moqt://127.0.0.1:4433`). Open the viewer with at least one published source named in
-`?sources=`; without it the page asks for a source name.
+Viewer URL parameters: `?sources=cam-1,cam-2` names one to six published sources by id (the
+namespace suffix under `multiview`, such as `cam-1`), and `?relay=moqt://host:port` sets the relay
+(default `moqt://127.0.0.1:4433`). Without `?sources=` the page asks for a source name (see
+"Known limitations").
 
 ## Codec
 
