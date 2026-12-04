@@ -23,6 +23,12 @@ const LOG = 'MvPlayer'
 /** Pointer travel, in px, before a press becomes a drag. */
 const DRAG_THRESHOLD = 4
 
+/** Time, in ms, the control bar stays shown after the last pointer, key or delay activity. */
+const CONTROLS_IDLE_MS = 3000
+
+/** Keys the player handles; each one shows the control bar. */
+const HANDLED_KEYS: ReadonlySet<string> = new Set(['1', '2', '3', '4', '5', '6', 'Escape', 'Delete', 'Backspace'])
+
 const ARROWS: ReadonlySet<string> = new Set<ArrowKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
 
 const isArrow = (key: string): key is ArrowKey => ARROWS.has(key)
@@ -68,7 +74,8 @@ function element<K extends keyof HTMLElementTagNameMap>(
  *
  * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
  * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
- * `badges-hidden`. The fullscreen button fullscreens the player's parent element (its wrapper).
+ * `badges-hidden` and `controls-idle` (the control bar is hidden: no pointer or key activity for
+ * 3 s, the pointer left the frame, and no focus in the bar and no open menu). The fullscreen button fullscreens the player's parent element (its wrapper).
  */
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
@@ -78,6 +85,9 @@ export class MvPlayer extends HTMLElement {
   #available: readonly string[] = []
   #noSpace = false
   #built = false
+  #awake = false
+  #focusInBar = false
+  #idleTimer: ReturnType<typeof setTimeout> | undefined
 
   readonly #controls = element('div', 'controls')
   readonly #delay = element('span', 'delay')
@@ -95,23 +105,34 @@ export class MvPlayer extends HTMLElement {
     super()
     this.addEventListener('keydown', (event) => this.#onKey(event))
     this.addEventListener('pointerdown', (event) => this.#onPointerDown(event))
+    this.addEventListener('pointerenter', () => this.#wake())
+    this.addEventListener('pointerdown', () => this.#wake())
+    this.addEventListener('pointermove', () => this.#wake())
+    this.addEventListener('pointerleave', (event) => this.#onPointerLeave(event))
+    this.addEventListener('focusin', (event) => this.#onFocus(event.target))
+    this.addEventListener('focusout', (event) => this.#onFocus(event.relatedTarget))
     this.addEventListener('pointermove', (event) => this.#onPointerMove(event))
     this.addEventListener('pointerup', (event) => this.#onPointerUp(event))
     this.addEventListener('pointercancel', (event) => this.#onPointerCancel(event))
   }
 
   connectedCallback(): void {
-    if (this.#built) return
-    this.#built = true
-    this.setAttribute('tabindex', '0')
-    this.#build()
-    this.#renderMenu()
-    this.append(this.#outline, this.#empty, this.#error, this.#controls)
+    if (!this.#built) {
+      this.#built = true
+      this.setAttribute('tabindex', '0')
+      this.#build()
+      this.#renderMenu()
+      this.append(this.#outline, this.#empty, this.#error, this.#controls)
+    }
+    // The bar starts shown, so the user sees it
+    this.#wake()
   }
 
   disconnectedCallback(): void {
     // The listener is on the document: do not leave it behind
     document.removeEventListener('pointerdown', this.#onOutsidePress)
+    clearTimeout(this.#idleTimer)
+    this.#idleTimer = undefined
   }
 
   /** The selected view's source id, if any. */
@@ -168,6 +189,7 @@ export class MvPlayer extends HTMLElement {
     this.#delay.textContent = text
     this.#delay.title = text
     this.#delay.hidden = false
+    this.#wake()
   }
 
   /** Shows the empty state with `message` and a source-name field; `undefined` hides it. */
@@ -254,12 +276,49 @@ export class MvPlayer extends HTMLElement {
     this.#menu.hidden = false
     this.#add.setAttribute('aria-expanded', 'true')
     document.addEventListener('pointerdown', this.#onOutsidePress)
+    this.#syncIdle()
   }
 
   #closeMenu(): void {
     this.#menu.hidden = true
     this.#add.setAttribute('aria-expanded', 'false')
     document.removeEventListener('pointerdown', this.#onOutsidePress)
+    this.#syncIdle()
+  }
+
+  /** Shows the control bar and restarts the idle timer. */
+  #wake(): void {
+    this.#awake = true
+    clearTimeout(this.#idleTimer)
+    this.#idleTimer = setTimeout(() => {
+      this.#idleTimer = undefined
+      this.#awake = false
+      this.#syncIdle()
+    }, CONTROLS_IDLE_MS)
+    this.#syncIdle()
+  }
+
+  /**
+   * The pointer left the frame: the bar hides at once, unless focus or the menu holds it. A touch
+   * pointer leaves right after a tap, so it keeps the idle timer instead.
+   */
+  #onPointerLeave(event: PointerEvent): void {
+    if (event.pointerType === 'touch') return
+    clearTimeout(this.#idleTimer)
+    this.#idleTimer = undefined
+    this.#awake = false
+    this.#syncIdle()
+  }
+
+  /** Tracks whether focus is inside the control bar; `target` is the element that gets focus. */
+  #onFocus(target: EventTarget | null): void {
+    this.#focusInBar = target instanceof Node && this.#controls.contains(target)
+    this.#syncIdle()
+  }
+
+  /** The bar is hidden when nothing holds it: recent activity, focus inside it, an open menu. */
+  #syncIdle(): void {
+    this.toggleAttribute('controls-idle', !(this.#awake || this.#focusInBar || !this.#menu.hidden))
   }
 
   /** Closes the open menu on a press outside the menu and its button. */
@@ -313,6 +372,7 @@ export class MvPlayer extends HTMLElement {
   #onKey(event: KeyboardEvent): void {
     // Escape closes the open menu, whichever of its controls has the focus
     if (event.key === 'Escape' && !this.#menu.hidden) {
+      this.#wake()
       this.#closeMenu()
       this.#add.focus()
       return
@@ -320,6 +380,7 @@ export class MvPlayer extends HTMLElement {
     // Only the focused player acts: not a control or the source-name field inside it.
     if (event.target !== this || event.ctrlKey || event.metaKey || event.altKey) return
     const { key } = event
+    if (HANDLED_KEYS.has(key) || isArrow(key)) this.#wake()
     if (/^[1-6]$/.test(key)) {
       const sourceId = this.#order()[Number(key) - 1]
       if (sourceId === undefined) return
