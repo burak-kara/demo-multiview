@@ -476,6 +476,32 @@ mv-wire-log {
   font-size: 0.875rem;
 }
 
+mv-timeline {
+  position: relative;
+  overflow: auto;
+}
+
+mv-timeline canvas {
+  display: block;
+}
+
+mv-timeline .tip {
+  position: absolute;
+  z-index: 1;
+  max-inline-size: 28rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+
+mv-timeline .tip[hidden] {
+  display: none;
+}
+
 mv-timeline:not(:defined)::before,
 mv-wire-log:not(:defined)::before {
   content: 'Not available yet';
