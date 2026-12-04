@@ -33,6 +33,9 @@ import { WireLogFeed, type WireLogClient } from './wire_log_feed'
 
 const LOG = 'viewer/app'
 
+/** What the empty player says: no view is shown and no source is announced. */
+export const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source name.'
+
 /** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
 export interface ClientSource {
   /** The shared client while the player holds it. */
@@ -208,6 +211,7 @@ export class MultiviewApp {
     this.#showSessions()
     this.#updateAvailable()
     this.#showError()
+    if (this.#views.size === 0 && this.#announced.length === 0) this.#deps.player.setEmpty(EMPTY_TEXT)
   }
 
   /**
