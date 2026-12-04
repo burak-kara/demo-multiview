@@ -185,14 +185,18 @@ mv-view {
   user-select: none;
 }
 
-mv-view[selected] {
-  outline: 2px solid var(--highlight);
-  outline-offset: -2px;
+/* The ring is a last child on top of the canvas: a host outline would paint under it. */
+mv-view[selected]::after,
+mv-view[highlighted]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--highlight);
+  pointer-events: none;
 }
 
-mv-view[highlighted]:not([selected]) {
-  outline: 2px dashed var(--highlight);
-  outline-offset: -2px;
+mv-view[highlighted]:not([selected])::after {
+  border-style: dashed;
 }
 
 mv-view .canvas {
