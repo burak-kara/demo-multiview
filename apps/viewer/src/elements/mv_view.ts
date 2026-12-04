@@ -93,6 +93,8 @@ export class MvView extends HTMLElement {
 
   set message(message: string) {
     this.#status.textContent = message
+    // The status can end with an ellipsis on a small view: the title keeps the whole text
+    this.#status.title = message
   }
 
   get state(): ViewState {

@@ -65,6 +65,8 @@ test('state, message, badge, selected and highlighted show on the element', () =
 
   expect(view.getAttribute('state')).toBe('error')
   expect(view.querySelector('.status')?.textContent).toBe('relay gone')
+  // The status can end with an ellipsis on a small view: the title keeps the whole text
+  expect(view.querySelector('.status')?.getAttribute('title')).toBe('relay gone')
   expect(view.querySelector('.badge')?.textContent).toBe('720p · 64')
   expect(view.hasAttribute('selected')).toBe(true)
   expect(view.hasAttribute('highlighted')).toBe(true)

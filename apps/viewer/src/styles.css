@@ -179,6 +179,11 @@ mv-view {
   --chrome-inset: 0.25rem;
   --remove-size: 1.75rem;
   --chrome-gap: 0.25rem;
+  /* A label, badge or status line: one 1rem text-xs line and 0.05rem padding above and below. */
+  --chrome-row: 1.1rem;
+  /* Where the status starts: under × (the first chrome row); the narrow layout moves it under
+     the badge's row. */
+  --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
   background: var(--video-bg);
   box-shadow: inset 0 0 0 1px var(--hairline);
   touch-action: none;
@@ -271,24 +276,54 @@ mv-player[badges-hidden] mv-view .badge {
   }
 }
 
+/* The narrow layout's badge row sits under ×: the status starts below it. Without a badge there
+   is no second row. */
+@container (inline-size < 15rem) {
+  mv-view {
+    --status-top: calc(
+      var(--chrome-inset) + var(--remove-size) + var(--chrome-gap) + var(--chrome-row) + var(--chrome-gap)
+    );
+  }
+
+  mv-view:has(> .badge:empty),
+  mv-player[badges-hidden] mv-view {
+    --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
+  }
+}
+
+/* Text over the video, on the chrome's surface so it reads over a bright frame. It lies below
+   the chrome rows (`--status-top`), centred in the space left; in a view too short for it, it
+   starts right under the chrome and the view clips it (the title has the full text). One line;
+   it ends with an ellipsis when the view is narrow. */
 mv-view .status {
   position: absolute;
-  inset: 50% 0.5rem auto;
-  translate: 0 -50%;
+  inset-block-start: max(
+    var(--status-top),
+    calc(var(--status-top) + (100% - var(--status-top) - var(--chrome-row)) / 2)
+  );
+  inset-inline: 0.5rem;
+  margin-inline: auto;
+  inline-size: fit-content;
+  max-inline-size: calc(100% - 1rem);
+  padding: 0.05rem 0.4rem;
+  overflow: hidden;
   text-align: center;
-  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  @apply rounded-md bg-neutral-950/75 text-xs text-neutral-300;
 }
 
 mv-view .status:empty {
   display: none;
 }
 
+/* red-300 and amber-300, not the tokens: the lighter shades keep 4.5:1 on the surface over a white frame. */
 mv-view[state='error'] .status {
-  color: var(--danger);
+  @apply text-red-300;
 }
 
 mv-view[state='left'] .status {
-  color: var(--delay);
+  @apply text-amber-300;
 }
 
 mv-view .remove {
