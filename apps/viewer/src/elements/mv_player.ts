@@ -66,10 +66,10 @@ function element<K extends keyof HTMLElementTagNameMap>(
 /**
  * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
  * elements in a 12×6 grid (the CSS makes the host a grid; the player sets `grid-area`, `z-index`
- * and the `bottom-row` attribute on the views, and `grid-area` on the outline), the control bar, and the empty and error
- * overlays. Views may overlap: the smaller one is on top; of equal ones, the one moved last (a
- * change of its rect between two `setLayout` calls, or its first place). `z-index` is the rank
- * in that order, 1 to `MAX_VIEWS`.
+ * and the `bottom-row` attribute on the views, and `grid-area` on the outline), the control bar,
+ * and the empty and error overlays. Views may overlap: the smaller one is on top; of equal ones,
+ * the one moved last (a change of its rect between two `setLayout` calls, or its first place).
+ * `z-index` is the rank in that order, 1 to `MAX_VIEWS`.
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
  * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
@@ -189,7 +189,6 @@ export class MvPlayer extends HTMLElement {
     entry.view.removeEventListener('removerequest', entry.onRemove)
     entry.view.remove()
     this.#views.delete(sourceId)
-    this.#recency = this.#recency.filter((id) => id !== sourceId)
     if (this.#press?.sourceId === sourceId) {
       this.#press = undefined
       this.#outline.hidden = true

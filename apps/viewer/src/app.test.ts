@@ -188,6 +188,8 @@ test('an overlapping request is accepted and saved', async () => {
   expect(app.layout.get('cam-1')).toEqual({ x: 4, y: 0, w: 6, h: 6 })
   expect(view('cam-1').applied).toEqual([HIGH])
   expect(app.touched).toBe(true)
+  const saved = new Map<string, unknown>(JSON.parse(localStorage.getItem(KEY)!))
+  expect(saved.get('cam-1')).toEqual({ x: 4, y: 0, w: 6, h: 6 })
 })
 
 test('a request outside the grid is refused and changes nothing', async () => {
