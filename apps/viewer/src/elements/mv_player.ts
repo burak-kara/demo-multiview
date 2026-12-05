@@ -66,7 +66,7 @@ function element<K extends keyof HTMLElementTagNameMap>(
 /**
  * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
  * elements in a 12×6 grid (the CSS makes the host a grid; the player sets only `grid-area` on
- * the views and the outline), the control bar, and the empty and error overlays.
+ * the views and the outline, and the `bottom-row` attribute on the views), the control bar, and the empty and error overlays.
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
  * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
@@ -81,6 +81,9 @@ function element<K extends keyof HTMLElementTagNameMap>(
  * `badges-hidden` and `controls-idle` (the control bar is hidden: 3 s without activity, or the
  * pointer left the frame; and no keyboard focus in the bar, and no open menu). The
  * fullscreen button toggles fullscreen of the player's parent element (its wrapper).
+ *
+ * View attribute: `bottom-row` (the view ends on the last grid row; the CSS lifts its resize
+ * handle above the control bar).
  */
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
@@ -397,6 +400,7 @@ export class MvPlayer extends HTMLElement {
     if (!view) return
     if (rect) view.style.setProperty('grid-area', gridArea(rect))
     else view.style.removeProperty('grid-area')
+    view.toggleAttribute('bottom-row', rect !== undefined && rect.y + rect.h === ROWS)
   }
 
   #dispatch(type: string, detail?: object): void {
