@@ -71,6 +71,22 @@ test('mv-player is defined once, takes focus and holds the control bar', () => {
   expect(element.querySelectorAll('.controls')).toHaveLength(1)
 })
 
+test('views on the last row are marked bottom-row', () => {
+  const { element, a, b } = twoViews()
+  expect(a.hasAttribute('bottom-row')).toBe(true)
+  expect(b.hasAttribute('bottom-row')).toBe(true)
+
+  element.setLayout(
+    new Map([
+      ['cam-1', { x: 0, y: 0, w: 6, h: 4 }],
+      ['cam-2', { x: 6, y: 0, w: 6, h: 6 }],
+    ]),
+  )
+
+  expect(a.hasAttribute('bottom-row')).toBe(false)
+  expect(b.hasAttribute('bottom-row')).toBe(true)
+})
+
 test('setLayout places views by grid-area and keeps the same elements', () => {
   const element = player()
   const a = view('cam-1')
