@@ -26,12 +26,16 @@ const DRAG_THRESHOLD = 4
 /** Time, in ms, the control bar stays shown after the last pointer, key or delay activity. */
 const CONTROLS_IDLE_MS = 3000
 
-/** Keys the player handles; each one shows the control bar (Tab does too, see `#onKey`). */
-const HANDLED_KEYS: ReadonlySet<string> = new Set(['1', '2', '3', '4', '5', '6', 'Escape', 'Delete', 'Backspace'])
-
 const ARROWS: ReadonlySet<string> = new Set<ArrowKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
 
 const isArrow = (key: string): key is ArrowKey => ARROWS.has(key)
+
+const isSelectKey = (key: string): boolean => /^[1-6]$/.test(key)
+
+const isRemoveKey = (key: string): boolean => key === 'Delete' || key === 'Backspace'
+
+/** The keys the player handles; each one shows the control bar (Tab does too, see `#onKey`). */
+const isHandledKey = (key: string): boolean => isSelectKey(key) || isRemoveKey(key) || key === 'Escape' || isArrow(key)
 
 const gridArea = ({ x, y, w, h }: Rect): string => `${y + 1} / ${x + 1} / span ${h} / span ${w}`
 
@@ -74,8 +78,8 @@ function element<K extends keyof HTMLElementTagNameMap>(
  *
  * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
  * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
- * `badges-hidden` and `controls-idle` (the control bar is hidden: no pointer or key activity for
- * 3 s, the pointer left the frame, and no keyboard focus in the bar and no open menu). The
+ * `badges-hidden` and `controls-idle` (the control bar is hidden: 3 s without activity, or the
+ * pointer left the frame; and no keyboard focus in the bar, and no open menu). The
  * fullscreen button fullscreens the player's parent element (its wrapper).
  */
 export class MvPlayer extends HTMLElement {
@@ -396,15 +400,15 @@ export class MvPlayer extends HTMLElement {
     // Only the focused player acts: not a control or the source-name field inside it.
     if (event.target !== this || event.ctrlKey || event.metaKey || event.altKey) return
     const { key } = event
-    if (HANDLED_KEYS.has(key) || isArrow(key)) this.#wake()
-    if (/^[1-6]$/.test(key)) {
+    if (isHandledKey(key)) this.#wake()
+    if (isSelectKey(key)) {
       const sourceId = this.#order()[Number(key) - 1]
       if (sourceId === undefined) return
       event.preventDefault()
       this.select(sourceId)
     } else if (key === 'Escape') {
       this.select(undefined)
-    } else if (this.#selected !== undefined && (key === 'Delete' || key === 'Backspace')) {
+    } else if (this.#selected !== undefined && isRemoveKey(key)) {
       event.preventDefault()
       this.#dispatch('removerequest', { sourceId: this.#selected })
     } else if (this.#selected !== undefined && isArrow(key)) {
