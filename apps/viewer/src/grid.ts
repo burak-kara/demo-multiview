@@ -113,11 +113,19 @@ export function freeSpot(layout: Layout): Rect | undefined {
   return undefined
 }
 
+/** The rect that `a` and `b` share, or `undefined` when apart. */
+function common(a: Rect, b: Rect): Rect | undefined {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  const w = Math.min(a.x + a.w, b.x + b.w) - x
+  const h = Math.min(a.y + a.h, b.y + b.h) - y
+  return w > 0 && h > 0 ? { x, y, w, h } : undefined
+}
+
 /** Cells that `a` and `b` share (0 when apart). */
 function intersection(a: Rect, b: Rect): number {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
-  return w > 0 && h > 0 ? w * h : 0
+  const part = common(a, b)
+  return part ? part.w * part.h : 0
 }
 
 /** A candidate must beat the best cost by more than this. The costs are float sums: equal shares must tie. */
@@ -159,6 +167,21 @@ export function stackOrder(layout: Layout, recency: readonly string[]): string[]
   const raised = recency.filter((id) => layout.has(id))
   const rest = [...layout.keys()].filter((id) => !raised.includes(id)).sort((a, b) => area(b) - area(a))
   return [...rest, ...raised]
+}
+
+/**
+ * The parts of `id`'s rect that the views above it in `stack` (ids from bottom to top) cover: one
+ * rect per covering view, in stack order. Empty when nothing covers it.
+ */
+export function coveredParts(layout: Layout, stack: readonly string[], id: string): Rect[] {
+  const rect = layout.get(id)
+  const index = stack.indexOf(id)
+  if (!rect || index < 0) return []
+  return stack.slice(index + 1).flatMap((other) => {
+    const above = layout.get(other)
+    const part = above && common(rect, above)
+    return part ? [part] : []
+  })
 }
 
 /** `start` moved or resized by whole cells, clamped into the grid and to at least 2×2. */

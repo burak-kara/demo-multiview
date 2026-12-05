@@ -190,6 +190,13 @@ mv-player {
   border-radius: 0;
 }
 
+/* The player's raise reveal animates it from 0 to 1; only a registered number interpolates. */
+@property --reveal {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 1;
+}
+
 /* One view: flush in the frame, no card; only a hairline tells neighbours apart. */
 mv-view {
   /* Placed by --x --y --w --h (grid cells) from the player; a grid-area could not glide. */
