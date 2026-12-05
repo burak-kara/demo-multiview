@@ -26,7 +26,7 @@ const DRAG_THRESHOLD = 4
 /** Time, in ms, the control bar stays shown after the last pointer, key or delay activity. */
 const CONTROLS_IDLE_MS = 3000
 
-/** Keys the player handles; each one shows the control bar. */
+/** Keys the player handles; each one shows the control bar (Tab does too, see `#onKey`). */
 const HANDLED_KEYS: ReadonlySet<string> = new Set(['1', '2', '3', '4', '5', '6', 'Escape', 'Delete', 'Backspace'])
 
 const ARROWS: ReadonlySet<string> = new Set<ArrowKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
@@ -75,7 +75,8 @@ function element<K extends keyof HTMLElementTagNameMap>(
  * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
  * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
  * `badges-hidden` and `controls-idle` (the control bar is hidden: no pointer or key activity for
- * 3 s, the pointer left the frame, and no focus in the bar and no open menu). The fullscreen button fullscreens the player's parent element (its wrapper).
+ * 3 s, the pointer left the frame, and no keyboard focus in the bar and no open menu). The
+ * fullscreen button fullscreens the player's parent element (its wrapper).
  */
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
@@ -109,8 +110,8 @@ export class MvPlayer extends HTMLElement {
     this.addEventListener('pointerdown', () => this.#wake())
     this.addEventListener('pointermove', () => this.#wake())
     this.addEventListener('pointerleave', (event) => this.#onPointerLeave(event))
-    this.addEventListener('focusin', (event) => this.#onFocus(event.target))
-    this.addEventListener('focusout', (event) => this.#onFocus(event.relatedTarget))
+    this.addEventListener('focusin', (event) => this.#onFocusIn(event.target))
+    this.addEventListener('focusout', () => this.#setFocusInBar(false))
     this.addEventListener('pointermove', (event) => this.#onPointerMove(event))
     this.addEventListener('pointerup', (event) => this.#onPointerUp(event))
     this.addEventListener('pointercancel', (event) => this.#onPointerCancel(event))
@@ -130,7 +131,9 @@ export class MvPlayer extends HTMLElement {
 
   disconnectedCallback(): void {
     // The listener is on the document: do not leave it behind
-    document.removeEventListener('pointerdown', this.#onOutsidePress)
+    this.#closeMenu()
+    // Removing a focused element may fire no focusout
+    this.#focusInBar = false
     clearTimeout(this.#idleTimer)
     this.#idleTimer = undefined
   }
@@ -310,9 +313,20 @@ export class MvPlayer extends HTMLElement {
     this.#syncIdle()
   }
 
-  /** Tracks whether focus is inside the control bar; `target` is the element that gets focus. */
-  #onFocus(target: EventTarget | null): void {
-    this.#focusInBar = target instanceof Node && this.#controls.contains(target)
+  /**
+   * Focus arrived: the bar shows, so that a keyboard user can see the control that gets focus (a
+   * hidden bar is out of the tab order, and Tab wakes it first). Only keyboard focus (`:focus-visible`)
+   * inside the bar holds it: a button focused by a click does not keep the bar after the pointer leaves.
+   */
+  #onFocusIn(target: EventTarget | null): void {
+    this.#wake()
+    this.#setFocusInBar(
+      target instanceof Element && this.#controls.contains(target) && target.matches(':focus-visible'),
+    )
+  }
+
+  #setFocusInBar(inBar: boolean): void {
+    this.#focusInBar = inBar
     this.#syncIdle()
   }
 
@@ -370,6 +384,8 @@ export class MvPlayer extends HTMLElement {
   }
 
   #onKey(event: KeyboardEvent): void {
+    // A hidden bar is out of the tab order: show it before the focus moves into it
+    if (event.key === 'Tab') this.#wake()
     // Escape closes the open menu, whichever of its controls has the focus
     if (event.key === 'Escape' && !this.#menu.hidden) {
       this.#wake()

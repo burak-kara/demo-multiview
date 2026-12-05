@@ -20,7 +20,7 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   selection. The layout is kept in `localStorage`, one saved place for each source: a source that
   returns takes its place back when that place is free.
 - **Control bar.** The bar over the frame's bottom hides after 3 s without pointer or keyboard
-  activity. It shows again on pointer movement, a tap, focus in the bar, an open "+ view" menu, a
+  activity. It shows again on pointer movement, a tap, keyboard focus in the bar, Tab, an open "+ view" menu, a
   handled key, or a new switch delay.
 - **View size sets rendition and priority.** The rendition follows the share of the frame height
   that the view's video fills (not screen pixels), so the same layout gives the same renditions
