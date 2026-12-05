@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from 'vitest'
-import { canPlace, dragged, freeSpot, keyed, preset, type Rect } from './grid'
+import { canPlace, dragged, freeSpot, keyed, leastCoveredSpot, preset, stackOrder, type Rect } from './grid'
 
 const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
 
@@ -62,4 +62,43 @@ test('dragged clamps into the grid and keeps the minimum size', () => {
 test('keyed moves one cell, or resizes with Shift', () => {
   expect(keyed(r(2, 2, 4, 2), 'ArrowRight', false)).toEqual(r(3, 2, 4, 2))
   expect(keyed(r(2, 2, 4, 2), 'ArrowDown', true)).toEqual(r(2, 2, 4, 3))
+})
+test('leastCoveredSpot covers the smallest share of the tiles, bottom-right first on ties', () => {
+  // Two halves: every spot covers 8/36 in total (the straddling ones as 4/36 + 4/36)
+  expect(leastCoveredSpot(preset(['a', 'b']))).toEqual(r(8, 4, 4, 2))
+  const big = new Map([
+    ['a', r(0, 0, 8, 6)],
+    ['b', r(8, 0, 4, 3)],
+    ['c', r(8, 3, 4, 3)],
+  ])
+  expect(leastCoveredSpot(big)).toEqual(r(4, 4, 4, 2))
+  expect(leastCoveredSpot(new Map())).toEqual(r(8, 4, 4, 2))
+  // {8,4} costs 1/20 + 1/40 and {0,4} costs 3/40: equal, but not as floats. Without the epsilon,
+  // {0,4} wins (measured); the tie rule wants {8,4}.
+  const tie = new Map([
+    ['a', r(5, 0, 4, 5)],
+    ['b', r(1, 0, 8, 5)],
+  ])
+  expect(leastCoveredSpot(tie)).toEqual(r(8, 4, 4, 2))
+})
+
+test('stackOrder puts larger tiles below, whichever moved last', () => {
+  const layout = new Map([
+    ['small', r(0, 0, 4, 2)],
+    ['big', r(0, 0, 6, 6)],
+  ])
+  expect(stackOrder(layout, [])).toEqual(['big', 'small'])
+  expect(stackOrder(layout, ['small', 'big'])).toEqual(['big', 'small'])
+})
+
+test('stackOrder puts the tile moved last on top of an equal one', () => {
+  const layout = new Map([
+    ['a', r(0, 0, 4, 2)],
+    ['b', r(0, 0, 4, 2)],
+  ])
+  expect(stackOrder(layout, ['a', 'b'])).toEqual(['a', 'b'])
+  expect(stackOrder(layout, ['b', 'a'])).toEqual(['b', 'a'])
+  // Ids missing from recency are older than any listed id, in layout order
+  expect(stackOrder(layout, [])).toEqual(['a', 'b'])
+  expect(stackOrder(layout, ['a'])).toEqual(['b', 'a'])
 })
