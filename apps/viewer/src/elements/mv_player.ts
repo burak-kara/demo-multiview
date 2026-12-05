@@ -97,7 +97,6 @@ export class MvPlayer extends HTMLElement {
   #selected: string | undefined
   #press: Press | undefined
   #available: readonly string[] = []
-  #noSpace = false
   #built = false
   #awake = false
   #focusInBar = false
@@ -212,12 +211,10 @@ export class MvPlayer extends HTMLElement {
   }
 
   /**
-   * Sets the sources the "+ view" menu offers. `full` hides the button (six views); `noSpace`
-   * replaces the list with a note.
+   * Sets the sources the "+ view" menu offers. `full` hides the button (six views).
    */
-  setAvailable(ids: readonly string[], full: boolean, noSpace: boolean): void {
+  setAvailable(ids: readonly string[], full: boolean): void {
     this.#available = [...ids]
-    this.#noSpace = noSpace
     this.#add.toggleAttribute('hidden', full)
     if (full) this.#closeMenu()
     this.#renderMenu()
@@ -380,10 +377,6 @@ export class MvPlayer extends HTMLElement {
   }
 
   #renderMenu(): void {
-    if (this.#noSpace) {
-      this.#menu.replaceChildren(element('p', 'add-note', 'No free space: shrink or remove a view'))
-      return
-    }
     if (this.#available.length === 0) {
       this.#menu.replaceChildren(element('p', 'add-note', 'No other source is announced'))
       return

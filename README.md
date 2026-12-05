@@ -16,10 +16,11 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   ALPN, the relay and the switching mode.
 - **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
   its bottom-right handle to resize it (the handle shows while the control bar shows, and on the
-  bottom row it sits just above the bar); edges snap to cells and views never overlap. Keys 1-6
-  select a view, arrows move it, Shift+arrows resize it, Delete removes it, Escape clears the
-  selection. The layout is kept in `localStorage`, one saved place for each source: a source that
-  returns takes its place back when that place is free.
+  bottom row it sits just above the bar); edges snap to cells. Views may overlap: the smaller one
+  is on top, and "+" adds a view even when no free spot is left (it covers the least of the
+  others). Keys 1-6 select a view, arrows move it, Shift+arrows resize it, Delete removes it,
+  Escape clears the selection. The layout is kept in `localStorage`, one saved place for each
+  source: a source that returns takes its place back, even when a view covers it.
 - **Control bar.** The bar over the frame's bottom hides after 3 s without activity, and at once
   when the pointer leaves the frame. It shows on pointer movement, a tap, Tab or a key the player
   handles (1-6, arrows, Delete, Backspace, Escape), focus entering the player, and a new switch

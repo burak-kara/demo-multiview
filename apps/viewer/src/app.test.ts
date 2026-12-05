@@ -181,16 +181,44 @@ test('start shows the named sources in the preset and applies their choices', as
   expect(app.touched).toBe(false)
 })
 
-test('an overlapping request is rejected and changes nothing', async () => {
+test('an overlapping request is accepted and saved', async () => {
+  const { app, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  app.request('cam-1', { x: 4, y: 0, w: 6, h: 6 })
+  expect(app.layout.get('cam-1')).toEqual({ x: 4, y: 0, w: 6, h: 6 })
+  expect(view('cam-1').applied).toEqual([HIGH])
+  expect(app.touched).toBe(true)
+})
+
+test('a request outside the grid is refused and changes nothing', async () => {
   const { app, player, view } = rig(['cam-1', 'cam-2'])
   await app.start()
   const before = app.layout
   const setLayout = vi.spyOn(player, 'setLayout')
-  app.request('cam-1', { x: 4, y: 0, w: 6, h: 6 })
+  app.request('cam-1', { x: 8, y: 0, w: 6, h: 6 })
   expect(app.layout).toEqual(before)
   expect(setLayout).toHaveBeenCalledWith(before)
   expect(view('cam-1').applied).toEqual([HIGH])
   expect(app.touched).toBe(false)
+})
+
+test('add with no free spot puts a 4×2 view at the least-covered spot', async () => {
+  const { app, player } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  app.add('cam-3')
+  expect(app.layout.get('cam-3')).toEqual({ x: 8, y: 4, w: 4, h: 2 })
+  expect(ids(player).at(-1)).toBe('cam-3')
+})
+
+test('"+" puts a source at its saved place even when a view covers it', async () => {
+  seed([
+    ['cam-1', { x: 0, y: 0, w: 6, h: 6 }],
+    ['cam-2', { x: 2, y: 2, w: 4, h: 2 }],
+  ])
+  const { app } = rig(['cam-1'])
+  await app.start()
+  app.add('cam-2')
+  expect(app.layout.get('cam-2')).toEqual({ x: 2, y: 2, w: 4, h: 2 })
 })
 
 test('a resize that changes the rank applies once; one that keeps it applies nothing', async () => {
@@ -229,7 +257,7 @@ test('announced sources join until the user changes the layout, then are only li
   await settle()
   expect([...app.layout.keys()]).toEqual(['cam-1', 'cam-2', 'cam-3'])
   expect(ids(player)).toEqual(['cam-1', 'cam-2', 'cam-3'])
-  expect(setAvailable).toHaveBeenLastCalledWith(['cam-4'], false, false)
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-4'], false)
 })
 
 test('a seventh source is not added and a shown source is not added twice', async () => {
@@ -243,7 +271,7 @@ test('a seventh source is not added and a shown source is not added twice', asyn
   await settle()
   expect([...six.app.layout.keys()]).toEqual(SIX)
   expect(six.createView).toHaveBeenCalledTimes(6)
-  expect(setAvailable).toHaveBeenLastCalledWith(['cam-7'], true, true)
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-7'], true)
 
   document.body.replaceChildren()
   const one = rig(['cam-1'])
@@ -349,7 +377,7 @@ test('add places at the first free spot; removing the last view still offers its
   expect(view('cam-1').destroyed).toBe(true)
   expect(app.layout.size).toBe(0)
   expect(ids(player)).toEqual([])
-  expect(setAvailable).toHaveBeenLastCalledWith(['cam-1'], false, false)
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-1'], false)
 })
 
 test('removing the last view shows the empty state when no source is announced', async () => {
@@ -420,7 +448,7 @@ test('a restored layout counts as touched: announced sources without a saved pla
   client.announce('multiview', 'cam-2')
   await settle()
   expect([...app.layout.keys()]).toEqual(['cam-1'])
-  expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false, false)
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false)
 })
 
 test('announced sources with a saved place come back at it', async () => {
@@ -444,7 +472,7 @@ test('announced sources with a saved place come back at it', async () => {
   expect(ids(player)).toEqual(['cam-1', 'cam-2', 'cam-3'])
 })
 
-test('a saved place that is taken leaves the source to "+"', async () => {
+test('an announced source takes its saved place even when a view covers it', async () => {
   seed([
     ['cam-1', { x: 0, y: 0, w: 6, h: 6 }],
     ['cam-2', { x: 2, y: 2, w: 4, h: 2 }],
@@ -457,8 +485,9 @@ test('a saved place that is taken leaves the source to "+"', async () => {
   await settle()
   client.announce('multiview', 'cam-2')
   await settle()
-  expect([...app.layout.keys()]).toEqual(['cam-1'])
-  expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false, false)
+  expect([...app.layout.keys()]).toEqual(['cam-1', 'cam-2'])
+  expect(app.layout.get('cam-2')).toEqual({ x: 2, y: 2, w: 4, h: 2 })
+  expect(setAvailable).toHaveBeenLastCalledWith([], false)
 })
 
 test('"+" puts a source back at its saved place', async () => {
