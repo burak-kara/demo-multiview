@@ -80,7 +80,7 @@ function element<K extends keyof HTMLElementTagNameMap>(
  * `fullscreen`), `outline` (the drag preview), `empty` and `error`. Host attributes:
  * `badges-hidden` and `controls-idle` (the control bar is hidden: 3 s without activity, or the
  * pointer left the frame; and no keyboard focus in the bar, and no open menu). The
- * fullscreen button fullscreens the player's parent element (its wrapper).
+ * fullscreen button toggles fullscreen of the player's parent element (its wrapper).
  */
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
@@ -97,6 +97,7 @@ export class MvPlayer extends HTMLElement {
   readonly #controls = element('div', 'controls')
   readonly #delay = element('span', 'delay')
   readonly #badges = element('button', 'badges', 'badges')
+  readonly #fullscreen = element('button', 'fullscreen', '⛶')
   readonly #add = element('button', 'add', '+ view')
   readonly #menu = element('div', 'add-menu')
   readonly #outline = element('div', 'outline')
@@ -105,6 +106,18 @@ export class MvPlayer extends HTMLElement {
   readonly #emptyField = element('input', 'source-name')
   readonly #error = element('div', 'error')
   readonly #errorText = element('p', 'error-text')
+
+  // The parent goes fullscreen, not the player: the UA :fullscreen rule would force the player
+  // to the screen's size and aspect ratio, and its frame must stay 16:9.
+  get #fullscreenTarget(): HTMLElement {
+    return this.parentElement ?? this
+  }
+
+  // Esc and the browser UI leave fullscreen without a click: the label follows the document
+  readonly #onFullscreenChange = (): void => {
+    const on = document.fullscreenElement === this.#fullscreenTarget
+    this.#fullscreen.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen')
+  }
 
   constructor() {
     super()
@@ -129,12 +142,15 @@ export class MvPlayer extends HTMLElement {
       this.#renderMenu()
       this.append(this.#outline, this.#empty, this.#error, this.#controls)
     }
+    document.addEventListener('fullscreenchange', this.#onFullscreenChange)
+    this.#onFullscreenChange()
     // The bar starts shown, so the user sees it
     this.#wake()
   }
 
   disconnectedCallback(): void {
-    // The listener is on the document: do not leave it behind
+    // The listeners are on the document: do not leave them behind
+    document.removeEventListener('fullscreenchange', this.#onFullscreenChange)
     this.#closeMenu()
     // Removing a focused element may fire no focusout
     this.#focusInBar = false
@@ -241,17 +257,17 @@ export class MvPlayer extends HTMLElement {
     this.#add.addEventListener('click', () => (this.#menu.hidden ? this.#openMenu() : this.#closeMenu()))
     this.#menu.hidden = true
 
-    const fullscreen = element('button', 'fullscreen', '⛶')
-    fullscreen.type = 'button'
-    fullscreen.setAttribute('aria-label', 'Fullscreen')
-    fullscreen.addEventListener('click', () => {
-      // The parent goes fullscreen, not the player: the UA :fullscreen rule would force the
-      // player to the screen's size and aspect ratio, and its frame must stay 16:9.
-      const target = this.parentElement ?? this
-      target.requestFullscreen().catch((error: unknown) => logger.warn(LOG, 'fullscreen was refused', error))
+    this.#fullscreen.type = 'button'
+    this.#fullscreen.addEventListener('click', () => {
+      const target = this.#fullscreenTarget
+      if (document.fullscreenElement === target) {
+        document.exitFullscreen().catch((error: unknown) => logger.warn(LOG, 'fullscreen exit was refused', error))
+      } else {
+        target.requestFullscreen().catch((error: unknown) => logger.warn(LOG, 'fullscreen was refused', error))
+      }
     })
 
-    this.#controls.append(live, this.#delay, this.#badges, reset, this.#add, this.#menu, fullscreen)
+    this.#controls.append(live, this.#delay, this.#badges, reset, this.#add, this.#menu, this.#fullscreen)
 
     this.#outline.hidden = true
     this.#outline.setAttribute('aria-hidden', 'true')
