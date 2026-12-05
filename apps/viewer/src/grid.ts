@@ -113,6 +113,52 @@ export function freeSpot(layout: Layout): Rect | undefined {
   return undefined
 }
 
+/** Cells that `a` and `b` share (0 when apart). */
+function intersection(a: Rect, b: Rect): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  return w > 0 && h > 0 ? w * h : 0
+}
+
+/** A candidate must beat the best cost by more than this. The costs are float sums: equal shares must tie. */
+const COVER_EPSILON = 1e-9
+
+/**
+ * The 4×2 spot that covers the smallest share of the tiles of `layout`: for each tile, the covered
+ * cells divided by the tile's cells, summed. The new tile goes over the largest tiles first.
+ * On ties, the spot nearest the bottom right wins.
+ */
+export function leastCoveredSpot(layout: Layout): Rect {
+  const [w, h] = SPOT_SIZES[0]!
+  let best: Rect = { x: COLUMNS - w, y: ROWS - h, w, h }
+  let bestCost = Infinity
+  for (let y = ROWS - h; y >= 0; y--) {
+    for (let x = COLUMNS - w; x >= 0; x--) {
+      const candidate = { x, y, w, h }
+      let cost = 0
+      for (const tile of layout.values()) cost += intersection(candidate, tile) / (tile.w * tile.h)
+      if (cost < bestCost - COVER_EPSILON) {
+        best = candidate
+        bestCost = cost
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Ids of `layout` from bottom to top: the last id is on top. Larger tiles lie below smaller ones;
+ * of equal areas, the one moved last is on top. `recency` lists ids from the least to the most
+ * recently moved; an id not in it is older than any listed id.
+ */
+export function stackOrder(layout: Layout, recency: readonly string[]): string[] {
+  return [...layout.keys()].sort((a, b) => {
+    const rectA = layout.get(a)!
+    const rectB = layout.get(b)!
+    return rectB.w * rectB.h - rectA.w * rectA.h || recency.indexOf(a) - recency.indexOf(b)
+  })
+}
+
 /** `start` moved or resized by whole cells, clamped into the grid and to at least 2×2. */
 export function dragged(start: Rect, mode: 'move' | 'resize', dCol: number, dRow: number): Rect {
   if (mode === 'move') {
