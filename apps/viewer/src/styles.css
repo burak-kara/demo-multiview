@@ -144,6 +144,12 @@ body {
 }
 
 mv-player {
+  /* The control bar's parts; `.controls` and its buttons use them, so the clearance follows. A
+     bottom-row resize handle sits `--bar-clearance` up while the bar shows. */
+  --bar-inset: 0.5rem;
+  --bar-padding: 0.25rem;
+  --bar-button: 2rem;
+  --bar-clearance: calc(var(--bar-inset) + 2 * var(--bar-padding) + var(--bar-button));
   position: relative;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -359,6 +365,13 @@ mv-view .resize-handle {
   );
   touch-action: none;
   cursor: nwse-resize;
+  transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
+}
+
+/* The handle shows with the control bar. On the last row the bar would cover it, so it sits
+   above the bar. */
+mv-player:not([controls-idle]) mv-view[bottom-row] .resize-handle {
+  inset-block-end: var(--bar-clearance);
 }
 
 /* The drag preview: above the views, below the overlays. */
@@ -413,14 +426,14 @@ mv-player .controls {
   /* blue-500 is 2.47:1 on the pill over a white frame; blue-400 is 3.52:1 (WCAG 1.4.11: 3:1). */
   --focus: var(--color-blue-400);
   position: absolute;
-  inset-inline: 0.5rem;
-  inset-block-end: 0.5rem;
+  inset-inline: var(--bar-inset);
+  inset-block-end: var(--bar-inset);
   z-index: 4;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   column-gap: 0.75rem;
-  padding: 0.25rem;
+  padding: var(--bar-padding);
   backdrop-filter: blur(16px) saturate(125%);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-white) 6%, transparent);
   pointer-events: none;
@@ -441,6 +454,15 @@ mv-player[controls-idle] .controls {
 
 mv-player[controls-idle] .controls > * {
   pointer-events: none;
+}
+
+/* The resize handles follow the bar: the same fade, then out of the pointer's reach. */
+mv-player[controls-idle] mv-view .resize-handle {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.18s cubic-bezier(0, 0, 0.2, 1),
+    visibility 0s linear 0.18s;
 }
 
 /* Fullscreen and idle: no cursor over the frame, as Video.js does. */
@@ -492,7 +514,7 @@ mv-player .reset {
 /* The control bar's buttons: Video.js 10.3.0 default video skin (Apache-2.0), transparent
    pills with a white wash on hover. */
 mv-player .controls > button {
-  block-size: 2rem;
+  block-size: var(--bar-button);
   border: 0;
   background: transparent;
   cursor: pointer;

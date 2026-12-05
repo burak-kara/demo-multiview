@@ -15,7 +15,8 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   session to the relay. The header counts the distinct sessions (one expected), and shows the
   ALPN, the relay and the switching mode.
 - **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
-  its bottom-right handle to resize it; edges snap to cells and views never overlap. Keys 1-6
+  its bottom-right handle to resize it (the handle shows while the control bar shows, and on the
+  bottom row it sits just above the bar); edges snap to cells and views never overlap. Keys 1-6
   select a view, arrows move it, Shift+arrows resize it, Delete removes it, Escape clears the
   selection. The layout is kept in `localStorage`, one saved place for each source: a source that
   returns takes its place back when that place is free.
