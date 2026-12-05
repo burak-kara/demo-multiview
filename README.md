@@ -24,7 +24,7 @@ selecting a view, a timeline lane or a log row highlights the same source in all
 - **Control bar.** The bar over the frame's bottom hides after 3 s without activity, and at once
   when the pointer leaves the frame. It shows on pointer movement, a tap, Tab or a key the player
   handles (1-6, arrows, Delete, Backspace, Escape), focus entering the player, and a new switch
-  delay. Keyboard focus in the bar and an open "+ view" menu hold it shown.
+  delay. Keyboard focus in the bar and an open "Add view" (+) menu hold it shown.
 - **View size sets rendition and priority.** The rendition follows the share of the frame height
   that the view's video fills (not screen pixels), so the same layout gives the same renditions
   on every screen. The rank in the catalog's ladder sets SUBSCRIBER_PRIORITY, from 64 (highest
@@ -33,7 +33,7 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   the next group (every 2 s).
 - **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the prefix `multiview` on the shared
   session. Sources that publish later (NAMESPACE) join the layout by themselves until you first
-  add, remove, move or resize a view; after that they go to the "+ view" list. They leave the
+  add, remove, move or resize a view; after that they go to the "Add view" (+) list. They leave the
   list when they stop (NAMESPACE_DONE). A source that is already shown stays on screen, marked "publisher
   left", until you remove its view.
 - **Data timeline.** One lane per subscribed track: a bar for each stream, a delay line for each
