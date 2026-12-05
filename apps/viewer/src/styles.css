@@ -368,9 +368,10 @@ mv-view .resize-handle {
   transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
 }
 
-/* The handle shows with the control bar. On the last row the bar would cover it, so it sits
-   above the bar. */
-mv-player:not([controls-idle]) mv-view[bottom-row] .resize-handle {
+/* On the last row the control bar would cover the handle, so it sits above the bar. The rule
+   has no idle condition: while the bar fades out the handle must not move. When idle, the idle
+   rule hides the handle. */
+mv-view[bottom-row] .resize-handle {
   inset-block-end: var(--bar-clearance);
 }
 
