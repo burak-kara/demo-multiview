@@ -36,7 +36,7 @@ export function buildCatalog(camera: CameraSpec, codec: CodecChoice): CatalogJso
       packaging: 'loc',
       role: 'video',
       isLive: true,
-      label: camera.label,
+      label: camera.name,
       renderGroup: 1,
       altGroup: 1,
       initRef: VIDEO_CONFIG_INIT_ID,

@@ -52,25 +52,25 @@ let statsTimer: ReturnType<typeof setInterval> | undefined
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data
-  const run = message.type === 'start' ? start(message.relayUrl, message.cameras, message.codec) : stop()
+  const run = message.type === 'start' ? start(message.relayUrl, message.names, message.codec) : stop()
   run.catch((e: unknown) => post({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
 }
 
-async function start(relayUrl: string, count: number, codec: CodecChoice): Promise<void> {
+async function start(relayUrl: string, names: readonly string[], codec: CodecChoice): Promise<void> {
   await stop()
   post({ type: 'status', text: `connecting to ${relayUrl}` })
   client = new MOQtailClient({ url: relayUrl, enableDatagrams: false })
   await client.init()
 
-  for (let index = 1; index <= count; index++) {
-    const spec = { index, label: `Camera ${index}` }
+  for (const [i, name] of names.entries()) {
+    const spec = { index: i + 1, name }
     const broadcast = new CameraBroadcast(client, spec, codec)
     await broadcast.start()
     const onFrame = (frame: EncodedFrame) => {
       framesEncoded++
       broadcast.push(frame)
     }
-    const onError = (e: Error) => post({ type: 'error', message: `${spec.label}: ${e.message}` })
+    const onError = (e: Error) => post({ type: 'error', message: `${spec.name}: ${e.message}` })
     const pipes = RENDITIONS.map((r) => {
       const canvas = new OffscreenCanvas(r.width, r.height)
       const ctx = canvas.getContext('2d')
@@ -93,7 +93,7 @@ async function start(relayUrl: string, count: number, codec: CodecChoice): Promi
     const encodeQueue = Math.max(0, ...cameras.flatMap((c) => c.pipes.map((p) => p.encoder.queueSize)))
     post({ type: 'stats', framesEncoded, encodeQueue, droppedFrames })
   }, 1000)
-  post({ type: 'status', text: `publishing ${count} camera(s) with ${codec}` })
+  post({ type: 'status', text: `publishing ${names.join(', ')} with ${codec}` })
 }
 
 function encodeTick(): void {
