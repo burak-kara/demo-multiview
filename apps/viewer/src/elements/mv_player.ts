@@ -16,7 +16,19 @@
 
 import type { IconNode } from 'lucide'
 import { logger } from 'moqtail/util'
-import { type ArrowKey, COLUMNS, dragged, keyed, type Layout, MAX_VIEWS, type Rect, ROWS, stackOrder } from '../grid'
+import {
+  type ArrowKey,
+  COLUMNS,
+  coveredParts,
+  dragged,
+  keyed,
+  type Layout,
+  MAX_VIEWS,
+  type Rect,
+  ROWS,
+  stackOrder,
+} from '../grid'
+import { revealMask } from '../reveal'
 import { FullscreenEnter, FullscreenExit, icon, Plus, RotateCcw, Tag } from './icons'
 import type { MvView } from './mv_view'
 
@@ -49,6 +61,15 @@ const setBox = (element: HTMLElement, { x, y, w, h }: Rect): void => {
   ] as const) {
     element.style.setProperty(property, String(value))
   }
+}
+
+/** The raise reveal: the motion of the view glide (styles.css). */
+const REVEAL_TIMING: KeyframeAnimationOptions = { duration: 180, easing: 'cubic-bezier(0, 0, 0.2, 1)' }
+
+const MASK_PROPERTIES = ['mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-composite'] as const
+
+const clearMask = (element: HTMLElement): void => {
+  for (const property of MASK_PROPERTIES) element.style.removeProperty(property)
 }
 
 const same = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
@@ -117,6 +138,8 @@ export class MvPlayer extends HTMLElement {
   /** Ids of the placed views, from the least to the most recently raised. Not saved. */
   #recency: string[] = []
   #stack: readonly string[] = []
+  /** The running raise reveal of each view, by source id. */
+  readonly #reveals = new Map<string, Animation>()
   #selected: string | undefined
   #press: Press | undefined
   #available: readonly string[] = []
@@ -212,6 +235,7 @@ export class MvPlayer extends HTMLElement {
   removeView(sourceId: string): void {
     const entry = this.#views.get(sourceId)
     if (!entry) return
+    this.#stopReveal(sourceId)
     entry.view.removeEventListener('removerequest', entry.onRemove)
     entry.view.remove()
     this.#views.delete(sourceId)
@@ -482,9 +506,49 @@ export class MvPlayer extends HTMLElement {
   /** Puts the view of `sourceId` on top of the others, until another view is raised. */
   #raise(sourceId: string): void {
     if (!this.#layout.has(sourceId) || this.#recency.at(-1) === sourceId) return
+    const parts = coveredParts(this.#layout, this.#stack, sourceId)
     this.#recency = [...this.#recency.filter((id) => id !== sourceId), sourceId]
     this.#stack = stackOrder(this.#layout, this.#recency)
     for (const id of this.#views.keys()) this.#place(id)
+    this.#reveal(sourceId, parts)
+  }
+
+  /**
+   * Fades in the `parts` of the raised view that other views covered. The view as a whole keeps its
+   * opacity: only its part already in sight must not dim, so a mask cuts the parts out, and they
+   * come back as `--reveal` goes from 0 to 1.
+   */
+  #reveal(sourceId: string, parts: readonly Rect[]): void {
+    const view = this.#views.get(sourceId)?.view
+    const rect = this.#layout.get(sourceId)
+    if (!view || !rect || parts.length === 0) return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    this.#stopReveal(sourceId)
+    const mask = revealMask(rect, parts)
+    view.style.setProperty('mask-image', mask.image)
+    view.style.setProperty('mask-size', mask.size)
+    view.style.setProperty('mask-position', mask.position)
+    view.style.setProperty('mask-repeat', 'no-repeat')
+    view.style.setProperty('mask-composite', mask.composite)
+    const animation = view.animate([{ '--reveal': 0 }, { '--reveal': 1 }], REVEAL_TIMING)
+    this.#reveals.set(sourceId, animation)
+    // The events come after the call that caused them: by then a new reveal may own the mask
+    const end = (): void => {
+      if (this.#reveals.get(sourceId) !== animation) return
+      this.#reveals.delete(sourceId)
+      clearMask(view)
+    }
+    animation.addEventListener('finish', end)
+    animation.addEventListener('cancel', end)
+  }
+
+  #stopReveal(sourceId: string): void {
+    const animation = this.#reveals.get(sourceId)
+    if (!animation) return
+    this.#reveals.delete(sourceId)
+    animation.cancel()
+    const view = this.#views.get(sourceId)?.view
+    if (view) clearMask(view)
   }
 
   #onPointerDown(event: PointerEvent): void {
