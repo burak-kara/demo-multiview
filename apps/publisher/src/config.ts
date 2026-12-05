@@ -48,13 +48,42 @@ export const FRAMERATE = 30
 /** Frames per GoP: 2 s at 30 fps. Each GoP is one MOQT group. */
 export const GOP_FRAMES = 60
 
-/** A test-pattern camera. Each camera is its own MSF broadcast. */
+/** A test-pattern camera. Each camera is its own MSF broadcast; `index` is its 1-based position in the list. */
 export interface CameraSpec {
   index: number
-  label: string
+  name: string
 }
 
-/** The MOQT namespace of a camera, as a `/`-separated path: `multiview/cam-1`. */
-export function cameraNamespace(index: number): string {
-  return `multiview/cam-${index}`
+/** The MOQT namespace of a camera, as a `/`-separated path: `multiview/sport`. */
+export function cameraNamespace(name: string): string {
+  return `multiview/${name}`
+}
+
+/** A valid source name: it becomes the last element of the namespace, so it holds no `/`. */
+export const SOURCE_NAME_PATTERN = /^[a-z0-9-]{1,32}$/
+
+/** The most sources one page publishes: the measured load, see README "Codec". */
+export const MAX_SOURCES = 5
+
+/** The source names the page offers at first. */
+export const DEFAULT_SOURCE_NAMES: readonly string[] = ['cam-1', 'cam-2', 'cam-3', 'cam-4', 'cam-5']
+
+/** The result of reading a comma-separated list of source names. */
+export type SourceNamesResult = { ok: true; names: string[] } | { ok: false; error: string }
+
+/** Reads a comma-separated list of source names; the first failing check gives the error. */
+export function parseSourceNames(text: string): SourceNamesResult {
+  if (text.trim() === '') return { ok: false, error: 'Enter at least one source name.' }
+  const names = text.split(',').map((n) => n.trim())
+  if (names.includes('')) return { ok: false, error: 'A source name is empty.' }
+  const invalid = names.find((n) => !SOURCE_NAME_PATTERN.test(n))
+  if (invalid !== undefined)
+    return {
+      ok: false,
+      error: `"${invalid}" is not a valid source name: use 1 to 32 characters from a-z, 0-9 and -.`,
+    }
+  const repeated = names.find((n, i) => names.indexOf(n) !== i)
+  if (repeated !== undefined) return { ok: false, error: `"${repeated}" is named twice.` }
+  if (names.length > MAX_SOURCES) return { ok: false, error: `Enter at most ${MAX_SOURCES} source names.` }
+  return { ok: true, names }
 }

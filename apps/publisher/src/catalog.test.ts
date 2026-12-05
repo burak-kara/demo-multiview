@@ -18,7 +18,7 @@ import { expect, test } from 'vitest'
 import { buildCatalog } from './catalog'
 
 test('buildCatalog: MSF-01 LOC catalog, one renderGroup, renditions in one altGroup', () => {
-  const c = buildCatalog({ index: 2, label: 'Camera 2' }, 'hevc')
+  const c = buildCatalog({ index: 2, name: 'cartoon' }, 'hevc')
   expect(c.version).toBe('draft-01')
   expect(c.tracks.map((t) => t.name)).toEqual(['high', 'low'])
   for (const t of c.tracks)
@@ -28,7 +28,7 @@ test('buildCatalog: MSF-01 LOC catalog, one renderGroup, renditions in one altGr
       isLive: true,
       renderGroup: 1,
       altGroup: 1,
-      label: 'Camera 2',
+      label: 'cartoon',
       codec: 'hvc1.1.6.L93.B0',
       framerate: 30,
       initRef: 'vcfg',
