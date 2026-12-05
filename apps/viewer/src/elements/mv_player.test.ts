@@ -661,11 +661,59 @@ function pair(): { element: MvPlayer; a: MvView; b: MvView; lay: (a: Rect, b: Re
   return { element, a, b, lay }
 }
 
-test('views stack by area, smaller on top', () => {
+test('views placed in one layout stack larger below smaller', () => {
   const { a, b, lay } = pair()
   lay({ x: 0, y: 0, w: 6, h: 6 }, { x: 2, y: 2, w: 4, h: 2 })
   expect(a.style.zIndex).toBe('1')
   expect(b.style.zIndex).toBe('2')
+})
+
+test('a click raises a covered view', () => {
+  const { a, b, lay } = pair()
+  const big = { x: 0, y: 0, w: 6, h: 6 }
+  const small = { x: 2, y: 2, w: 4, h: 2 }
+  lay(big, small)
+  pointer(a, 'pointerdown', 10, 10)
+  pointer(a, 'pointerup', 10, 10)
+  expect(Number(a.style.zIndex)).toBeGreaterThan(Number(b.style.zIndex))
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  pointer(b, 'pointerdown', 10, 10)
+  pointer(b, 'pointerup', 10, 10)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['1', '2'])
+})
+
+test('keys 1-6 raise the selected view', () => {
+  const { element, a, b, lay } = pair()
+  lay({ x: 0, y: 0, w: 6, h: 6 }, { x: 2, y: 2, w: 4, h: 2 })
+  press(element, '1')
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  press(element, '2')
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['1', '2'])
+})
+
+test('a press raises a view before a drag', () => {
+  const { a, b, lay } = pair()
+  lay({ x: 0, y: 0, w: 6, h: 6 }, { x: 2, y: 2, w: 4, h: 2 })
+  pointer(a, 'pointerdown', 10, 10)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+})
+
+test('a view added later goes on top of a raised view', () => {
+  const { element, a, b, lay } = pair()
+  lay({ x: 0, y: 0, w: 6, h: 6 }, { x: 6, y: 0, w: 6, h: 6 })
+  pointer(a, 'pointerdown', 10, 10)
+  pointer(a, 'pointerup', 10, 10)
+  const c = view('cam-3')
+  element.addView(c, 'cam-3')
+  element.setLayout(
+    new Map([
+      ['cam-1', { x: 0, y: 0, w: 6, h: 6 }],
+      ['cam-2', { x: 6, y: 0, w: 6, h: 6 }],
+      ['cam-3', { x: 3, y: 0, w: 6, h: 6 }],
+    ]),
+  )
+  expect(Number(c.style.zIndex)).toBeGreaterThan(Number(a.style.zIndex))
+  expect(Number(c.style.zIndex)).toBeGreaterThan(Number(b.style.zIndex))
 })
 
 test('of two equal views, the one moved last is on top', () => {
