@@ -44,8 +44,10 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   certain. Filter by view, pause, copy as text. A SUBSCRIPTION ENDED note says who ended a
   subscription: PUBLISH_DONE from the publisher, or STOP_SENDING by this subscriber.
 
-Each camera is a namespace `multiview/cam-<n>` with an MSF catalog (`catalog`) and two LOC video
-tracks, `high` (1280×720, 2 Mbps) and `low` (320×180, 250 kbps), at 30 fps with a 2 s GoP.
+Each source is a namespace `multiview/<name>`; the name is also the catalog label and the text on
+the frame. A name has 1 to 32 characters from `a-z`, `0-9` and `-`, and each name is unique. Each
+source has an MSF catalog (`catalog`) and two LOC video tracks, `high` (1280×720, 2 Mbps) and
+`low` (320×180, 250 kbps), at 30 fps with a 2 s GoP.
 
 ## Run
 
@@ -66,7 +68,7 @@ relay listens on IPv4 only.
 Then start the two apps, each in its own terminal:
 
 ```sh
-npm run dev:publisher   # http://localhost:5173: pick 1-5 cameras, then Start
+npm run dev:publisher   # http://localhost:5173: name 1-5 sources (default cam-1 … cam-5), then Start
 npm run dev:viewer      # http://localhost:5174: the multi-view page
 ```
 
