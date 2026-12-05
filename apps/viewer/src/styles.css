@@ -374,20 +374,22 @@ mv-player:not([controls-idle]) mv-view[bottom-row] .resize-handle {
   inset-block-end: var(--bar-clearance);
 }
 
-/* The drag preview: above the views, below the overlays. */
+/* Views take z-index 1 to MAX_VIEWS (6) from the player. The drag preview is above them, below
+   the overlays. */
 mv-player .outline {
-  z-index: 2;
+  z-index: 7;
   border: 2px dashed var(--highlight);
   pointer-events: none;
   @apply bg-orange-400/12;
 }
 
-/* Overlays and the control bar are appended before the views: they need an explicit stacking. */
+/* Overlays and the control bar are appended before the views: they need an explicit stacking,
+   above the views' 1..MAX_VIEWS. */
 mv-player .empty,
 mv-player .error {
   position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: 8;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -428,7 +430,7 @@ mv-player .controls {
   position: absolute;
   inset-inline: var(--bar-inset);
   inset-block-end: var(--bar-inset);
-  z-index: 4;
+  z-index: 9;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
