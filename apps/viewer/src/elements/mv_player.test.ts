@@ -672,6 +672,17 @@ test('a removed view gives its rank back', () => {
   expect(a.style.zIndex).toBe('1')
 })
 
+test('a view put back with the same layout keeps its place in the stack', () => {
+  const { element, a, lay } = pair()
+  const equal = { x: 0, y: 0, w: 4, h: 2 }
+  lay(equal, equal)
+  element.removeView('cam-2')
+  const again = view('cam-2')
+  element.addView(again, 'cam-2')
+  lay(equal, equal)
+  expect([a.style.zIndex, again.style.zIndex]).toEqual(['1', '2'])
+})
+
 test('a view under an equal one is reached by keys', () => {
   const { element, lay } = pair()
   const equal = { x: 0, y: 0, w: 4, h: 2 }
