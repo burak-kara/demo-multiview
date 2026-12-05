@@ -270,6 +270,43 @@ test('the fullscreen button fullscreens the parent of the player, not the player
   expect(onPlayer).not.toHaveBeenCalled()
 })
 
+const exitFullscreen = document.exitFullscreen
+
+afterEach(() => {
+  Reflect.deleteProperty(document, 'fullscreenElement')
+  document.exitFullscreen = exitFullscreen
+})
+
+test('in fullscreen, the fullscreen button exits it', () => {
+  const wrapper = document.createElement('div')
+  document.body.append(wrapper)
+  const element = document.createElement('mv-player')
+  wrapper.append(element)
+  const request = vi.fn(() => Promise.resolve())
+  const exit = vi.fn(() => Promise.resolve())
+  wrapper.requestFullscreen = request
+  document.exitFullscreen = exit
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => wrapper })
+  element.querySelector<HTMLButtonElement>('.fullscreen')!.click()
+  expect(exit).toHaveBeenCalledOnce()
+  expect(request).not.toHaveBeenCalled()
+})
+
+test('the fullscreen button label follows fullscreenchange, Esc included', () => {
+  const wrapper = document.createElement('div')
+  document.body.append(wrapper)
+  const element = document.createElement('mv-player')
+  wrapper.append(element)
+  const button = element.querySelector<HTMLButtonElement>('.fullscreen')!
+  expect(button.getAttribute('aria-label')).toBe('Fullscreen')
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => wrapper })
+  document.dispatchEvent(new Event('fullscreenchange'))
+  expect(button.getAttribute('aria-label')).toBe('Exit fullscreen')
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null })
+  document.dispatchEvent(new Event('fullscreenchange'))
+  expect(button.getAttribute('aria-label')).toBe('Fullscreen')
+})
+
 test('the error overlay shows the message and Retry asks again', () => {
   const element = player()
   const retries = listen(element, 'retryrequest')
