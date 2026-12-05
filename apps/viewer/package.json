@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "lucide": "^1.88.0",
     "moqtail": "file:../../vendor/moqtail/libs/moqtail-ts"
   },
   "devDependencies": {

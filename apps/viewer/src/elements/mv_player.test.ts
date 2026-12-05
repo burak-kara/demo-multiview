@@ -191,7 +191,7 @@ test('removing the selected view clears the selection', () => {
 test('the + menu hides at six views', () => {
   const element = player()
   const button = element.querySelector<HTMLButtonElement>('.add')!
-  expect(button.textContent).toBe('+ view')
+  expect(button.getAttribute('aria-label')).toBe('Add view')
 
   element.setAvailable(['cam-7'], true)
   expect(button.hasAttribute('hidden')).toBe(true)
@@ -307,19 +307,25 @@ test('in fullscreen, the fullscreen button exits it', () => {
   expect(request).not.toHaveBeenCalled()
 })
 
-test('the fullscreen button label follows fullscreenchange, Esc included', () => {
+test('the fullscreen button label and icon follow fullscreenchange, Esc included', () => {
   const wrapper = document.createElement('div')
   document.body.append(wrapper)
   const element = document.createElement('mv-player')
   wrapper.append(element)
   const button = element.querySelector<HTMLButtonElement>('.fullscreen')!
+  const path = (): string | null | undefined => button.querySelector('svg path')?.getAttribute('d')
+  const enter = path()
   expect(button.getAttribute('aria-label')).toBe('Fullscreen')
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => wrapper })
   document.dispatchEvent(new Event('fullscreenchange'))
   expect(button.getAttribute('aria-label')).toBe('Exit fullscreen')
+  expect(button.title).toBe('Exit fullscreen')
+  expect(path()).not.toBe(enter)
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null })
   document.dispatchEvent(new Event('fullscreenchange'))
   expect(button.getAttribute('aria-label')).toBe('Fullscreen')
+  expect(button.querySelectorAll('svg')).toHaveLength(1)
+  expect(path()).toBe(enter)
 })
 
 test('the error overlay shows the message and Retry asks again', () => {

@@ -4,16 +4,17 @@
 @import 'tailwindcss' source(none);
 
 /* Tokens: dark only. The aliases name Tailwind's theme colours (the MOQtail apps' near-black
-   neutrals and one blue accent); the fonts and the radii come from Tailwind's own theme. */
+   neutrals and one blue accent); the fonts and the radii come from Tailwind's own theme. Sizes and
+   spacing are the MOQtail player's (apps/client-js): a fixed 16 px root, `text-[11px]` labels and
+   logs, `text-[10px]` tags, `neutral-500` muted text. */
 :root {
   color-scheme: dark;
 
   --bg: var(--color-neutral-950);
-  --card: var(--color-neutral-900);
   --border: var(--color-neutral-700);
   --hairline: var(--color-neutral-800);
   --text: var(--color-neutral-200);
-  --muted: var(--color-neutral-400);
+  --muted: var(--color-neutral-500);
   --video-bg: var(--color-black);
 
   --rendition-high: var(--color-blue-500);
@@ -27,7 +28,8 @@
   /* Video.js --media-live-color */
   --live: oklch(65% 0.22 27);
 
-  --gap: clamp(0.5rem, 0.2rem + 0.4vw, 1rem);
+  /* The MOQtail player's main area padding (`md:p-6`) */
+  --gap: 1.5rem;
 }
 
 [hidden] {
@@ -38,13 +40,6 @@
 ::before,
 ::after {
   box-sizing: border-box;
-}
-
-/* The root size scales with the viewport: 16 px up to 1920 px wide, then linearly to 24 px at
-   3840 px (max/min 1.5, under 2.5, so browser zoom still doubles the text). Text sizes are
-   Tailwind tokens on this root. */
-html {
-  font-size: clamp(1rem, 0.5rem + 0.4167vw, 1.5rem);
 }
 
 /* MOQtail apps/dashboard/src/index.css (Apache-2.0, The MOQtail Authors): the body recipe. */
@@ -65,41 +60,66 @@ body {
   outline-offset: 2px;
 }
 
-/* Header: title · sessions · ALPN · relay host · mode chips */
+/* Header: title · sessions · ALPN · relay host · mode chips. MOQtail apps/client-js Header.tsx
+   (Apache-2.0, The MOQtail Authors): `h-12 px-5`, the title, the `·` and the status dot. */
 #header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem var(--gap);
-  padding: 0.5rem var(--gap);
+  gap: 0.25rem 0.625rem;
+  min-block-size: 3rem;
+  padding-inline: 1.25rem;
   border-block-end: 1px solid;
   @apply border-white/6;
 }
 
 #header h1 {
-  @apply text-sm font-semibold text-neutral-100;
+  @apply text-sm font-semibold tracking-tight text-neutral-100;
   margin: 0;
+}
+
+#header h1::after {
+  content: '·';
+  margin-inline-start: 0.625rem;
+  @apply font-normal text-neutral-700;
 }
 
 .facts,
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem var(--gap);
+  align-items: center;
   margin: 0;
   padding: 0;
   list-style: none;
-  color: var(--muted);
-  @apply text-xs;
+}
+
+.facts {
+  gap: 0.25rem 1rem;
+  @apply text-xs text-neutral-400;
+}
+
+.chips {
+  gap: 0.25rem;
+  margin-inline-start: auto;
+}
+
+/* The status dot: 8 px, `neutral-600` while idle, `emerald-400` when ready. */
+.sessions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
 }
 
 .sessions::before {
-  content: '● ';
-  color: var(--muted);
+  content: '';
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  @apply rounded-full bg-neutral-600;
 }
 
 .sessions.ok::before {
-  @apply text-emerald-400;
+  @apply bg-emerald-400;
 }
 
 .sessions.warning {
@@ -107,25 +127,21 @@ body {
 }
 
 .sessions.warning::before {
-  color: var(--delay);
+  background: var(--delay);
 }
 
-.chips {
-  margin-inline-start: auto;
-}
-
-/* The transparent border keeps both chips the same size. */
+/* MOQtail apps/client-js Sidebar.tsx: the tag (`beta`, `2V`); the dashed border marks the mode
+   that is not there yet. */
 .chip {
-  @apply rounded-full border border-transparent px-2 py-0.5 font-mono text-xs;
+  @apply rounded border px-1.5 py-0.5 font-mono text-[10px];
 }
 
-/* The apps' blue pill. */
 .chip-on {
-  @apply bg-blue-500/15 text-blue-400 ring-1 ring-blue-500/30;
+  @apply border-blue-500/30 bg-blue-500/15 text-blue-300;
 }
 
 .chip-off {
-  @apply border-dashed border-neutral-700 text-neutral-400;
+  @apply border-dashed border-neutral-700 text-neutral-500;
 }
 
 /* Layout B: the player on the left, the timeline and the wire log on the right. */
@@ -146,9 +162,9 @@ body {
 mv-player {
   /* The control bar's parts; `.controls` and its buttons use them, so the clearance follows. A
      bottom-row resize handle sits `--bar-clearance` up while the bar shows. */
-  --bar-inset: 0.5rem;
+  --bar-inset: 0.75rem;
   --bar-padding: 0.25rem;
-  --bar-button: 2rem;
+  --bar-button: 2.25rem;
   --bar-clearance: calc(var(--bar-inset) + 2 * var(--bar-padding) + var(--bar-button));
   position: relative;
   display: grid;
@@ -342,11 +358,17 @@ mv-view .remove {
   inset-inline-end: var(--chrome-inset);
   inline-size: var(--remove-size);
   block-size: var(--remove-size);
+  display: grid;
+  place-items: center;
   padding: 0;
   border: 0;
-  line-height: 1;
   cursor: pointer;
   @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
+}
+
+mv-view .remove .icon {
+  inline-size: 1rem;
+  block-size: 1rem;
 }
 
 mv-view .resize-handle {
@@ -384,6 +406,32 @@ mv-player .outline {
   @apply bg-orange-400/12;
 }
 
+/* The Video.js skin's backdrop under the control bar (`.video-controls-backdrop`): it keeps the
+   bar's white text readable over a bright frame, and fades with the bar. Above the views, below
+   the overlays; it takes no pointer. */
+mv-player::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 7;
+  block-size: max(50%, 15rem);
+  background: linear-gradient(
+    to top,
+    color-mix(in oklab, var(--color-black) 60%, transparent),
+    color-mix(in oklab, var(--color-black) 50.7%, transparent) 25%,
+    color-mix(in oklab, var(--color-black) 30%, transparent) 50%,
+    color-mix(in oklab, var(--color-black) 9.3%, transparent) 75%,
+    transparent
+  );
+  pointer-events: none;
+  transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
+}
+
+mv-player[controls-idle]::after {
+  opacity: 0;
+}
+
 /* Overlays and the control bar are appended before the views: they need an explicit stacking,
    above the views' 1..MAX_VIEWS. */
 mv-player .empty,
@@ -400,14 +448,21 @@ mv-player .error {
   @apply bg-neutral-950/94;
 }
 
-mv-player .error-text {
-  color: var(--danger);
-}
-
 mv-player .empty-text,
 mv-player .error-text {
   margin: 0;
   max-inline-size: 40ch;
+}
+
+/* MOQtail apps/client-js VideoPlayer.tsx: the idle card's heading. */
+mv-player .empty-text {
+  @apply text-sm font-medium text-neutral-300;
+}
+
+/* MOQtail apps/client-js Sidebar.tsx: the connection error. */
+mv-player .error-text {
+  @apply rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs leading-relaxed;
+  color: var(--danger);
 }
 
 mv-player .source-form {
@@ -415,18 +470,15 @@ mv-player .source-form {
   gap: 0.5rem;
 }
 
-/* MOQtail apps/dashboard/src/index.css: the input recipe, without `outline-none` (the
-   :focus-visible ring above stays). */
+/* MOQtail apps/client-js Sidebar.tsx: `inputCls`. Its focus ring replaces the outline. */
 mv-player .source-name {
-  @apply rounded-md border border-neutral-700/80 bg-neutral-900 px-2 py-1 font-mono text-xs text-neutral-200 transition-colors focus:border-blue-500/60;
+  @apply rounded-lg border border-neutral-700/80 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 transition-all placeholder:text-neutral-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none;
 }
 
 /* The control bar is a pill over the frame's bottom, as in the MOQtail player: the Video.js
-   10.3.0 default video skin (Apache-2.0), with `neutral-950/75` for its background so the text
-   keeps its contrast over a bright frame. Only its controls take the pointer, so the views
-   under it can still be dragged. */
+   10.3.0 default video skin (Apache-2.0): white 10 %, blurred, a dark ring and shadow, white
+   13 px text. Only its controls take the pointer, so the views under it can still be dragged. */
 mv-player .controls {
-  /* blue-500 is 2.47:1 on the pill over a white frame; blue-400 is 3.52:1 (WCAG 1.4.11: 3:1). */
   --focus: var(--color-blue-400);
   position: absolute;
   inset-inline: var(--bar-inset);
@@ -435,13 +487,16 @@ mv-player .controls {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  column-gap: 0.75rem;
   padding: var(--bar-padding);
   backdrop-filter: blur(16px) saturate(125%);
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-white) 6%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--color-black) 10%, transparent),
+    0 1px 3px 0 color-mix(in oklab, var(--color-black) 15%, transparent),
+    0 1px 2px -1px color-mix(in oklab, var(--color-black) 15%, transparent);
+  font-size: 0.8125rem;
   pointer-events: none;
   transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
-  @apply rounded-full bg-neutral-950/75 text-xs;
+  @apply rounded-full bg-white/10 text-white;
 }
 
 /* Idle: the bar (and its open menu) fades out as in the Video.js skin, then turns `visibility:
@@ -482,13 +537,14 @@ mv-player .controls > * {
 }
 
 /* MOQtail apps/client-js/src/lib/videojs.css `.media-live-button` (Apache-2.0, The MOQtail
-   Authors): layout, weight, case and tracking; the dot is always at the live edge, so it is
-   always `--live`. The size is `text-xs`: the skin's 0.6875rem is under the 12 px floor. */
+   Authors): layout, size, weight, case and tracking; the dot is always at the live edge, so it
+   is always `--live`. */
 mv-player .live {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding-inline: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.05em;
@@ -506,44 +562,50 @@ mv-player .live::before {
 
 mv-player .delay {
   min-inline-size: 0;
+  padding-inline: 0.5rem;
   overflow: hidden;
   text-overflow: ellipsis;
-  @apply font-mono text-neutral-300 tabular-nums;
+  @apply font-mono tabular-nums;
 }
 
-mv-player .reset {
+/* The buttons sit at the right, as the skin's settings and fullscreen buttons. */
+mv-player .badges {
   margin-inline-start: auto;
 }
 
-/* The control bar's buttons: Video.js 10.3.0 default video skin (Apache-2.0), transparent
-   pills with a white wash on hover. */
+/* The control bar's buttons: Video.js 10.3.0 default video skin (Apache-2.0), 36 px round icon
+   buttons with 18 px icons and a white wash on hover. */
 mv-player .controls > button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  inline-size: var(--bar-button);
   block-size: var(--bar-button);
+  padding: 0;
   border: 0;
   background: transparent;
+  color: inherit;
   cursor: pointer;
   transition:
     background-color 0.15s cubic-bezier(0, 0, 0.2, 1),
     color 0.15s cubic-bezier(0, 0, 0.2, 1);
-  @apply rounded-full px-3 text-xs hover:bg-white/10;
+  @apply rounded-full hover:bg-white/10;
 }
 
-/* MOQtail apps/dashboard/src/index.css: `.btn`, the secondary button; Open and Retry add
-   `.btn-primary` (hover and press darken to blue-700 and blue-800: white on blue-500 is 3.76:1). */
-mv-player .source-open,
-mv-player .retry,
-mv-wire-log button {
-  @apply cursor-pointer rounded-lg border border-neutral-700/80 bg-neutral-900 px-3 py-1 text-xs font-medium text-neutral-300 transition-colors hover:border-neutral-600 hover:text-neutral-100 disabled:cursor-not-allowed disabled:opacity-40;
+mv-player .controls .icon {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
 }
 
+/* Badges off: the icon dims, as the skin's inactive state. */
+mv-player .badges[aria-pressed='false'] {
+  @apply text-white/50;
+}
+
+/* MOQtail apps/client-js Sidebar.tsx: the Connect button. */
 mv-player .source-open,
 mv-player .retry {
-  @apply border-transparent bg-blue-600 text-white hover:border-transparent hover:bg-blue-700 hover:text-white active:bg-blue-800;
-}
-
-mv-player .badges[aria-pressed='false'] {
-  text-decoration: line-through;
-  @apply text-neutral-300;
+  @apply cursor-pointer rounded-lg border-0 bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 active:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40;
 }
 
 mv-player .add-menu {
@@ -553,12 +615,12 @@ mv-player .add-menu {
   z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
   min-inline-size: 12rem;
   /* The bar's width less the menu's own offset: a long option name ends with an ellipsis. */
   max-inline-size: calc(100% - 0.5rem);
-  @apply rounded-xl border border-white/8 p-1.5 shadow-2xl;
-  background: var(--card);
+  overflow: hidden;
+  /* MOQtail apps/client-js Sidebar.tsx: the preset menu. */
+  @apply rounded-lg border border-neutral-700/80 bg-neutral-900 shadow-2xl shadow-black/60;
 }
 
 mv-player .add-option {
@@ -571,12 +633,12 @@ mv-player .add-option {
   cursor: pointer;
   text-align: start;
   transition: background-color 0.15s cubic-bezier(0, 0, 0.2, 1);
-  @apply rounded-lg px-3 py-1.5 font-mono text-xs text-neutral-200 hover:bg-white/10;
+  @apply px-3 py-2.5 font-mono text-xs text-neutral-100 hover:bg-neutral-800;
 }
 
 mv-player .add-note {
   margin: 0;
-  @apply text-neutral-400;
+  @apply px-3 py-2.5 text-xs text-neutral-500;
 }
 
 /* Right column: the data timeline, then the wire log (Tasks 9 and 11 define their elements). */
@@ -596,26 +658,29 @@ mv-player .add-note {
   @apply rounded-xl border border-white/6 bg-neutral-900/60;
 }
 
-/* The apps' small uppercase section label (their `text-[11px]` is `text-xs` here). */
+/* MOQtail apps/client-js: the Advanced panel's `h-10 px-3` header bar, with the sidebar's
+   section label (Sidebar.tsx `Field`) and track count (`TrackGroup`) in it. */
 .panel h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
   margin: 0;
-  padding: 0.4rem 0.6rem;
+  padding: 0.75rem;
   border-block-end: 1px solid;
-  @apply border-white/6 text-xs font-semibold tracking-widest text-neutral-400 uppercase;
+  @apply border-white/6 text-[11px] font-semibold tracking-widest text-neutral-500 uppercase;
 }
 
 .panel-note {
-  margin-inline-start: 0.5rem;
-  color: var(--muted);
-  @apply font-normal tracking-normal normal-case;
+  @apply text-[10px] font-normal tracking-normal text-neutral-600 normal-case;
 }
 
+/* MOQtail apps/client-js Advanced.tsx: the logs' `font-mono text-[11px] leading-5`. */
 mv-timeline,
 mv-wire-log {
   display: block;
   flex: 1;
   min-block-size: 0;
-  @apply font-mono text-xs;
+  @apply font-mono text-[11px] leading-5;
 }
 
 mv-timeline {
@@ -694,22 +759,26 @@ mv-wire-log {
 
 mv-wire-log .bar {
   display: flex;
-  gap: 0.5rem;
-  padding: 0.3rem 0.6rem;
+  gap: 0.25rem;
+  padding: 0.25rem 0.75rem;
   border-block-end: 1px solid;
-  @apply border-white/6;
+  @apply border-white/6 font-sans;
 }
 
-/* A pressed toggle: the apps' blue pill. */
+/* MOQtail apps/client-js Advanced.tsx: the Clear button; a pressed toggle is a selected tab. */
+mv-wire-log button {
+  @apply cursor-pointer rounded-md border-0 bg-transparent px-2 py-1 text-xs text-neutral-500 transition-colors hover:bg-white/6 hover:text-neutral-200 disabled:cursor-not-allowed disabled:opacity-40;
+}
+
 mv-wire-log button[aria-pressed='true'] {
-  @apply border-transparent bg-blue-500/15 text-blue-400 ring-1 ring-blue-500/30 hover:border-transparent hover:text-blue-400;
+  @apply bg-white/8 text-neutral-100;
 }
 
 mv-wire-log .rows {
   flex: 1;
   min-block-size: 0;
   margin: 0;
-  padding: 0;
+  padding: 0.5rem 0;
   overflow: auto;
   list-style: none;
 }
@@ -718,14 +787,14 @@ mv-wire-log .row {
   display: grid;
   /* 20ch fits the longest type, SUBSCRIBE_NAMESPACE (19 characters) */
   grid-template-columns: 6ch 1.5ch 20ch minmax(0, 1fr);
-  gap: 0 0.75ch;
-  padding: 0.05rem 0.6rem;
+  gap: 0 0.75rem;
+  padding: 0 1rem;
   font-variant-numeric: tabular-nums;
 }
 
 mv-wire-log .time {
   text-align: end;
-  color: var(--muted);
+  @apply text-neutral-600;
 }
 
 mv-wire-log .type {
