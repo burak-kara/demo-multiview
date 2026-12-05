@@ -181,8 +181,8 @@ mv-view {
   --chrome-gap: 0.25rem;
   /* A label, badge or status line: one 1rem text-xs line and 0.05rem padding above and below. */
   --chrome-row: 1.1rem;
-  /* Where the status starts: under × (the first chrome row); the narrow layout moves it under
-     the badge's row. */
+  /* Where the status starts: under × (the first chrome row); in a narrow view the status rule
+     moves it under the badge's row. */
   --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
   background: var(--video-bg);
   box-shadow: inset 0 0 0 1px var(--hairline);
@@ -277,21 +277,20 @@ mv-player[badges-hidden] mv-view .badge {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-}
 
-/* The narrow layout's badge row sits under ×: the status starts below it. Without a badge (none
-   set, hidden, or the view not playing, when the status shows) there is no second row: the status
-   starts at 2.25rem, which leaves 1.79rem of a 64.7 px (4.04rem) view for its 1.1rem line. */
-@container (inline-size < 15rem) {
-  mv-view {
+  /* The badge's row sits under ×: the status starts below it. Without a badge (none set, hidden,
+     or the view not playing, when the status shows) there is no second row: the status starts at
+     2.25rem, which leaves 1.79rem of a 64.7 px (4.04rem) view for its 1.1rem line. The rules
+     select `.status`, a child of the view container: an element never queries its own container. */
+  mv-view .status {
     --status-top: calc(
       var(--chrome-inset) + var(--remove-size) + var(--chrome-gap) + var(--chrome-row) + var(--chrome-gap)
     );
   }
 
-  mv-view:has(> .badge:empty),
-  mv-view:not([state='playing']),
-  mv-player[badges-hidden] mv-view {
+  mv-view:has(> .badge:empty) .status,
+  mv-view:not([state='playing']) .status,
+  mv-player[badges-hidden] mv-view .status {
     --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
   }
 }
@@ -411,6 +410,8 @@ mv-player .source-name {
    keeps its contrast over a bright frame. Only its controls take the pointer, so the views
    under it can still be dragged. */
 mv-player .controls {
+  /* blue-500 is 2.47:1 on the pill over a white frame; blue-400 is 3.52:1 (WCAG 1.4.11: 3:1). */
+  --focus: var(--color-blue-400);
   position: absolute;
   inset-inline: 0.5rem;
   inset-block-end: 0.5rem;
@@ -530,7 +531,8 @@ mv-player .add-menu {
   min-inline-size: 12rem;
   /* The bar's width less the menu's own offset: a long option name ends with an ellipsis. */
   max-inline-size: calc(100% - 0.5rem);
-  @apply rounded-xl border border-white/8 bg-neutral-900 p-1.5 shadow-2xl;
+  @apply rounded-xl border border-white/8 p-1.5 shadow-2xl;
+  background: var(--card);
 }
 
 mv-player .add-option {
