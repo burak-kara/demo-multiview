@@ -82,23 +82,20 @@ test('leastCoveredSpot covers the smallest share of the tiles, bottom-right firs
   expect(leastCoveredSpot(tie)).toEqual(r(8, 4, 4, 2))
 })
 
-test('stackOrder puts larger tiles below, whichever moved last', () => {
+test('stackOrder puts the most recently raised id on top, whatever its area', () => {
   const layout = new Map([
     ['small', r(0, 0, 4, 2)],
-    ['big', r(0, 0, 6, 6)],
+    ['big', r(0, 0, 8, 4)],
   ])
-  expect(stackOrder(layout, [])).toEqual(['big', 'small'])
-  expect(stackOrder(layout, ['small', 'big'])).toEqual(['big', 'small'])
+  expect(stackOrder(layout, ['small', 'big'])).toEqual(['small', 'big'])
+  expect(stackOrder(layout, ['big', 'small'])).toEqual(['big', 'small'])
 })
 
-test('stackOrder puts the tile moved last on top of an equal one', () => {
+test('stackOrder puts ids missing from recency below, larger first', () => {
   const layout = new Map([
-    ['a', r(0, 0, 4, 2)],
-    ['b', r(0, 0, 4, 2)],
+    ['small', r(0, 0, 4, 2)],
+    ['big', r(0, 0, 8, 4)],
   ])
-  expect(stackOrder(layout, ['a', 'b'])).toEqual(['a', 'b'])
-  expect(stackOrder(layout, ['b', 'a'])).toEqual(['b', 'a'])
-  // Ids missing from recency are older than any listed id, in layout order
-  expect(stackOrder(layout, [])).toEqual(['a', 'b'])
-  expect(stackOrder(layout, ['a'])).toEqual(['b', 'a'])
+  expect(stackOrder(layout, [])).toEqual(['big', 'small'])
+  expect(stackOrder(layout, ['big'])).toEqual(['small', 'big'])
 })

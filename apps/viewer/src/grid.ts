@@ -147,16 +147,18 @@ export function leastCoveredSpot(layout: Layout): Rect {
 }
 
 /**
- * Ids of `layout` from bottom to top: the last id is on top. Larger tiles lie below smaller ones;
- * of equal areas, the one moved last is on top. `recency` lists ids from the least to the most
- * recently moved; an id not in it is older than any listed id.
+ * Ids of `layout` from bottom to top: the last id is on top. `recency` lists ids from the least to
+ * the most recently raised, and the ids in it come last in that order. An id not in it lies below
+ * all of them: larger areas first, then in layout order.
  */
 export function stackOrder(layout: Layout, recency: readonly string[]): string[] {
-  return [...layout.keys()].sort((a, b) => {
-    const rectA = layout.get(a)!
-    const rectB = layout.get(b)!
-    return rectB.w * rectB.h - rectA.w * rectA.h || recency.indexOf(a) - recency.indexOf(b)
-  })
+  const area = (id: string): number => {
+    const { w, h } = layout.get(id)!
+    return w * h
+  }
+  const raised = recency.filter((id) => layout.has(id))
+  const rest = [...layout.keys()].filter((id) => !raised.includes(id)).sort((a, b) => area(b) - area(a))
+  return [...rest, ...raised]
 }
 
 /** `start` moved or resized by whole cells, clamped into the grid and to at least 2×2. */
