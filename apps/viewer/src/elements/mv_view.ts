@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import { icon, X } from './icons'
+
 /** What a view shows: loading, playing, its publisher left, or an error. */
 export type ViewState = 'loading' | 'playing' | 'left' | 'error'
 
@@ -53,8 +55,8 @@ export class MvView extends HTMLElement {
     this.#status.className = 'status'
     this.#remove.className = 'remove'
     this.#remove.type = 'button'
-    this.#remove.textContent = '×'
-    this.#remove.setAttribute('aria-label', `Remove ${this.label}`)
+    this.#remove.append(icon(X))
+    this.#nameRemove(this.label)
     this.#handle.className = 'resize-handle'
     this.#handle.setAttribute('aria-hidden', 'true')
     this.append(this.#canvas, this.#label, this.#badge, this.#status, this.#remove, this.#handle)
@@ -74,7 +76,7 @@ export class MvView extends HTMLElement {
     this.#label.textContent = label
     // The label can end with an ellipsis on a narrow view: the title keeps the full id
     this.#label.title = label
-    this.#remove.setAttribute('aria-label', `Remove ${label}`)
+    this.#nameRemove(label)
   }
 
   /** Short rendition and priority text, such as `720p · 64`. */
@@ -120,6 +122,12 @@ export class MvView extends HTMLElement {
 
   set highlighted(highlighted: boolean) {
     this.toggleAttribute('highlighted', highlighted)
+  }
+
+  // An icon-only button: the name is also its tooltip
+  #nameRemove(label: string): void {
+    this.#remove.setAttribute('aria-label', `Remove ${label}`)
+    this.#remove.title = `Remove ${label}`
   }
 }
 

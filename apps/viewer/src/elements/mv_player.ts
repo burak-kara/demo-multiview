@@ -14,8 +14,10 @@
  * limitations under the License.
  */
 
+import type { IconNode } from 'lucide'
 import { logger } from 'moqtail/util'
 import { type ArrowKey, COLUMNS, dragged, keyed, type Layout, MAX_VIEWS, type Rect, ROWS, stackOrder } from '../grid'
+import { FullscreenEnter, FullscreenExit, icon, Plus, RotateCcw, Tag } from './icons'
 import type { MvView } from './mv_view'
 
 const LOG = 'MvPlayer'
@@ -63,6 +65,16 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node
 }
 
+/** An icon-only button, as in the MOQtail player's control bar: `label` names it and is its tooltip. */
+function iconButton(className: string, label: string, node: IconNode): HTMLButtonElement {
+  const button = element('button', className)
+  button.type = 'button'
+  button.setAttribute('aria-label', label)
+  button.title = label
+  button.append(icon(node))
+  return button
+}
+
 /**
  * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
  * elements in a 12×6 grid (the CSS makes the host a grid; the player sets `grid-area`, `z-index`
@@ -104,9 +116,9 @@ export class MvPlayer extends HTMLElement {
 
   readonly #controls = element('div', 'controls')
   readonly #delay = element('span', 'delay')
-  readonly #badges = element('button', 'badges', 'badges')
-  readonly #fullscreen = element('button', 'fullscreen', '⛶')
-  readonly #add = element('button', 'add', '+ view')
+  readonly #badges = iconButton('badges', 'Badges', Tag)
+  readonly #fullscreen = iconButton('fullscreen', 'Fullscreen', FullscreenEnter)
+  readonly #add = iconButton('add', 'Add view', Plus)
   readonly #menu = element('div', 'add-menu')
   readonly #outline = element('div', 'outline')
   readonly #empty = element('div', 'empty')
@@ -124,7 +136,10 @@ export class MvPlayer extends HTMLElement {
   // Esc and the browser UI leave fullscreen without a click: the label follows the document
   readonly #onFullscreenChange = (): void => {
     const on = document.fullscreenElement === this.#fullscreenTarget
-    this.#fullscreen.setAttribute('aria-label', on ? 'Exit fullscreen' : 'Fullscreen')
+    const label = on ? 'Exit fullscreen' : 'Fullscreen'
+    this.#fullscreen.setAttribute('aria-label', label)
+    this.#fullscreen.title = label
+    this.#fullscreen.replaceChildren(icon(on ? FullscreenExit : FullscreenEnter))
   }
 
   constructor() {
@@ -253,24 +268,20 @@ export class MvPlayer extends HTMLElement {
     const live = element('span', 'live', 'LIVE')
     this.#delay.hidden = true
 
-    this.#badges.type = 'button'
     this.#badges.setAttribute('aria-pressed', 'true')
     this.#badges.addEventListener('click', () => {
       const hidden = this.toggleAttribute('badges-hidden')
       this.#badges.setAttribute('aria-pressed', String(!hidden))
     })
 
-    const reset = element('button', 'reset', 'reset layout')
-    reset.type = 'button'
+    const reset = iconButton('reset', 'Reset layout', RotateCcw)
     reset.addEventListener('click', () => this.#dispatch('resetrequest'))
 
-    this.#add.type = 'button'
     this.#add.setAttribute('aria-haspopup', 'true')
     this.#add.setAttribute('aria-expanded', 'false')
     this.#add.addEventListener('click', () => (this.#menu.hidden ? this.#openMenu() : this.#closeMenu()))
     this.#menu.hidden = true
 
-    this.#fullscreen.type = 'button'
     this.#fullscreen.addEventListener('click', () => {
       const target = this.#fullscreenTarget
       if (document.fullscreenElement === target) {

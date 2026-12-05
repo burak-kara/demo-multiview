@@ -18,8 +18,8 @@ import type { Bar, Lane, Marker, TimelineModel } from '../timeline_model'
 
 /** How far back the canvas reaches (ms); the model keeps the same window by default. */
 const WINDOW_MS = 20_000
-/** The smallest text drawn (CSS px): the panel text floor. */
-const MIN_FONT_PX = 12
+/** The smallest text drawn (CSS px): the MOQtail apps' smallest text, `text-[10px]`. */
+const MIN_FONT_PX = 10
 /** Delay above the baseline (ms) from which the delay line turns red. */
 const HIGH_DELAY_MS = 250
 /** The delay scale never goes below this (ms), so a quiet lane does not fill the lane. */
