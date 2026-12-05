@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { Rect } from '../grid'
 import './mv_view'
 import type { MvView } from './mv_view'
@@ -409,6 +409,8 @@ test('a menu option carries the full source name in its title', () => {
 // Control bar auto-hide: the host carries `controls-idle` while the bar is hidden.
 const IDLE_MS = 3000
 
+afterEach(() => vi.useRealTimers())
+
 function idleFrame(): { element: MvPlayer; hidden: () => boolean } {
   vi.useFakeTimers()
   const element = player()
@@ -428,7 +430,6 @@ test('the control bar is shown on load and hidden after 3000 ms without activity
   expect(hidden()).toBe(false)
   vi.advanceTimersByTime(1)
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('pointer activity shows the control bar and restarts the idle timer', () => {
@@ -449,14 +450,12 @@ test('pointer activity shows the control bar and restarts the idle timer', () =>
     vi.advanceTimersByTime(IDLE_MS)
     expect(hidden()).toBe(true)
   }
-  vi.useRealTimers()
 })
 
 test('pointerleave hides the control bar at once', () => {
   const { element, hidden } = idleFrame()
   pointer(element, 'pointerleave', 0, 0)
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('a touch pointerleave after a tap does not hide the control bar', () => {
@@ -469,7 +468,6 @@ test('a touch pointerleave after a tap does not hide the control bar', () => {
   expect(hidden()).toBe(false)
   vi.advanceTimersByTime(IDLE_MS)
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('focus inside the control bar keeps it shown, also on pointerleave', () => {
@@ -481,7 +479,6 @@ test('focus inside the control bar keeps it shown, also on pointerleave', () => 
   expect(hidden()).toBe(false)
   bar(element, '.reset').blur()
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('an open "+ view" menu keeps the control bar shown, also on pointerleave', () => {
@@ -493,7 +490,6 @@ test('an open "+ view" menu keeps the control bar shown, also on pointerleave', 
   expect(hidden()).toBe(false)
   bar(element, '.add').click()
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('a handled key shows the control bar for 3000 ms', () => {
@@ -508,7 +504,6 @@ test('a handled key shows the control bar for 3000 ms', () => {
   expect(hidden()).toBe(true)
   press(element, 'q')
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('a new switch delay shows the control bar for 3000 ms', () => {
@@ -519,7 +514,6 @@ test('a new switch delay shows the control bar for 3000 ms', () => {
   expect(hidden()).toBe(false)
   vi.advanceTimersByTime(IDLE_MS)
   expect(hidden()).toBe(true)
-  vi.useRealTimers()
 })
 
 test('disconnecting clears the idle timer', () => {
@@ -528,5 +522,57 @@ test('disconnecting clears the idle timer', () => {
   expect(vi.getTimerCount()).toBe(0)
   vi.advanceTimersByTime(IDLE_MS * 2)
   expect(hidden()).toBe(false)
-  vi.useRealTimers()
+})
+
+test('a mouse-focused bar button does not hold the control bar (:focus-visible only)', () => {
+  const { element, hidden } = idleFrame()
+  const button = bar(element, '.reset')
+  // happy-dom reports every focus as :focus-visible: make this one a pointer focus
+  const matches = button.matches.bind(button)
+  vi.spyOn(button, 'matches').mockImplementation((selector) => selector !== ':focus-visible' && matches(selector))
+  button.focus()
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+})
+
+test('focus entering the player wakes an idle control bar', () => {
+  const { element, hidden } = idleFrame()
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+  element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+  expect(hidden()).toBe(false)
+})
+
+test('Tab and Shift+Tab wake an idle control bar', () => {
+  const { element, hidden } = idleFrame()
+  for (const init of [{}, { shiftKey: true }]) {
+    vi.advanceTimersByTime(IDLE_MS)
+    expect(hidden()).toBe(true)
+    press(element, 'Tab', init)
+    expect(hidden()).toBe(false)
+  }
+})
+
+test('after a reconnect a focused bar button no longer holds the control bar', () => {
+  const { element, hidden } = idleFrame()
+  bar(element, '.reset').focus()
+  element.remove()
+  document.body.append(element)
+  bar(element, '.reset').blur()
+  document.body.focus()
+  vi.advanceTimersByTime(IDLE_MS)
+  expect(hidden()).toBe(true)
+})
+
+test('disconnecting closes the menu; an outside press closes it again after a reconnect', () => {
+  const { element } = idleFrame()
+  bar(element, '.add').click()
+  expect(bar(element, '.add-menu').hidden).toBe(false)
+  element.remove()
+  expect(bar(element, '.add-menu').hidden).toBe(true)
+  document.body.append(element)
+  bar(element, '.add').click()
+  expect(bar(element, '.add-menu').hidden).toBe(false)
+  pointer(document.body, 'pointerdown', 0, 0)
+  expect(bar(element, '.add-menu').hidden).toBe(true)
 })
