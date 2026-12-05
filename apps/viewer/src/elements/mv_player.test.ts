@@ -188,23 +188,22 @@ test('removing the selected view clears the selection', () => {
   expect(element.selected).toBeUndefined()
 })
 
-test('the + menu hides at six views and reports no free space', () => {
+test('the + menu hides at six views', () => {
   const element = player()
   const button = element.querySelector<HTMLButtonElement>('.add')!
   expect(button.textContent).toBe('+ view')
 
-  element.setAvailable(['cam-7'], true, false)
+  element.setAvailable(['cam-7'], true)
   expect(button.hasAttribute('hidden')).toBe(true)
 
-  element.setAvailable(['cam-3'], false, true)
+  element.setAvailable(['cam-3'], false)
   expect(button.hasAttribute('hidden')).toBe(false)
-  expect(element.querySelector('.add-menu')!.textContent).toContain('No free space: shrink or remove a view')
 })
 
 test('choosing a source in the + menu requests it', () => {
   const element = player()
   const adds = listen<{ sourceId: string }>(element, 'addrequest')
-  element.setAvailable(['cam-3', 'cam-4'], false, false)
+  element.setAvailable(['cam-3', 'cam-4'], false)
   element.querySelector<HTMLButtonElement>('.add')!.click()
   const menu = element.querySelector<HTMLElement>('.add-menu')!
   expect(menu.hasAttribute('hidden')).toBe(false)
@@ -225,7 +224,7 @@ test('Backspace removes the selected view as Delete does', () => {
 
 test('the + menu closes on Escape and on a press outside, not on a press inside', () => {
   const element = player()
-  element.setAvailable(['cam-3', 'cam-4'], false, false)
+  element.setAvailable(['cam-3', 'cam-4'], false)
   const add = element.querySelector<HTMLButtonElement>('.add')!
   const menu = element.querySelector<HTMLElement>('.add-menu')!
   const open = (): void => {
@@ -455,7 +454,7 @@ test('keys 1–6 follow the layout order, not the order the views were added', (
 
 test('a menu option carries the full source name in its title', () => {
   const element = player()
-  element.setAvailable(['a-very-long-source-name'], false, false)
+  element.setAvailable(['a-very-long-source-name'], false)
   expect(element.querySelector('.add-option')!.getAttribute('title')).toBe('a-very-long-source-name')
 })
 

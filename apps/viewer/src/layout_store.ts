@@ -15,7 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
-import { isValid, overlaps, type Layout, type Rect } from './grid'
+import { isValid, type Layout, type Rect } from './grid'
 
 const LOG = 'viewer/layout_store'
 
@@ -43,7 +43,7 @@ export function saveLayout(storage: Storage, key: string, layout: Layout): void 
  * Restores the layout saved under `key` for exactly the views `ids`.
  *
  * Returns `undefined` (the caller uses the preset) unless every id has a saved rect and the rects
- * are valid and do not overlap. Saved ids that are not in `ids` are ignored. Malformed or
+ * are valid. Rects may overlap. Saved ids that are not in `ids` are ignored. Malformed or
  * wrong-shaped data also gives `undefined`.
  */
 export function restoreLayout(storage: Storage, key: string, ids: readonly string[]): Map<string, Rect> | undefined {
@@ -55,9 +55,7 @@ export function restoreLayout(storage: Storage, key: string, ids: readonly strin
     if (!rect || !isValid(rect)) return undefined
     layout.set(id, rect)
   }
-  const rects = [...layout.values()]
-  const clash = rects.some((rect, i) => rects.slice(i + 1).some((other) => overlaps(rect, other)))
-  return clash ? undefined : layout
+  return layout
 }
 
 /** The rect saved under `key` for `id`, or `undefined` when there is none or it is not valid. */

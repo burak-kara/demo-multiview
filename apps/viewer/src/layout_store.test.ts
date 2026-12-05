@@ -76,12 +76,17 @@ test('saved ids that are not shown are ignored', () => {
   )
 })
 
-test('overlapping rects give undefined', () => {
+test('overlapping rects are restored', () => {
   const storage = stored([
     ['cam-1', A],
     ['cam-2', { x: 5, y: 0, w: 4, h: 4 }],
   ])
-  expect(restoreLayout(storage, KEY, IDS)).toBeUndefined()
+  expect(restoreLayout(storage, KEY, IDS)).toEqual(
+    new Map([
+      ['cam-1', A],
+      ['cam-2', { x: 5, y: 0, w: 4, h: 4 }],
+    ]),
+  )
 })
 
 test('a rect below 2x2 gives undefined', () => {
