@@ -366,28 +366,32 @@ mv-view .remove {
   @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
 }
 
-mv-view .remove .icon {
+mv-view .remove .icon,
+mv-view .resize-handle .icon {
   inline-size: 1rem;
   block-size: 1rem;
 }
 
+/* The resize handle: a chip like ×, in the bottom-right corner, with Lucide MoveDiagonal2. The
+   icon takes no pointer, so a press always targets the handle. */
 mv-view .resize-handle {
   position: absolute;
-  inset-block-end: 0;
-  inset-inline-end: 0;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  background: linear-gradient(
-    135deg,
-    transparent 50%,
-    var(--muted) 50% 60%,
-    transparent 60% 75%,
-    var(--muted) 75% 85%,
-    transparent 85%
-  );
+  inset-block-end: var(--chrome-inset);
+  inset-inline-end: var(--chrome-inset);
+  display: grid;
+  place-items: center;
+  inline-size: var(--remove-size);
+  block-size: var(--remove-size);
   touch-action: none;
   cursor: nwse-resize;
-  transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
+  transition:
+    opacity 0.18s cubic-bezier(0, 0, 0.2, 1),
+    background-color 0.15s cubic-bezier(0, 0, 0.2, 1);
+  @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
+}
+
+mv-view .resize-handle .icon {
+  pointer-events: none;
 }
 
 /* On the last row the control bar would cover the handle, so it sits above the bar. The rule
