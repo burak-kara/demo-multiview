@@ -14,14 +14,13 @@
  * limitations under the License.
  */
 
-import { DEFAULT_CODEC, type CodecChoice } from './config'
+import { DEFAULT_CODEC, DEFAULT_SOURCE_NAMES, type CodecChoice } from './config'
 import type { FromWorker, ToWorker } from './protocol'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 const form = $<HTMLFormElement>('form')
 const relay = $<HTMLInputElement>('relay')
-const cameras = $<HTMLInputElement>('cameras')
 const codec = $<HTMLSelectElement>('codec')
 const startButton = $<HTMLButtonElement>('start')
 const stopButton = $<HTMLButtonElement>('stop')
@@ -55,8 +54,7 @@ worker.onmessage = (event: MessageEvent<FromWorker>) => {
 
 form.onsubmit = (event) => {
   event.preventDefault()
-  const count = Math.min(5, Math.max(1, Number(cameras.value) || 5))
-  send({ type: 'start', relayUrl: relay.value, cameras: count, codec: codec.value as CodecChoice })
+  send({ type: 'start', relayUrl: relay.value, names: DEFAULT_SOURCE_NAMES, codec: codec.value as CodecChoice })
   startButton.disabled = true
   stopButton.disabled = false
 }

@@ -28,7 +28,7 @@ export function clockText(nowMs: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
 }
 
-/** Draws one frame of a camera's test pattern: its colour, a moving bar, its label, the frame number and the time. */
+/** Draws one frame of a camera's test pattern: its colour, a moving bar, its name, the frame number and the time. */
 export function drawFrame(
   ctx: OffscreenCanvasRenderingContext2D,
   camera: CameraSpec,
@@ -49,7 +49,7 @@ export function drawFrame(
   ctx.fillStyle = '#fff'
   ctx.textBaseline = 'top'
   ctx.font = 'bold 120px system-ui, sans-serif'
-  ctx.fillText(camera.label, 60, 60)
+  ctx.fillText(camera.name, 60, 60, LAYOUT_WIDTH - 120)
   ctx.font = '72px ui-monospace, monospace'
   ctx.fillText(`frame ${frameIndex}`, 60, 300)
   ctx.fillText(clockText(nowMs), 60, 420)

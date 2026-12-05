@@ -67,13 +67,13 @@ export class CameraBroadcast {
     this.#client = client
     this.#camera = camera
     this.#codec = codec
-    this.#namespace = Tuple.fromUtf8Path(cameraNamespace(camera.index))
+    this.#namespace = Tuple.fromUtf8Path(cameraNamespace(camera.name))
   }
 
   /** Announces the namespace, publishes the catalog and rendition tracks, and starts the catalog timer. */
   async start(): Promise<void> {
     const announced = await this.#client.publishNamespace(this.#namespace)
-    if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${cameraNamespace(this.#camera.index)} rejected`)
+    if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${cameraNamespace(this.#camera.name)} rejected`)
 
     await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY)
     for (const r of RENDITIONS) await this.#publish(r.name, MEDIA_PRIORITY)
