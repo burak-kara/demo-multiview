@@ -558,8 +558,6 @@ test('after a reconnect a focused bar button no longer holds the control bar', (
   bar(element, '.reset').focus()
   element.remove()
   document.body.append(element)
-  bar(element, '.reset').blur()
-  document.body.focus()
   vi.advanceTimersByTime(IDLE_MS)
   expect(hidden()).toBe(true)
 })
