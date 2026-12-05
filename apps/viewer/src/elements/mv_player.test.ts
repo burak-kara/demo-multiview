@@ -627,3 +627,67 @@ test('disconnecting closes the menu; an outside press closes it again after a re
   pointer(document.body, 'pointerdown', 0, 0)
   expect(bar(element, '.add-menu').hidden).toBe(true)
 })
+
+function pair(): { element: MvPlayer; a: MvView; b: MvView; lay: (a: Rect, b: Rect) => void } {
+  const element = player()
+  const a = view('cam-1')
+  const b = view('cam-2')
+  element.addView(a, 'cam-1')
+  element.addView(b, 'cam-2')
+  const lay = (ra: Rect, rb: Rect): void =>
+    element.setLayout(
+      new Map([
+        ['cam-1', ra],
+        ['cam-2', rb],
+      ]),
+    )
+  return { element, a, b, lay }
+}
+
+test('views stack by area, smaller on top', () => {
+  const { a, b, lay } = pair()
+  lay({ x: 0, y: 0, w: 6, h: 6 }, { x: 2, y: 2, w: 4, h: 2 })
+  expect(a.style.zIndex).toBe('1')
+  expect(b.style.zIndex).toBe('2')
+})
+
+test('of two equal views, the one moved last is on top', () => {
+  const { a, b, lay } = pair()
+  const equal = { x: 0, y: 0, w: 4, h: 2 }
+  lay(equal, equal)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['1', '2'])
+  lay({ x: 1, y: 0, w: 4, h: 2 }, equal)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  lay({ x: 1, y: 0, w: 4, h: 2 }, equal)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  lay({ x: 1, y: 0, w: 4, h: 2 }, { x: 2, y: 0, w: 4, h: 2 })
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['1', '2'])
+})
+
+test('a removed view gives its rank back', () => {
+  const { element, a, lay } = pair()
+  lay({ x: 2, y: 2, w: 4, h: 2 }, { x: 0, y: 0, w: 6, h: 6 })
+  expect(a.style.zIndex).toBe('2')
+  element.removeView('cam-2')
+  element.setLayout(new Map([['cam-1', { x: 2, y: 2, w: 4, h: 2 }]]))
+  expect(a.style.zIndex).toBe('1')
+})
+
+test('a view under an equal one is reached by keys', () => {
+  const { element, lay } = pair()
+  const equal = { x: 0, y: 0, w: 4, h: 2 }
+  lay(equal, equal)
+  const requests = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
+  press(element, '1')
+  expect(element.selected).toBe('cam-1')
+  press(element, 'ArrowRight')
+  expect(requests).toEqual([{ sourceId: 'cam-1', rect: { x: 1, y: 0, w: 4, h: 2 } }])
+})
+
+test('a view without a rect has no z-index', () => {
+  const { element, a, lay } = pair()
+  lay({ x: 0, y: 0, w: 4, h: 2 }, { x: 4, y: 0, w: 4, h: 2 })
+  expect(a.style.zIndex).toBe('1')
+  element.setLayout(new Map([['cam-2', { x: 4, y: 0, w: 4, h: 2 }]]))
+  expect(a.style.zIndex).toBe('')
+})
