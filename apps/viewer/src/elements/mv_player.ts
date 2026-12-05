@@ -41,7 +41,12 @@ const isHandledKey = (key: string): boolean => isSelectKey(key) || isRemoveKey(k
 
 /** The box in grid cells as unitless custom properties; the CSS turns them into a position it can animate. */
 const setBox = (element: HTMLElement, { x, y, w, h }: Rect): void => {
-  for (const [property, value] of [['--x', x], ['--y', y], ['--w', w], ['--h', h]] as const) {
+  for (const [property, value] of [
+    ['--x', x],
+    ['--y', y],
+    ['--w', w],
+    ['--h', h],
+  ] as const) {
     element.style.setProperty(property, String(value))
   }
 }
@@ -84,8 +89,9 @@ function iconButton(className: string, label: string, node: IconNode): HTMLButto
  * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
  * elements in a 12×6 grid (the CSS makes the host a grid; the player sets the box (`--x --y --w --h`, in cells),
  * `z-index` and the `bottom-row` attribute on the views, and the box on the outline), the control bar,
- * and the empty and error overlays. Views may overlap: the smaller one is on top; of equal ones,
- * the one moved last (a change of its rect between two `setLayout` calls, or its first place).
+ * and the empty and error overlays. Views may overlap: the one raised last is on top (a press, a click or a
+ * key 1–6 raises it). A view with a new or changed rect in `setLayout` is raised too; of those,
+ * the larger lies below the smaller.
  * `z-index` is the rank in that order, 1 to `MAX_VIEWS`.
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
@@ -108,7 +114,7 @@ function iconButton(className: string, label: string, node: IconNode): HTMLButto
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
   #layout: Layout = new Map()
-  /** Ids of the placed views, from the least to the most recently moved. Not saved. */
+  /** Ids of the placed views, from the least to the most recently raised. Not saved. */
   #recency: string[] = []
   #stack: readonly string[] = []
   #selected: string | undefined
@@ -218,12 +224,15 @@ export class MvPlayer extends HTMLElement {
 
   /** Places each view by its box and `z-index`; a view without a rect is hidden. No view is created, moved in the DOM or re-parented. */
   setLayout(layout: Layout): void {
-    for (const [id, rect] of layout) {
-      const old = this.#layout.get(id)
-      if (old && same(old, rect)) continue
-      this.#recency = [...this.#recency.filter((other) => other !== id), id]
-    }
-    this.#recency = this.#recency.filter((id) => layout.has(id))
+    // A new or changed view goes on top, larger below smaller among them
+    const touched = [...layout]
+      .filter(([id, rect]) => {
+        const old = this.#layout.get(id)
+        return !old || !same(old, rect)
+      })
+      .sort(([, a], [, b]) => b.w * b.h - a.w * a.h)
+      .map(([id]) => id)
+    this.#recency = [...this.#recency.filter((id) => layout.has(id) && !touched.includes(id)), ...touched]
     this.#layout = new Map(layout)
     this.#stack = stackOrder(this.#layout, this.#recency)
     for (const sourceId of this.#views.keys()) this.#place(sourceId)
@@ -263,6 +272,7 @@ export class MvPlayer extends HTMLElement {
   /** Selects the view of `sourceId` (and only that one), or none. */
   select(sourceId: string | undefined): void {
     const next = sourceId !== undefined && this.#views.has(sourceId) ? sourceId : undefined
+    if (next !== undefined) this.#raise(next)
     if (next === this.#selected) return
     this.#selected = next
     for (const [id, { view }] of this.#views) view.selected = id === next
@@ -469,6 +479,14 @@ export class MvPlayer extends HTMLElement {
     }
   }
 
+  /** Puts the view of `sourceId` on top of the others, until another view is raised. */
+  #raise(sourceId: string): void {
+    if (!this.#layout.has(sourceId) || this.#recency.at(-1) === sourceId) return
+    this.#recency = [...this.#recency.filter((id) => id !== sourceId), sourceId]
+    this.#stack = stackOrder(this.#layout, this.#recency)
+    for (const id of this.#views.keys()) this.#place(id)
+  }
+
   #onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || this.#press || !(event.target instanceof Element)) return
     if (event.target.closest('.remove')) return
@@ -477,6 +495,7 @@ export class MvPlayer extends HTMLElement {
     const rect = sourceId === undefined ? undefined : this.#layout.get(sourceId)
     if (!view || sourceId === undefined || !rect) return
     this.focus()
+    this.#raise(sourceId)
     view.setPointerCapture(event.pointerId)
     this.#press = {
       sourceId,
