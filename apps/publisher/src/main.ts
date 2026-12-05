@@ -14,23 +14,30 @@
  * limitations under the License.
  */
 
-import { DEFAULT_CODEC, DEFAULT_SOURCE_NAMES, type CodecChoice } from './config'
+import { DEFAULT_CODEC, DEFAULT_SOURCE_NAMES, parseSourceNames, type CodecChoice } from './config'
 import type { FromWorker, ToWorker } from './protocol'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 
 const form = $<HTMLFormElement>('form')
 const relay = $<HTMLInputElement>('relay')
+const sources = $<HTMLInputElement>('sources')
 const codec = $<HTMLSelectElement>('codec')
 const startButton = $<HTMLButtonElement>('start')
 const stopButton = $<HTMLButtonElement>('stop')
 const status = $<HTMLOutputElement>('status')
 const stats = $<HTMLOutputElement>('stats')
 
+sources.value = DEFAULT_SOURCE_NAMES.join(', ')
 codec.value = DEFAULT_CODEC
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
 const send = (message: ToWorker) => worker.postMessage(message)
+
+const showError = (text: string) => {
+  status.className = 'error'
+  status.textContent = `error: ${text}`
+}
 
 worker.onmessage = (event: MessageEvent<FromWorker>) => {
   const message = event.data
@@ -40,8 +47,7 @@ worker.onmessage = (event: MessageEvent<FromWorker>) => {
       status.textContent = message.text
       break
     case 'error':
-      status.className = 'error'
-      status.textContent = `error: ${message.message}`
+      showError(message.message)
       break
     case 'stats':
       stats.textContent =
@@ -54,7 +60,12 @@ worker.onmessage = (event: MessageEvent<FromWorker>) => {
 
 form.onsubmit = (event) => {
   event.preventDefault()
-  send({ type: 'start', relayUrl: relay.value, names: DEFAULT_SOURCE_NAMES, codec: codec.value as CodecChoice })
+  const parsed = parseSourceNames(sources.value)
+  if (!parsed.ok) {
+    showError(parsed.error)
+    return
+  }
+  send({ type: 'start', relayUrl: relay.value, names: parsed.names, codec: codec.value as CodecChoice })
   startButton.disabled = true
   stopButton.disabled = false
 }
