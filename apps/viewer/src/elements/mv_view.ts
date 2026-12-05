@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { icon, X } from './icons'
+import { icon, MoveDiagonal2, X } from './icons'
 
 /** What a view shows: loading, playing, its publisher left, or an error. */
 export type ViewState = 'loading' | 'playing' | 'left' | 'error'
@@ -59,6 +59,7 @@ export class MvView extends HTMLElement {
     this.#nameRemove(this.label)
     this.#handle.className = 'resize-handle'
     this.#handle.setAttribute('aria-hidden', 'true')
+    this.#handle.append(icon(MoveDiagonal2))
     this.append(this.#canvas, this.#label, this.#badge, this.#status, this.#remove, this.#handle)
   }
 

@@ -33,7 +33,7 @@ test('mv-view is defined once and holds a canvas before it is connected', () => 
 
   expect(view.canvas).toBe(canvas)
   expect(view.querySelectorAll('canvas')).toHaveLength(1)
-  expect(view.querySelector('.resize-handle')).not.toBeNull()
+  expect(view.querySelector('.resize-handle svg.icon')).not.toBeNull()
 })
 
 test('the label names the remove button', () => {
