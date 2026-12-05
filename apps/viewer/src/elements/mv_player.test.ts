@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Rect } from '../grid'
 import './mv_view'
 import type { MvView } from './mv_view'
@@ -766,4 +766,114 @@ test('a view without a rect has no z-index', () => {
   expect(a.style.zIndex).toBe('1')
   element.setLayout(new Map([['cam-2', { x: 4, y: 0, w: 4, h: 2 }]]))
   expect(a.style.zIndex).toBe('')
+})
+
+// The raise reveal. A browser fires an animation's finish and cancel events later, so the fake
+// fires them only when a test calls `end`.
+class FakeAnimation extends EventTarget {
+  readonly cancel = vi.fn()
+
+  constructor(
+    readonly target: Element,
+    readonly keyframes: unknown,
+    readonly options: unknown,
+  ) {
+    super()
+  }
+
+  end(type: 'finish' | 'cancel'): void {
+    this.dispatchEvent(new Event(type))
+  }
+}
+
+let animations: FakeAnimation[] = []
+let reducedMotion = false
+
+beforeEach(() => {
+  animations = []
+  reducedMotion = false
+  vi.spyOn(Element.prototype, 'animate').mockImplementation(function (this: Element, keyframes, options) {
+    const animation = new FakeAnimation(this, keyframes, options)
+    animations.push(animation)
+    return animation as unknown as Animation
+  })
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) => ({ matches: reducedMotion && query === '(prefers-reduced-motion: reduce)' }) as MediaQueryList,
+  )
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+const mask = (element: HTMLElement): string[] =>
+  ['mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-composite'].map((property) =>
+    element.style.getPropertyValue(property),
+  )
+
+const NO_MASK = ['', '', '', '', '']
+
+/** cam-1 is an 8×4 view; cam-2, a 4×2 in its top right, is on top of it. */
+function covered(): { element: MvPlayer; a: MvView; b: MvView } {
+  const { element, a, b, lay } = pair()
+  lay({ x: 0, y: 0, w: 8, h: 4 }, { x: 4, y: 0, w: 4, h: 2 })
+  return { element, a, b }
+}
+
+test('raising a covered view runs one reveal and clears the mask after it', () => {
+  const { a } = covered()
+  pointer(a, 'pointerdown', 10, 10)
+  pointer(a, 'pointerup', 10, 10)
+  expect(animations).toHaveLength(1)
+  const [reveal] = animations
+  expect(reveal!.target).toBe(a)
+  expect(reveal!.keyframes).toEqual([{ '--reveal': 0 }, { '--reveal': 1 }])
+  expect(reveal!.options).toEqual({ duration: 180, easing: 'cubic-bezier(0, 0, 0.2, 1)' })
+  expect(mask(a)).toEqual([
+    'linear-gradient(#000 0 0), linear-gradient(rgb(0 0 0 / calc(1 - var(--reveal))) 0 0)',
+    '100% 100%, 50% 50%',
+    '0% 0%, 100% 0%',
+    'no-repeat',
+    'subtract, add',
+  ])
+  reveal!.end('finish')
+  expect(mask(a)).toEqual(NO_MASK)
+})
+
+test('raising an uncovered view runs no reveal', () => {
+  const { a, b } = twoViews()
+  pointer(a, 'pointerdown', 10, 10)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  expect(animations).toEqual([])
+  expect(mask(a)).toEqual(NO_MASK)
+})
+
+test('with reduced motion, raising a covered view runs no reveal', () => {
+  reducedMotion = true
+  const { a, b } = covered()
+  pointer(a, 'pointerdown', 10, 10)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  expect(animations).toEqual([])
+  expect(mask(a)).toEqual(NO_MASK)
+})
+
+test('a new raise of a view cancels its reveal, and the late cancel event keeps the new mask', () => {
+  const { element, a, b } = covered()
+  press(element, '1')
+  press(element, '2')
+  press(element, '1')
+  expect(animations.map((animation) => animation.target)).toEqual([a, b, a])
+  const [first, , third] = animations
+  expect(first!.cancel).toHaveBeenCalledOnce()
+  first!.end('cancel')
+  expect(mask(a)).not.toEqual(NO_MASK)
+  third!.end('finish')
+  expect(mask(a)).toEqual(NO_MASK)
+})
+
+test('removing a view cancels its reveal and clears its mask', () => {
+  const { element, a } = covered()
+  pointer(a, 'pointerdown', 10, 10)
+  const [reveal] = animations
+  element.removeView('cam-1')
+  expect(reveal!.cancel).toHaveBeenCalledOnce()
+  expect(mask(a)).toEqual(NO_MASK)
 })
