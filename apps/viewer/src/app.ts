@@ -22,7 +22,7 @@ import type { MvPlayer } from './elements/mv_player'
 import type { MvTimeline } from './elements/mv_timeline'
 import type { MvView } from './elements/mv_view'
 import type { MvWireLog } from './elements/mv_wire_log'
-import { canPlace, freeSpot, type Layout, MAX_VIEWS, preset, type Rect } from './grid'
+import { freeSpot, isValid, type Layout, leastCoveredSpot, MAX_VIEWS, preset, type Rect } from './grid'
 import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from './ladder'
 import { layoutKey, restoreLayout, savedRect, saveLayout } from './layout_store'
 import type { SourceState, SourceViewEvents } from './source_view'
@@ -97,7 +97,7 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  * - The directory follows the shared client: SUBSCRIBE_NAMESPACE on its first instance and again
  *   on each new one (a reconnect).
  * - Once the user has changed the layout, a source announced later still takes its saved place
- *   when that place is free (no view moves); otherwise "+" offers it.
+ *   (it may cover other views; no view moves); a source without one is offered by "+".
  * - Until the user first adds, removes, moves or resizes a view, every announced source joins (up
  *   to six) and the preset is applied again, linked sources first, then the others by id; after
  *   that, new sources are only offered by "+".
@@ -174,9 +174,10 @@ export class MultiviewApp {
   }
 
   /**
-   * Adds the view of `sourceId` in the first free spot. Into an empty player that the user has
-   * not changed yet, it is the first open (as with `?sources=`): the preset, and the layout stays
-   * untouched. Does nothing for a shown source, at six views or with no free spot.
+   * Adds the view of `sourceId` at its saved place, else in the first free spot, else at the
+   * least-covered 4×2 spot. Into an empty player that the user has not changed yet, it is the first
+   * open (as with `?sources=`): the preset, and the layout stays untouched. Does nothing for a
+   * shown source or at six views.
    */
   add(sourceId: string): void {
     if (this.#views.has(sourceId) || this.#views.size >= MAX_VIEWS) return
@@ -184,8 +185,7 @@ export class MultiviewApp {
       void this.#show(sourceId)
       this.#place(preset([sourceId]))
     } else {
-      const rect = this.#savedSpot(sourceId) ?? freeSpot(this.#layout)
-      if (!rect) return
+      const rect = this.#savedRect(sourceId) ?? freeSpot(this.#layout) ?? leastCoveredSpot(this.#layout)
       this.#touched = true
       void this.#show(sourceId)
       this.#place(new Map(this.#layout).set(sourceId, rect))
@@ -215,14 +215,14 @@ export class MultiviewApp {
   }
 
   /**
-   * Moves or resizes the view of `sourceId` to `rect`. A rect outside the grid, below 2×2 or over
-   * another view is refused: the player goes back to the current layout. An accepted rect is saved
-   * and applies the view's new choice when it changed.
+   * Moves or resizes the view of `sourceId` to `rect`. A rect outside the grid or below 2×2 is
+   * refused: the player goes back to the current layout. Overlap is allowed. An accepted rect is
+   * saved and applies the view's new choice when it changed.
    */
   request(sourceId: string, rect: Rect): void {
     const view = this.#views.get(sourceId)
     if (!view) return
-    if (!canPlace(this.#layout, sourceId, rect)) {
+    if (!isValid(rect)) {
       this.#deps.player.setLayout(this.#layout)
       return
     }
@@ -364,10 +364,10 @@ export class MultiviewApp {
       if (previous.has(sourceId) && !this.#announced.includes(sourceId)) view.markLeft()
     }
     if (this.#touched) {
-      // A source that returns takes its saved place when it is free; no view moves
+      // A source that returns takes its saved place, even over other views; no view moves
       for (const id of this.#announced) {
         if (previous.has(id) || this.#views.has(id) || this.#views.size >= MAX_VIEWS) continue
-        const rect = this.#savedSpot(id)
+        const rect = this.#savedRect(id)
         if (!rect) continue
         void this.#show(id)
         this.#place(new Map(this.#layout).set(id, rect))
@@ -488,13 +488,13 @@ export class MultiviewApp {
     if (storage) saveLayout(storage, layoutKey(this.#config.prefix), this.#layout)
   }
 
-  /** The saved place of `sourceId`, when the layout has room for it as it is. */
-  #savedSpot(sourceId: string): Rect | undefined {
+  /** The valid saved place of `sourceId`. */
+  #savedRect(sourceId: string): Rect | undefined {
     const { storage } = this.#deps
     if (!storage) return undefined
     try {
       const rect = savedRect(storage, layoutKey(this.#config.prefix), sourceId)
-      return rect && canPlace(this.#layout, sourceId, rect) ? rect : undefined
+      return rect
     } catch (error) {
       logger.warn(LOG, 'the saved layout could not be read', error)
       return undefined
@@ -514,6 +514,6 @@ export class MultiviewApp {
 
   #updateAvailable(): void {
     const ids = this.#announced.filter((id) => !this.#views.has(id))
-    this.#deps.player.setAvailable(ids, this.#views.size >= MAX_VIEWS, freeSpot(this.#layout) === undefined)
+    this.#deps.player.setAvailable(ids, this.#views.size >= MAX_VIEWS)
   }
 }
