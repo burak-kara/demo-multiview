@@ -15,7 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
-import { type ArrowKey, COLUMNS, dragged, keyed, type Layout, MAX_VIEWS, type Rect, ROWS } from '../grid'
+import { type ArrowKey, COLUMNS, dragged, keyed, type Layout, MAX_VIEWS, type Rect, ROWS, stackOrder } from '../grid'
 import type { MvView } from './mv_view'
 
 const LOG = 'MvPlayer'
@@ -65,8 +65,11 @@ function element<K extends keyof HTMLElementTagNameMap>(
 
 /**
  * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
- * elements in a 12×6 grid (the CSS makes the host a grid; the player sets only `grid-area` on
- * the views and the outline, and the `bottom-row` attribute on the views), the control bar, and the empty and error overlays.
+ * elements in a 12×6 grid (the CSS makes the host a grid; the player sets `grid-area`, `z-index`
+ * and the `bottom-row` attribute on the views, and `grid-area` on the outline), the control bar, and the empty and error
+ * overlays. Views may overlap: the smaller one is on top; of equal ones, the one moved last (a
+ * change of its rect between two `setLayout` calls, or its first place). `z-index` is the rank
+ * in that order, 1 to `MAX_VIEWS`.
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
  * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
@@ -88,6 +91,9 @@ function element<K extends keyof HTMLElementTagNameMap>(
 export class MvPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
   #layout: Layout = new Map()
+  /** Ids of the placed views, from the least to the most recently moved. Not saved. */
+  #recency: string[] = []
+  #stack: readonly string[] = []
   #selected: string | undefined
   #press: Press | undefined
   #available: readonly string[] = []
@@ -184,6 +190,7 @@ export class MvPlayer extends HTMLElement {
     entry.view.removeEventListener('removerequest', entry.onRemove)
     entry.view.remove()
     this.#views.delete(sourceId)
+    this.#recency = this.#recency.filter((id) => id !== sourceId)
     if (this.#press?.sourceId === sourceId) {
       this.#press = undefined
       this.#outline.hidden = true
@@ -191,9 +198,16 @@ export class MvPlayer extends HTMLElement {
     if (this.#selected === sourceId) this.select(undefined)
   }
 
-  /** Places each view by `grid-area`. No view is created, moved in the DOM or re-parented. */
+  /** Places each view by `grid-area` and `z-index`. No view is created, moved in the DOM or re-parented. */
   setLayout(layout: Layout): void {
+    for (const [id, rect] of layout) {
+      const old = this.#layout.get(id)
+      if (old && same(old, rect)) continue
+      this.#recency = [...this.#recency.filter((other) => other !== id), id]
+    }
+    this.#recency = this.#recency.filter((id) => layout.has(id))
     this.#layout = new Map(layout)
+    this.#stack = stackOrder(this.#layout, this.#recency)
     for (const sourceId of this.#views.keys()) this.#place(sourceId)
   }
 
@@ -398,8 +412,13 @@ export class MvPlayer extends HTMLElement {
     const view = this.#views.get(sourceId)?.view
     const rect = this.#layout.get(sourceId)
     if (!view) return
-    if (rect) view.style.setProperty('grid-area', gridArea(rect))
-    else view.style.removeProperty('grid-area')
+    if (rect) {
+      view.style.setProperty('grid-area', gridArea(rect))
+      view.style.setProperty('z-index', String(this.#stack.indexOf(sourceId) + 1))
+    } else {
+      view.style.removeProperty('grid-area')
+      view.style.removeProperty('z-index')
+    }
     view.toggleAttribute('bottom-row', rect !== undefined && rect.y + rect.h === ROWS)
   }
 
