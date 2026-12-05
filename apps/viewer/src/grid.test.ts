@@ -15,7 +15,17 @@
  */
 
 import { expect, test } from 'vitest'
-import { canPlace, dragged, freeSpot, keyed, leastCoveredSpot, preset, stackOrder, type Rect } from './grid'
+import {
+  canPlace,
+  coveredParts,
+  dragged,
+  freeSpot,
+  keyed,
+  leastCoveredSpot,
+  preset,
+  stackOrder,
+  type Rect,
+} from './grid'
 
 const r = (x: number, y: number, w: number, h: number): Rect => ({ x, y, w, h })
 
@@ -98,4 +108,30 @@ test('stackOrder puts ids missing from recency below, larger first', () => {
   ])
   expect(stackOrder(layout, [])).toEqual(['big', 'small'])
   expect(stackOrder(layout, ['big'])).toEqual(['small', 'big'])
+})
+
+test('coveredParts of two disjoint rects is empty', () => {
+  const layout = new Map([
+    ['a', r(0, 0, 4, 2)],
+    ['b', r(4, 0, 4, 2)],
+  ])
+  expect(coveredParts(layout, ['a', 'b'], 'a')).toEqual([])
+})
+
+test('coveredParts gives the cells of the view that a view above it covers', () => {
+  const layout = new Map([
+    ['big', r(0, 0, 8, 4)],
+    ['small', r(2, 1, 4, 2)],
+  ])
+  expect(coveredParts(layout, ['small', 'big'], 'small')).toEqual([r(2, 1, 4, 2)])
+})
+
+test('coveredParts ignores views above that do not overlap and views below', () => {
+  const layout = new Map([
+    ['below', r(0, 0, 12, 6)],
+    ['id', r(0, 0, 6, 4)],
+    ['apart', r(8, 0, 4, 2)],
+    ['over', r(4, 2, 4, 2)],
+  ])
+  expect(coveredParts(layout, ['below', 'id', 'apart', 'over'], 'id')).toEqual([r(4, 2, 2, 2)])
 })
