@@ -39,7 +39,12 @@ const isRemoveKey = (key: string): boolean => key === 'Delete' || key === 'Backs
 /** The keys the player handles; each one shows the control bar (Tab does too, see `#onKey`). */
 const isHandledKey = (key: string): boolean => isSelectKey(key) || isRemoveKey(key) || key === 'Escape' || isArrow(key)
 
-const gridArea = ({ x, y, w, h }: Rect): string => `${y + 1} / ${x + 1} / span ${h} / span ${w}`
+/** The box in grid cells as unitless custom properties; the CSS turns them into a position it can animate. */
+const setBox = (element: HTMLElement, { x, y, w, h }: Rect): void => {
+  for (const [property, value] of [['--x', x], ['--y', y], ['--w', w], ['--h', h]] as const) {
+    element.style.setProperty(property, String(value))
+  }
+}
 
 const same = (a: Rect, b: Rect): boolean => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
 
@@ -77,8 +82,8 @@ function iconButton(className: string, label: string, node: IconNode): HTMLButto
 
 /**
  * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
- * elements in a 12×6 grid (the CSS makes the host a grid; the player sets `grid-area`, `z-index`
- * and the `bottom-row` attribute on the views, and `grid-area` on the outline), the control bar,
+ * elements in a 12×6 grid (the CSS makes the host a grid; the player sets the box (`--x --y --w --h`, in cells),
+ * `z-index` and the `bottom-row` attribute on the views, and the box on the outline), the control bar,
  * and the empty and error overlays. Views may overlap: the smaller one is on top; of equal ones,
  * the one moved last (a change of its rect between two `setLayout` calls, or its first place).
  * `z-index` is the rank in that order, 1 to `MAX_VIEWS`.
@@ -88,7 +93,7 @@ function iconButton(className: string, label: string, node: IconNode): HTMLButto
  * `removerequest {sourceId}`, `addrequest {sourceId}`, `viewselect {sourceId}`,
  * `resetrequest`, `retryrequest`.
  *
- * Moving or resizing a view only changes its `grid-area`; its element and canvas stay. Keys 1–6
+ * Moving or resizing a view only changes its box; its element and canvas stay. Keys 1–6
  * select the views in the order of the layout given to `setLayout`.
  *
  * Children, by class: `controls` (with `live`, `delay`, `badges`, `reset`, `add`, `add-menu`,
@@ -211,7 +216,7 @@ export class MvPlayer extends HTMLElement {
     if (this.#selected === sourceId) this.select(undefined)
   }
 
-  /** Places each view by `grid-area` and `z-index`. No view is created, moved in the DOM or re-parented. */
+  /** Places each view by its box and `z-index`; a view without a rect is hidden. No view is created, moved in the DOM or re-parented. */
   setLayout(layout: Layout): void {
     for (const [id, rect] of layout) {
       const old = this.#layout.get(id)
@@ -416,10 +421,12 @@ export class MvPlayer extends HTMLElement {
     const rect = this.#layout.get(sourceId)
     if (!view) return
     if (rect) {
-      view.style.setProperty('grid-area', gridArea(rect))
+      setBox(view, rect)
+      view.hidden = false
       view.style.setProperty('z-index', String(this.#stack.indexOf(sourceId) + 1))
     } else {
-      view.style.removeProperty('grid-area')
+      for (const property of ['--x', '--y', '--w', '--h']) view.style.removeProperty(property)
+      view.hidden = true
       view.style.removeProperty('z-index')
     }
     view.toggleAttribute('bottom-row', rect !== undefined && rect.y + rect.h === ROWS)
@@ -489,7 +496,7 @@ export class MvPlayer extends HTMLElement {
     const dy = event.clientY - press.startY
     if (!press.dragging && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
     press.dragging = true
-    this.#outline.style.setProperty('grid-area', gridArea(this.#preview(press, dx, dy)))
+    setBox(this.#outline, this.#preview(press, dx, dy))
     this.#outline.hidden = false
   }
 
