@@ -113,7 +113,7 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   skips cancelled and finished subscriptions, but a subscription that the player is cancelling
   at that moment cannot be detected. All views then reconnect.
 - **One render group per catalog.** The player plays only the first render group of a catalog,
-  so each camera has its own namespace and catalog.
+  so each source has its own namespace and catalog.
 - **Old rendition overlaps the new one.** On a rendition switch, the old rendition stops only
   after the new one plays (the relay ends it with PUBLISH_DONE). There is a short overlap: the
   old rendition ends at a group boundary after the new one starts, so the view receives both.
