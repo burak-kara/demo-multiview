@@ -442,8 +442,9 @@ mv-player .controls {
 }
 
 /* Idle: the bar (and its open menu) fades out as in the Video.js skin, then turns `visibility:
-   hidden` so its buttons leave the tab order. The player sets `controls-idle` (3 s without
-   activity); the transition is off under `prefers-reduced-motion` (block at the end). */
+   hidden` so its buttons leave the tab order. The resize handles hide the same way. The player
+   sets `controls-idle` (3 s without activity); the transition is off under
+   `prefers-reduced-motion` (block at the end). */
 mv-player[controls-idle] .controls {
   visibility: hidden;
   opacity: 0;
@@ -456,7 +457,7 @@ mv-player[controls-idle] .controls > * {
   pointer-events: none;
 }
 
-/* The resize handles follow the bar: the same fade, then out of the pointer's reach. */
+/* The resize handles: the bar's idle rule. */
 mv-player[controls-idle] mv-view .resize-handle {
   visibility: hidden;
   opacity: 0;
