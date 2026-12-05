@@ -61,7 +61,8 @@ function twoViews(): { element: MvPlayer; a: MvView; b: MvView } {
   return { element, a, b }
 }
 
-const gridArea = (element: HTMLElement): string => element.style.getPropertyValue('grid-area')
+const box = (element: HTMLElement): string =>
+  ['--x', '--y', '--w', '--h'].map((property) => element.style.getPropertyValue(property)).join(' ')
 
 test('mv-player is defined once, takes focus and holds the control bar', () => {
   const element = player()
@@ -87,7 +88,18 @@ test('views on the last row are marked bottom-row', () => {
   expect(b.hasAttribute('bottom-row')).toBe(true)
 })
 
-test('setLayout places views by grid-area and keeps the same elements', () => {
+test('a view without a rect is hidden and has no box', () => {
+  const element = player()
+  const a = view('cam-1')
+  element.addView(a, 'cam-1')
+  expect(a.hidden).toBe(true)
+  expect(box(a)).toBe('   ')
+
+  element.setLayout(new Map([['cam-1', { x: 0, y: 0, w: 6, h: 6 }]]))
+  expect(a.hidden).toBe(false)
+})
+
+test('setLayout places views by box and keeps the same elements', () => {
   const element = player()
   const a = view('cam-1')
   const b = view('cam-2')
@@ -99,8 +111,8 @@ test('setLayout places views by grid-area and keeps the same elements', () => {
     ['cam-2', { x: 8, y: 0, w: 4, h: 2 }],
   ])
   element.setLayout(first)
-  expect(gridArea(a)).toBe('1 / 1 / span 4 / span 8')
-  expect(gridArea(b)).toBe('1 / 9 / span 2 / span 4')
+  expect(box(a)).toBe('0 0 8 4')
+  expect(box(b)).toBe('8 0 4 2')
 
   element.setLayout(
     new Map([
@@ -109,8 +121,8 @@ test('setLayout places views by grid-area and keeps the same elements', () => {
     ]),
   )
 
-  expect(gridArea(a)).toBe('1 / 9 / span 2 / span 4')
-  expect(gridArea(b)).toBe('1 / 1 / span 4 / span 8')
+  expect(box(a)).toBe('8 0 4 2')
+  expect(box(b)).toBe('0 0 8 4')
   expect([...element.querySelectorAll('mv-view')]).toEqual([a, b])
   expect(a.canvas).toBe(canvasA)
   expect(a.querySelector('canvas')).toBe(canvasA)
@@ -381,13 +393,13 @@ test('dragging a view body previews whole cells and requests once on release', (
   expect(outline.hasAttribute('hidden')).toBe(true)
   pointer(a, 'pointermove', 190, 100) // 90 px = 0.9 cell, rounds to 1
   expect(outline.hasAttribute('hidden')).toBe(false)
-  expect(gridArea(outline)).toBe('1 / 2 / span 6 / span 6')
+  expect(box(outline)).toBe('1 0 6 6')
   expect(layouts).toHaveLength(0)
   pointer(a, 'pointerup', 190, 100)
 
   expect(layouts).toEqual([{ sourceId: 'cam-1', rect: { x: 1, y: 0, w: 6, h: 6 } }])
   expect(outline.hasAttribute('hidden')).toBe(true)
-  expect(gridArea(a)).toBe('1 / 1 / span 6 / span 6') // the app, not the player, applies it
+  expect(box(a)).toBe('0 0 6 6') // the app, not the player, applies it
 })
 
 test('dragging the handle resizes; a click without a drag selects', () => {
