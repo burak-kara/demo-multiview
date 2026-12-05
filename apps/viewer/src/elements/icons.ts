@@ -16,7 +16,7 @@
 
 import { createElement, type IconNode } from 'lucide'
 
-export { Plus, RotateCcw, Tag, X } from 'lucide'
+export { MoveDiagonal2, Plus, RotateCcw, Tag, X } from 'lucide'
 
 /**
  * The Video.js 10.3.0 default skin's fullscreen icons (Apache-2.0), as the MOQtail player's control
