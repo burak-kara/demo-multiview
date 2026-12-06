@@ -15,7 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
-import { renderFacts, type HeaderFacts } from '../shell/facts'
+import { CONNECTING, type HeaderFacts, NO_SESSIONS, sessionsText, type SessionStatus } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { shareLink, streamNamespace } from '../shell/session'
 import { Check, Copy, ExternalLink, icon, Plus } from '../watch/elements/icons'
@@ -63,7 +63,7 @@ const STAGE = `
       <div class="cards">
         <button type="button" class="add-card"><span>Add stream</span></button>
       </div>
-      <p class="note">Live cards show frames encoded per second, dropped frames and the encoder queue. High values mean the CPU cannot keep up; a slow network does not show here.</p>
+      <p class="note">Live cards show frames encoded per second, dropped frames and the encoder queue. A frame rate below the source's, dropped frames or a growing queue mean the CPU cannot keep up; a slow network does not show here.</p>
     </section>
   </div>`
 
@@ -80,38 +80,32 @@ interface Parts {
   add: HTMLButtonElement
 }
 
-/** What the header's session count says on Publish. */
-export interface PublishSessions {
-  text: string
-  /** `ok`: the worker's connection is up; `connecting`: a stream is starting; `idle`: no stream. */
-  state: 'ok' | 'connecting' | 'idle'
-}
-
 /**
  * The header's session count on Publish: the page owns at most one connection, the publish
- * worker's. It is up while a card is live, and on its way while a card is starting.
+ * worker's. It is up (`ok`) while a card is live, on its way (`connecting`) while a card is
+ * starting, and else {@link NO_SESSIONS}.
  */
-export function publishSessions(cards: readonly StreamCard[]): PublishSessions {
-  if (cards.some((card) => card.state === 'live')) return { text: '1 WebTransport session', state: 'ok' }
-  if (cards.some((card) => card.state === 'starting')) return { text: 'connecting…', state: 'connecting' }
-  return { text: '0 WebTransport sessions', state: 'idle' }
+export function publishSessions(cards: readonly StreamCard[]): SessionStatus {
+  if (cards.some((card) => card.state === 'live')) return { text: sessionsText(1), state: 'ok' }
+  if (cards.some((card) => card.state === 'starting')) return { text: CONNECTING, state: 'connecting' }
+  return NO_SESSIONS
 }
 
 /**
  * The Publish page: it shows the {@link PublishService} of the page load and sends it the
  * visitor's commands. It opens with one draft card when the service has none. The relay field is
  * read-only while a stream is starting or live (the worker holds a connection to it). The share
- * link names the live channels; without one, Copy and Open are disabled. The header facts name the
+ * link names the live channels; without one, Copy and Open are disabled. The header bar names the
  * own session, the publish worker's connection ({@link publishSessions}) and the service's relay.
  *
- * `unmount` stops following the service and empties both elements; the streams keep running, so
+ * `unmount` stops following the service and empties the page slot; the streams keep running, so
  * publishing continues on Watch.
  */
 export class PublishPage implements Page {
   readonly #service: PublishService
   readonly #cards = new Map<number, MvStreamCard>()
   #root: HTMLElement | undefined
-  #facts: HTMLElement | undefined
+  /** The header bar, from `mount` to the start of `unmount`. */
   #header: HeaderFacts | undefined
   #parts: Parts | undefined
   #cameras: readonly CameraInfo[] = []
@@ -125,10 +119,11 @@ export class PublishPage implements Page {
     this.#service = service
   }
 
-  mount(root: HTMLElement, facts: HTMLElement): void {
+  mount(root: HTMLElement, header: HeaderFacts): void {
     this.#root = root
-    this.#facts = facts
-    this.#header = renderFacts(facts, { id: this.#service.session, own: true }, this.#service.relayUrl)
+    this.#header = header
+    // No action: a `Watch mine` that Watch left goes; `#render` sets the relay and the count
+    header.setSession({ id: this.#service.session, own: true })
     root.replaceChildren(fragment(STAGE))
     const parts = partsOf(root)
     this.#parts = parts
@@ -148,6 +143,7 @@ export class PublishPage implements Page {
   }
 
   async unmount(): Promise<void> {
+    this.#header = undefined
     this.#service.off('change', this.#render)
     this.#service.off('stats', this.#onStats)
     this.#listeners?.abort()
@@ -155,8 +151,7 @@ export class PublishPage implements Page {
     clearTimeout(this.#copied)
     this.#cards.clear()
     this.#root?.replaceChildren()
-    this.#facts?.replaceChildren()
-    this.#root = this.#facts = this.#header = this.#parts = undefined
+    this.#root = this.#parts = undefined
   }
 
   #listen(parts: Parts, signal: AbortSignal): void {
@@ -205,8 +200,7 @@ export class PublishPage implements Page {
     const { table } = service
 
     header.setRelay(service.relayUrl)
-    const sessions = publishSessions(table.cards)
-    header.setSessions(sessions.text, sessions.state)
+    header.setSessions(publishSessions(table.cards))
 
     if (parts.relay !== document.activeElement) parts.relay.value = service.relayUrl
     parts.relay.readOnly = service.connected

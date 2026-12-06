@@ -14,21 +14,14 @@
  * limitations under the License.
  */
 
-/** What the header shows for the session count. */
-export interface SessionStatus {
-  text: string
-  /** `ok`: the expected single session; `warning`: not one; `connecting`: no client yet. */
-  state: 'connecting' | 'ok' | 'warning'
-}
+import { CONNECTING, sessionsText, type SessionStatus } from '../shell/facts'
 
 /**
- * The header's session count. One shared session is the expectation; 0 is only a warning once a
- * client was seen (`seenClient`), as before the first one the viewer is still connecting.
+ * The header's session count on Watch. One shared session is the expectation (`ok`); any other
+ * count is a `warning`, except 0 before a client was seen (`seenClient`): the viewer is then still
+ * connecting.
  */
 export function sessionStatus(count: number, seenClient: boolean): SessionStatus {
-  if (count === 0 && !seenClient) return { text: 'connecting…', state: 'connecting' }
-  return {
-    text: `${count} WebTransport session${count === 1 ? '' : 's'}`,
-    state: count === 1 ? 'ok' : 'warning',
-  }
+  if (count === 0 && !seenClient) return { text: CONNECTING, state: 'connecting' }
+  return { text: sessionsText(count), state: count === 1 ? 'ok' : 'warning' }
 }

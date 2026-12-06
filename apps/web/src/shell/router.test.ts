@@ -16,12 +16,15 @@
 
 import { Window } from 'happy-dom'
 import { expect, test } from 'vitest'
+import type { HeaderFacts } from './facts'
 import { type Page, Router } from './router'
 import type { Route } from './routes'
 
 /** A page that records its calls in `calls`; its unmount waits for `release` when one is set. */
 class FakePage implements Page {
   release: Promise<void> | undefined
+  /** The header `mount` was given. */
+  header: HeaderFacts | undefined
 
   constructor(
     readonly route: Route,
@@ -30,8 +33,9 @@ class FakePage implements Page {
     readonly url: string,
   ) {}
 
-  mount(root: HTMLElement): void {
+  mount(root: HTMLElement, header: HeaderFacts): void {
     this.calls.push(`mount ${this.route}`)
+    this.header = header
     root.replaceChildren(this.route)
   }
 
@@ -48,9 +52,9 @@ function rig(path: string) {
   const { document, location, history } = win
   document.body.innerHTML = `
     <nav><a href="/" data-route="watch">Watch</a><a href="/publish" data-route="publish">Publish</a></nav>
-    <div id="facts"></div><main id="root"></main>`
+    <main id="root"></main>`
   const root = document.getElementById('root')!
-  const facts = document.getElementById('facts')!
+  const header: HeaderFacts = { setSession() {}, setRelay() {}, setSessions() {} }
   const calls: string[] = []
   const made: FakePage[] = []
   const factory = (route: Route) => () => {
@@ -58,18 +62,19 @@ function rig(path: string) {
     made.push(page)
     return page
   }
-  const router = new Router({ watch: factory('watch'), publish: factory('publish') }, root, facts, location, history)
+  const router = new Router({ watch: factory('watch'), publish: factory('publish') }, root, header, location, history)
   const tab = (route: Route) => document.querySelector<HTMLAnchorElement>(`a[data-route="${route}"]`)!
-  return { win, router, root, calls, made, tab }
+  return { win, router, root, header, calls, made, tab }
 }
 
 /** Lets queued page changes run. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 test('start mounts the page of the path and marks its tab', () => {
-  const { router, calls, tab } = rig('/publish?session=3f9a1c02&sources=a')
+  const { router, calls, made, header, tab } = rig('/publish?session=3f9a1c02&sources=a')
   router.start()
   expect(calls).toEqual(['mount publish'])
+  expect(made[0]!.header).toBe(header)
   expect(tab('publish').getAttribute('aria-current')).toBe('page')
   expect(tab('watch').hasAttribute('aria-current')).toBe(false)
 })
@@ -86,6 +91,7 @@ test('go unmounts the old page before it mounts the next, and pushes the tab URL
   release()
   await going
   expect(calls).toEqual(['mount watch', 'unmount watch', 'unmounted watch', 'mount publish'])
+  expect(made[1]!.header).toBe(made[0]!.header)
   expect(`${win.location.pathname}${win.location.search}`).toBe('/publish?session=3f9a1c02&sources=cam-1')
   // The factory runs after the push: the new page reads the new URL
   expect(made[1]!.url).toBe('/publish?session=3f9a1c02&sources=cam-1')

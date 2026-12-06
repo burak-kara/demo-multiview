@@ -17,50 +17,89 @@
 /** The ALPN of the MOQT draft that the app speaks. */
 export const ALPN = 'moqt-22'
 
+/** The session count while a connection is on its way. */
+export const CONNECTING = 'connecting…'
+
 /** What the session count is: `ok` and `warning` mark the item; `connecting` and `idle` do not. */
 export type SessionsState = 'ok' | 'warning' | 'connecting' | 'idle'
 
+/** What the header shows for the session count. */
+export interface SessionStatus {
+  readonly text: string
+  readonly state: SessionsState
+}
+
+/** `count` WebTransport sessions, in the words both pages use. */
+export function sessionsText(count: number): string {
+  return `${count} WebTransport session${count === 1 ? '' : 's'}`
+}
+
+/** No connection: `0 WebTransport sessions`, not marked. */
+export const NO_SESSIONS: SessionStatus = { text: sessionsText(0), state: 'idle' }
+
 /**
- * The header facts of a page, as {@link renderFacts} made them. Its setters write to the items it
- * made, never to what the facts element holds later.
+ * The header bar, as {@link renderFacts} made it. The page that is shown sets every value in its
+ * `mount` and writes nothing from the start of its `unmount`.
  */
 export interface HeaderFacts {
-  /** The item that names the session; a page can append its own controls to it. */
-  readonly watched: HTMLElement
+  /**
+   * Names the session: `Your session <id>` or `Shared session <id>`, then `action` when given. It
+   * replaces the previous session and action.
+   */
+  setSession(session: { id: string; own: boolean }, action?: HTMLElement): void
   /** Shows the host of `url` as the relay. */
   setRelay(url: string): void
-  /** Shows `text` as the session count, marked as `state` says. */
-  setSessions(text: string, state: SessionsState): void
+  /** Shows the session count, marked as its state says. */
+  setSessions(status: SessionStatus): void
 }
 
 /**
- * Replaces the children of `facts` with the session facts: `Your session <id>` or
- * `Shared session <id>` · the WebTransport session count · the ALPN · the relay host.
+ * Replaces the children of `facts` with the header bar: the session · the WebTransport session
+ * count · the ALPN · the relay host, then the switching-mode chips. The session is empty, the
+ * count is {@link NO_SESSIONS} and the relay is `–` until a page sets them.
  */
-export function renderFacts(facts: HTMLElement, session: { id: string; own: boolean }, relayUrl: string): HeaderFacts {
+export function renderFacts(facts: HTMLElement): HeaderFacts {
+  const doc = facts.ownerDocument
+  const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') => {
+    const node = doc.createElement(tag)
+    if (className !== '') node.className = className
+    node.textContent = text
+    return node
+  }
+
   const list = element('ul', 'facts')
   list.setAttribute('aria-label', 'Session')
-
   const watched = element('li', 'watched')
-  watched.append(`${session.own ? 'Your' : 'Shared'} session `, element('span', 'mono', session.id))
-  const sessions = element('li', 'sessions', 'WebTransport sessions: –')
-  const relayHost = element('span', 'mono relay-host', hostOf(relayUrl))
+  const sessions = element('li', 'sessions')
+  const relayHost = element('span', 'mono relay-host', '–')
   const relay = element('li')
   relay.append('relay ', relayHost)
-
   list.append(watched, sessions, element('li', 'mono', ALPN), relay)
-  facts.replaceChildren(list)
-  return {
-    watched,
+
+  const chips = element('ul', 'chips')
+  chips.setAttribute('aria-label', 'Switching mode')
+  const later = element('li', 'chip chip-off', 'SSTS (WIP)')
+  later.title = 'later'
+  chips.append(element('li', 'chip chip-on', 'SWITCH_FROM'), later)
+
+  const header: HeaderFacts = {
+    setSession({ id, own }, action) {
+      watched.replaceChildren(`${own ? 'Your' : 'Shared'} session `, element('span', 'mono', id))
+      if (action !== undefined) watched.append(action)
+    },
     setRelay(url) {
       relayHost.textContent = hostOf(url)
     },
-    setSessions(text, state) {
+    setSessions({ text, state }) {
       sessions.textContent = text
       sessions.classList.toggle('ok', state === 'ok')
       sessions.classList.toggle('warning', state === 'warning')
     },
   }
+  header.setSessions(NO_SESSIONS)
+  // The chips come last: their `margin-inline-start: auto` pushes them to the end of the header
+  facts.replaceChildren(list, chips)
+  return header
 }
 
 /** The host and port of the relay URL, or the URL itself when it has none. */
@@ -70,12 +109,4 @@ export function hostOf(url: string): string {
   } catch {
     return url
   }
-}
-
-/** A new `tag` element with the classes of `className` and the text `text`. */
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  if (className !== '') node.className = className
-  node.textContent = text
-  return node
 }

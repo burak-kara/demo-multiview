@@ -16,16 +16,19 @@
 
 import type { MOQtailPlayer } from 'moqtail/player'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { NO_SESSIONS, renderFacts, sessionsText } from '../shell/facts'
 import { EMPTY_TEXT, MultiviewApp } from './app'
 import { type WatchSettings, WatchPage } from './page'
 import { SourceView } from './source_view'
 import { FakeClient } from './testing'
 
+/** The page slot, and the header bar that the shell renders once into `facts`. */
 function rig() {
   const facts = document.createElement('div')
   const root = document.createElement('main')
   document.body.append(facts, root)
-  return { facts, root }
+  const header = renderFacts(facts)
+  return { facts, root, header }
 }
 
 /**
@@ -81,55 +84,108 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('mount builds the stage, the panels and the facts; unmount leaves root and facts empty', async () => {
-  const { root, facts } = rig()
+test('mount builds the stage and the panels and sets the bar; unmount empties root and leaves the bar', async () => {
+  const { root, facts, header } = rig()
   // A session without sources: the app starts, and no view (no real player) is made
   const page = new WatchPage(settings({ relayUrl: 'moqt://relay.example:4433', search: '?session=3f9a1c02' }).value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(root.querySelector('mv-player')).not.toBeNull()
   expect(root.querySelector('mv-timeline')).not.toBeNull()
   expect(root.querySelector('mv-wire-log')).not.toBeNull()
+  expect(facts.textContent).toContain('Your session 3f9a1c02')
   expect(facts.textContent).toContain('moqt-22')
-  expect(facts.textContent).toContain('relay.example:4433')
-  expect(facts.textContent).toContain('SWITCH_FROM')
-  expect(facts.textContent).toContain('SSTS')
-  // No view yet, so no client to count
-  expect(facts.querySelector('.sessions')?.textContent).toBe('WebTransport sessions: –')
+  expect(facts.querySelector('.relay-host')?.textContent).toBe('relay.example:4433')
+  expect(facts.querySelectorAll('ul.chips')).toHaveLength(1)
 
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
-  expect(facts.childNodes).toHaveLength(0)
+  expect(facts.textContent).toContain('SWITCH_FROM')
 })
 
-test('the own session with no live channel shows the empty text, and unmount still empties both', async () => {
-  const { root, facts } = rig()
+test('before any count, the bar shows 0 WebTransport sessions, not marked', async () => {
+  const { root, facts, header } = rig()
+  // A count left by the page shown before
+  header.setSessions({ text: sessionsText(2), state: 'warning' })
+  const page = new WatchPage(settings({ search: '?session=7b20e4d1' }).value)
+  page.mount(root, header)
+  const sessions = facts.querySelector('.sessions')!
+  const unmarked = () => {
+    expect(sessions.textContent).toBe('0 WebTransport sessions')
+    expect(sessions.classList.contains('ok')).toBe(false)
+    expect(sessions.classList.contains('warning')).toBe(false)
+  }
+  unmarked()
+  // No view, so the app reports no count
+  await settle()
+  unmarked()
+  await page.unmount()
+})
+
+test('a count reported once unmount started does not reach the bar', async () => {
+  // One view whose player hands out `client`, and an app whose stop waits for `release`
+  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
+  let client: FakeClient | undefined
+  const listeners: ((client: FakeClient) => void)[] = []
+  const player = {
+    get client() {
+      return client
+    },
+    on: (_event: string, listener: (client: FakeClient) => void) => listeners.push(listener),
+    off() {},
+  }
+  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue(player as unknown as MOQtailPlayer)
+  let release!: () => void
+  vi.spyOn(MultiviewApp.prototype, 'stop').mockReturnValue(new Promise<void>((resolve) => (release = resolve)))
+  const connect = (next: FakeClient | undefined) => {
+    client = next
+    listeners.forEach((listener) => listener(next ?? new FakeClient()))
+  }
+  const { root, facts, header } = rig()
+  const sessions = facts.querySelector('.sessions')!
+  const page = new WatchPage(settings({ liveChannels: () => ['news'] }).value)
+  page.mount(root, header)
+  expect(sessions.textContent).toBe('connecting…')
+  connect(new FakeClient())
+  expect(sessions.textContent).toBe('1 WebTransport session')
+
+  const unmounting = page.unmount()
+  // The next page sets the bar while the app still stops; then the client closes
+  header.setSessions(NO_SESSIONS)
+  connect(undefined)
+  expect(sessions.textContent).toBe('0 WebTransport sessions')
+  expect(sessions.classList.contains('warning')).toBe(false)
+  release()
+  await unmounting
+})
+
+test('the own session with no live channel shows the empty text, and unmount still empties root', async () => {
+  const { root, header } = rig()
   const page = new WatchPage(settings().value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(root.querySelector('mv-player')?.textContent).toContain(EMPTY_TEXT)
   expect(EMPTY_TEXT).toBe('No stream in this session yet. Start one on the Publish tab, or open a share link.')
 
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
-  expect(facts.childNodes).toHaveLength(0)
 })
 
 test('the own session without ?sources= starts with the live channels', async () => {
   // Views that never connect: their start stays pending, and their player is a stand-in
   vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
   vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue({ on() {}, off() {} } as unknown as MOQtailPlayer)
-  const { root, facts } = rig()
+  const { root, header } = rig()
   const page = new WatchPage(settings({ liveChannels: () => ['news', 'quiz'] }).value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect([...root.querySelectorAll('mv-view')].map((view) => view.label)).toEqual(['news', 'quiz'])
   await page.unmount()
 })
 
 test('own session, no views: a channel that goes live is added once', async () => {
   const add = vi.spyOn(MultiviewApp.prototype, 'add').mockImplementation(() => {})
-  const { root, facts } = rig()
+  const { root, header } = rig()
   const { value, fire, listeners } = settings()
   const page = new WatchPage(value)
-  page.mount(root, facts)
+  page.mount(root, header)
   fire('news')
   expect(add.mock.calls).toEqual([['news']])
   await page.unmount()
@@ -138,10 +194,10 @@ test('own session, no views: a channel that goes live is added once', async () =
 
 test('a shared session does not follow the own live channels', async () => {
   const add = vi.spyOn(MultiviewApp.prototype, 'add').mockImplementation(() => {})
-  const { root, facts } = rig()
+  const { root, header } = rig()
   const { value, fire, listeners } = settings({ search: '?session=7b20e4d1', liveChannels: () => ['news'] })
   const page = new WatchPage(value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(listeners.size).toBe(0)
   fire('quiz')
   expect(add).not.toHaveBeenCalled()
@@ -152,10 +208,10 @@ test('own session with a view shown: a channel that goes live is left to discove
   vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
   vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue({ on() {}, off() {} } as unknown as MOQtailPlayer)
   const add = vi.spyOn(MultiviewApp.prototype, 'add')
-  const { root, facts } = rig()
+  const { root, header } = rig()
   const { value, fire } = settings({ liveChannels: () => ['news'] })
   const page = new WatchPage(value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(root.querySelectorAll('mv-view')).toHaveLength(1)
   fire('quiz')
   expect(add).not.toHaveBeenCalled()
@@ -165,10 +221,10 @@ test('own session with a view shown: a channel that goes live is left to discove
 test('own session: a discovered channel that is not live is not shown; one that goes live after its NAMESPACE joins', async () => {
   const connect = connectable()
   const live = ['news']
-  const { root, facts } = rig()
+  const { root, header } = rig()
   const { value, fire } = settings({ liveChannels: () => live })
   const page = new WatchPage(value)
-  page.mount(root, facts)
+  page.mount(root, header)
   const client = await connect()
   // `old` stopped earlier: the relay still announces it (MOQtail finding #34)
   client.announce('multiview/3f9a1c02', 'news')
@@ -186,9 +242,9 @@ test('own session: a discovered channel that is not live is not shown; one that 
 
 test('a shared session shows every discovered channel', async () => {
   const connect = connectable()
-  const { root, facts } = rig()
+  const { root, header } = rig()
   const page = new WatchPage(settings({ search: '?session=7b20e4d1&sources=news', liveChannels: () => [] }).value)
-  page.mount(root, facts)
+  page.mount(root, header)
   const client = await connect()
   client.announce('multiview/7b20e4d1', 'news')
   client.announce('multiview/7b20e4d1', 'old')
@@ -202,19 +258,19 @@ const watchMineButton = (facts: HTMLElement) =>
   [...facts.querySelectorAll('button')].find((button) => button.textContent === 'Watch mine')
 
 test('the own session shows "Your session <id>" and no Watch mine', async () => {
-  const { root, facts } = rig()
+  const { root, facts, header } = rig()
   const page = new WatchPage(settings({ hasLiveStream: () => true }).value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(facts.textContent).toContain('Your session 3f9a1c02')
   expect(watchMineButton(facts)).toBeUndefined()
   await page.unmount()
 })
 
 test('a shared session with a live own stream shows "Shared session <id>" and Watch mine, which calls watchMine', async () => {
-  const { root, facts } = rig()
+  const { root, facts, header } = rig()
   const { value, watchMine } = settings({ search: '?session=7b20e4d1', hasLiveStream: () => true })
   const page = new WatchPage(value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(facts.textContent).toContain('Shared session 7b20e4d1')
   const button = watchMineButton(facts)
   expect(button).toBeDefined()
@@ -224,10 +280,23 @@ test('a shared session with a live own stream shows "Shared session <id>" and Wa
 })
 
 test('a shared session without a live own stream shows no Watch mine', async () => {
-  const { root, facts } = rig()
+  const { root, facts, header } = rig()
   const page = new WatchPage(settings({ search: '?session=7b20e4d1', hasLiveStream: () => false }).value)
-  page.mount(root, facts)
+  page.mount(root, header)
   expect(facts.textContent).toContain('Shared session 7b20e4d1')
   expect(watchMineButton(facts)).toBeUndefined()
   await page.unmount()
+})
+
+test('once unmount started, Watch mine does nothing', async () => {
+  const { root, facts, header } = rig()
+  const { value, watchMine } = settings({ search: '?session=7b20e4d1', hasLiveStream: () => true })
+  const page = new WatchPage(value)
+  page.mount(root, header)
+  const button = watchMineButton(facts)!
+  const unmounting = page.unmount()
+  // The button stays in the bar until the next page names its session
+  button.click()
+  await unmounting
+  expect(watchMine).not.toHaveBeenCalled()
 })
