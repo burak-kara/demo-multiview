@@ -13,12 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 import { expect, test } from 'vitest'
 import { buildCatalog } from './catalog'
+import { LADDERS } from './config'
 
 test('buildCatalog: MSF-01 LOC catalog, one renderGroup, renditions in one altGroup', () => {
-  const c = buildCatalog({ index: 2, name: 'cartoon' }, 'hevc')
+  const c = buildCatalog('news', LADDERS.camera)
   expect(c.version).toBe('draft-01')
   expect(c.tracks.map((t) => t.name)).toEqual(['high', 'low'])
   for (const t of c.tracks)
@@ -28,12 +28,18 @@ test('buildCatalog: MSF-01 LOC catalog, one renderGroup, renditions in one altGr
       isLive: true,
       renderGroup: 1,
       altGroup: 1,
-      label: 'cartoon',
-      codec: 'hvc1.1.6.L93.B0',
+      label: 'news',
+      codec: 'avc1.42e01f',
       framerate: 30,
       initRef: 'vcfg',
     })
   expect(c.tracks[0]).toMatchObject({ width: 1280, height: 720, bitrate: 2_000_000 })
   expect(c.tracks[1]).toMatchObject({ width: 320, height: 180, bitrate: 250_000 })
   expect(c.initDataList).toEqual([{ id: 'vcfg', type: 'object-property', data: '0d' }])
+})
+test('buildCatalog: the test ladder has three tracks at 10 fps', () => {
+  const c = buildCatalog('quiz', LADDERS.test)
+  expect(c.tracks.map((t) => t.name)).toEqual(['high', 'mid', 'low'])
+  for (const t of c.tracks) expect(t).toMatchObject({ framerate: 10, label: 'quiz' })
+  expect(c.tracks[1]).toMatchObject({ width: 640, height: 360, bitrate: 350_000 })
 })

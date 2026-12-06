@@ -17,15 +17,17 @@
 /// <reference lib="webworker" />
 import { MOQtailClient } from 'moqtail/client'
 import { streamNamespace } from '../shell/session'
-import { CameraBroadcast } from './broadcast'
-import { FRAMERATE, RENDITIONS, type CameraSpec, type CodecChoice } from './config'
+import { StreamBroadcast } from './broadcast'
+import { LADDERS } from './config'
 import { RenditionEncoder, type EncodedFrame } from './encoder'
-import { drawFrame } from './pattern'
+import { drawFrame, type PatternSpec } from './pattern'
 import type { FromWorker, ToWorker } from './protocol'
 
 /** An encoder skips a tick when more frames than this wait in its queue. */
 const MAX_ENCODE_QUEUE = 2
-const FRAME_MS = 1000 / FRAMERATE
+/** Until the publish page picks a kind per stream, every name is a test pattern. */
+const LADDER = LADDERS.test
+const FRAME_MS = 1000 / LADDER.framerate
 
 interface RenditionPipe {
   canvas: OffscreenCanvas
@@ -34,8 +36,8 @@ interface RenditionPipe {
 }
 
 interface Camera {
-  spec: CameraSpec
-  broadcast: CameraBroadcast
+  spec: PatternSpec
+  broadcast: StreamBroadcast
   pipes: RenditionPipe[]
   /** A key frame tick was skipped: the next encoded tick must be a key frame. */
   keyPending: boolean
@@ -53,11 +55,11 @@ let statsTimer: ReturnType<typeof setInterval> | undefined
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data
-  const run = message.type === 'start' ? start(message.relayUrl, message.session, message.names, message.codec) : stop()
+  const run = message.type === 'start' ? start(message.relayUrl, message.session, message.names) : stop()
   run.catch((e: unknown) => post({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
 }
 
-async function start(relayUrl: string, session: string, names: readonly string[], codec: CodecChoice): Promise<void> {
+async function start(relayUrl: string, session: string, names: readonly string[]): Promise<void> {
   await stop()
   post({ type: 'status', text: `connecting to ${relayUrl}` })
   client = new MOQtailClient({ url: relayUrl, enableDatagrams: false })
@@ -65,18 +67,18 @@ async function start(relayUrl: string, session: string, names: readonly string[]
 
   for (const [i, name] of names.entries()) {
     const spec = { index: i + 1, name }
-    const broadcast = new CameraBroadcast(client, spec, streamNamespace(session, name), codec)
+    const broadcast = new StreamBroadcast(client, streamNamespace(session, name), name, LADDER)
     await broadcast.start()
     const onFrame = (frame: EncodedFrame) => {
       framesEncoded++
       broadcast.push(frame)
     }
     const onError = (e: Error) => post({ type: 'error', message: `${spec.name}: ${e.message}` })
-    const pipes = RENDITIONS.map((r) => {
+    const pipes = LADDER.renditions.map((r) => {
       const canvas = new OffscreenCanvas(r.width, r.height)
       const ctx = canvas.getContext('2d')
       if (!ctx) throw new Error('no 2d context on OffscreenCanvas')
-      return { canvas, ctx, encoder: new RenditionEncoder(r, codec, onFrame, onError) }
+      return { canvas, ctx, encoder: new RenditionEncoder(r, LADDER, onFrame, onError) }
     })
     cameras.push({ spec, broadcast, pipes, keyPending: false })
   }
@@ -94,7 +96,7 @@ async function start(relayUrl: string, session: string, names: readonly string[]
     const encodeQueue = Math.max(0, ...cameras.flatMap((c) => c.pipes.map((p) => p.encoder.queueSize)))
     post({ type: 'stats', framesEncoded, encodeQueue, droppedFrames })
   }, 1000)
-  post({ type: 'status', text: `publishing ${names.join(', ')} with ${codec}` })
+  post({ type: 'status', text: `publishing ${names.join(', ')}` })
 }
 
 function encodeTick(): void {

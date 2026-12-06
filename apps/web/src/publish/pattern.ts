@@ -14,7 +14,11 @@
  * limitations under the License.
  */
 
-import type { CameraSpec } from './config'
+/** A test-pattern stream: `index` is its 1-based position in the list, and picks its colour. */
+export interface PatternSpec {
+  index: number
+  name: string
+}
 
 /** The pattern is laid out at 1280x720 and scaled to the canvas, so every rendition shows the same picture. */
 const LAYOUT_WIDTH = 1280
@@ -28,17 +32,17 @@ export function clockText(nowMs: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
 }
 
-/** Draws one frame of a camera's test pattern: its colour, a moving bar, its name, the frame number and the time. */
+/** Draws one frame of a stream's test pattern: its colour, a moving bar, its name, the frame number and the time. */
 export function drawFrame(
   ctx: OffscreenCanvasRenderingContext2D,
-  camera: CameraSpec,
+  spec: PatternSpec,
   frameIndex: number,
   nowMs: number,
 ): void {
   const { width, height } = ctx.canvas
   ctx.setTransform(width / LAYOUT_WIDTH, 0, 0, height / LAYOUT_HEIGHT, 0, 0)
 
-  const hue = HUES[(camera.index - 1) % HUES.length] ?? 0
+  const hue = HUES[(spec.index - 1) % HUES.length] ?? 0
   ctx.fillStyle = `hsl(${hue} 55% 28%)`
   ctx.fillRect(0, 0, LAYOUT_WIDTH, LAYOUT_HEIGHT)
 
@@ -49,7 +53,7 @@ export function drawFrame(
   ctx.fillStyle = '#fff'
   ctx.textBaseline = 'top'
   ctx.font = 'bold 120px system-ui, sans-serif'
-  ctx.fillText(camera.name, 60, 60, LAYOUT_WIDTH - 120)
+  ctx.fillText(spec.name, 60, 60, LAYOUT_WIDTH - 120)
   ctx.font = '72px ui-monospace, monospace'
   ctx.fillText(`frame ${frameIndex}`, 60, 300)
   ctx.fillText(clockText(nowMs), 60, 420)

@@ -28,7 +28,7 @@ import {
 } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 import { buildCatalog } from './catalog'
-import { GOP_FRAMES, RENDITIONS, type CameraSpec, type CodecChoice } from './config'
+import type { Ladder } from './config'
 import type { EncodedFrame } from './encoder'
 import { locationOf } from './numbering'
 
@@ -53,21 +53,21 @@ interface Publication {
   requestId?: bigint
 }
 
-/** One camera as an MSF broadcast: a catalog track and one LOC video track per rendition. */
-export class CameraBroadcast {
+/** One stream as an MSF broadcast: a catalog track and one LOC video track per rendition. */
+export class StreamBroadcast {
   readonly #client: MOQtailClient
-  readonly #camera: CameraSpec
-  readonly #codec: CodecChoice
+  readonly #label: string
+  readonly #ladder: Ladder
   readonly #namespace: Tuple
   readonly #tracks = new Map<string, Publication>()
   #catalogGroup = 0n
   #catalogTimer: ReturnType<typeof setInterval> | undefined
 
   /** `namespace` is the stream's full path, `multiview/<session>/<channel>`. */
-  constructor(client: MOQtailClient, camera: CameraSpec, namespace: string, codec: CodecChoice) {
+  constructor(client: MOQtailClient, namespace: string, label: string, ladder: Ladder) {
     this.#client = client
-    this.#camera = camera
-    this.#codec = codec
+    this.#label = label
+    this.#ladder = ladder
     this.#namespace = Tuple.fromUtf8Path(namespace)
   }
 
@@ -77,7 +77,7 @@ export class CameraBroadcast {
     if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${this.#namespace.toUtf8Path()} rejected`)
 
     await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY)
-    for (const r of RENDITIONS) await this.#publish(r.name, MEDIA_PRIORITY)
+    for (const r of this.#ladder.renditions) await this.#publish(r.name, MEDIA_PRIORITY)
 
     this.#sendCatalog()
     this.#catalogTimer = setInterval(() => this.#sendCatalog(), CATALOG_INTERVAL_MS)
@@ -87,7 +87,7 @@ export class CameraBroadcast {
   push(frame: EncodedFrame): void {
     const track = this.#tracks.get(frame.rendition)
     if (!track) return
-    const { group, object } = locationOf(frame.frameIndex, GOP_FRAMES)
+    const { group, object } = locationOf(frame.frameIndex, this.#ladder.gopFrames)
     track.controller.enqueue(
       MoqtObject.newWithPayload(
         track.fullTrackName,
@@ -136,7 +136,7 @@ export class CameraBroadcast {
   #sendCatalog(): void {
     const track = this.#tracks.get(CATALOG_TRACK)
     if (!track) return
-    const json = new TextEncoder().encode(JSON.stringify(buildCatalog(this.#camera, this.#codec)))
+    const json = new TextEncoder().encode(JSON.stringify(buildCatalog(this.#label, this.#ladder)))
     track.controller.enqueue(
       MoqtObject.newWithPayload(
         track.fullTrackName,
