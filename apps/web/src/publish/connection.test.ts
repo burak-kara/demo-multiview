@@ -154,3 +154,15 @@ test('a client to another relay is refused while the connection is held', async 
   connection.release(1)
   expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
 })
+
+test('the last release during connect fails the attempt at once and disconnects it once', async () => {
+  const { connection, made, onLost } = setup()
+  const pending = connection.client(URL, 1)
+  connection.release(1)
+  await expect(pending).rejects.toThrow('the publish connection was closed')
+  // A setup that comes after the close changes nothing
+  made[0]?.connect()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
+  expect(onLost).not.toHaveBeenCalled()
+})

@@ -38,7 +38,8 @@ export type ToWorker =
 
 /**
  * Messages from the publisher worker to the page. `failed` says whether the namespace was
- * announced before the failure; `stats` comes once a second per live stream, with `fps` the
+ * announced before the failure; a start that the relay does not answer within
+ * `START_DEADLINE_MS` (10 s) fails. `stats` comes once a second per live stream, with `fps` the
  * frames encoded in the last second, `dropped` the ticks skipped since the start and `queue` the
  * largest encoder queue. `connection-lost` ends every starting and live stream, and is the only
  * message for them; the close after the last stream ended is not a loss and posts nothing.
