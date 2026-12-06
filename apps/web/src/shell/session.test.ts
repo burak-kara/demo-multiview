@@ -23,6 +23,7 @@ import {
   sessionPrefix,
   shareLink,
   streamNamespace,
+  watchRelay,
   watchSession,
 } from './session'
 
@@ -71,4 +72,14 @@ test('shareLink: names a relay other than the default', () => {
     'https://x/?session=3f9a1c02&sources=news&relay=moqt%3A%2F%2Fr%3A4433',
   )
   expect(shareLink('https://x', '3f9a1c02', ['news'], DEFAULT_RELAY)).toBe('https://x/?session=3f9a1c02&sources=news')
+})
+
+test('watchRelay: the own session uses the publish relay, not ?relay=', () => {
+  expect(watchRelay('', '3f9a1c02', 'moqt://r:4433')).toBe('moqt://r:4433')
+  expect(watchRelay('?relay=moqt://evil:4433', '3f9a1c02', DEFAULT_RELAY)).toBe(DEFAULT_RELAY)
+})
+
+test('watchRelay: a foreign session uses ?relay=, else the default', () => {
+  expect(watchRelay('?session=7b20e4d1&relay=moqt://r:4433', '3f9a1c02', 'moqt://mine:4433')).toBe('moqt://r:4433')
+  expect(watchRelay('?session=7b20e4d1', '3f9a1c02', 'moqt://mine:4433')).toBe(DEFAULT_RELAY)
 })

@@ -119,3 +119,17 @@ test('a shared session does not follow the own live channels', async () => {
   expect(add).not.toHaveBeenCalled()
   await page.unmount()
 })
+
+test('own session with a view shown: a channel that goes live is left to discovery', async () => {
+  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue({ on() {}, off() {} } as unknown as MOQtailPlayer)
+  const add = vi.spyOn(MultiviewApp.prototype, 'add')
+  const { root, facts } = rig()
+  const { value, fire } = settings({ liveChannels: () => ['news'] })
+  const page = new WatchPage(value)
+  page.mount(root, facts)
+  expect(root.querySelectorAll('mv-view')).toHaveLength(1)
+  fire('quiz')
+  expect(add).not.toHaveBeenCalled()
+  await page.unmount()
+})

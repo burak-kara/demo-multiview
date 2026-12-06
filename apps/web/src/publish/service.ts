@@ -15,7 +15,7 @@
  */
 
 import { Emitter, logger } from 'moqtail/util'
-import { streamNamespace } from '../shell/session'
+import { DEFAULT_RELAY, streamNamespace } from '../shell/session'
 import type { captureCamera, captureScreen, videoFrames } from './capture'
 import type { FromWorker, ToWorker } from './protocol'
 import { StreamTable, type StreamCard } from './streams'
@@ -31,7 +31,6 @@ export interface StreamStats {
 
 export interface PublishServiceDeps {
   session: string
-  relayUrl: string
   worker: Pick<Worker, 'postMessage' | 'addEventListener'>
   capture: { camera: typeof captureCamera; screen: typeof captureScreen; frames: typeof videoFrames }
   /** The page URL, which `setRelay` writes `?relay=` into. */
@@ -64,12 +63,15 @@ export class PublishService extends Emitter<{
   readonly #history: PublishServiceDeps['history']
   /** The captures of starting and live camera and screen cards, by card id. */
   readonly #captures = new Map<number, Capture>()
-  #relayUrl: string
+  /**
+   * The relay the streams go to: the default until the visitor edits it (`setRelay`). Never taken
+   * from the page URL, so a crafted link cannot send a visitor's camera or screen elsewhere.
+   */
+  #relayUrl = DEFAULT_RELAY
 
   constructor(deps: PublishServiceDeps) {
     super()
     this.session = deps.session
-    this.#relayUrl = deps.relayUrl
     this.#worker = deps.worker
     this.#capture = deps.capture
     this.#location = deps.location
