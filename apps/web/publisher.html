@@ -34,6 +34,11 @@
         white-space: pre-wrap;
         overflow-wrap: anywhere;
       }
+      #streams {
+        font-family: ui-monospace, monospace;
+        padding: 0;
+        list-style: none;
+      }
       .error {
         color: #b00020;
       }
@@ -49,7 +54,7 @@
     </form>
     <output id="status">idle</output>
     <a id="share-link" hidden></a>
-    <output id="stats"></output>
+    <ul id="streams"></ul>
     <script type="module" src="/src/publish/main.ts"></script>
   </body>
 </html>
