@@ -34,7 +34,7 @@ import { WireLogFeed, type WireLogClient } from './wire_log_feed'
 const LOG = 'viewer/app'
 
 /** What the empty player says: no view is shown and no source is announced. */
-export const EMPTY_TEXT = 'Open a share link (…/?session=<id>), or start a stream on the publisher page.'
+export const EMPTY_TEXT = 'No stream in this session yet. Start one on the Publish tab, or open a share link.'
 
 /** What the app needs of the page's config: a viewer with a session, so a prefix. */
 export type AppConfig = Pick<ViewerConfig, 'sources'> & { prefix: string }
