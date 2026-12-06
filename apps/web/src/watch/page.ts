@@ -85,8 +85,10 @@ export interface WatchSettings {
  * starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else the
  * page's own. The viewer discovers sources only once a view plays (MOQtail finding #31), so on the
  * own session without `?sources=` it starts with the live channels, and while it shows no view it
- * adds each channel that goes live. `unmount` stops the app (its views' players leave the shared
- * client, which then closes the session) and empties both elements.
+ * adds each channel that goes live. On the own session it admits only the live channels: the
+ * relay can still announce a channel that stopped (MOQtail finding #34), and a channel that goes
+ * live after its NAMESPACE came is admitted then. `unmount` stops the app (its views' players
+ * leave the shared client, which then closes the session) and empties both elements.
  */
 export class WatchPage implements Page {
   readonly #settings: WatchSettings
@@ -139,15 +141,17 @@ export class WatchPage implements Page {
           return new SourceView(sourceId, formatMsfUrl(relayUrl, namespace, 'catalog'), namespace)
         },
         now: () => performance.now(),
+        ...(session.own && { admit: (sourceId: string) => this.#settings.liveChannels().includes(sourceId) }),
       },
     )
     // The player is on the page and defined by now, so the empty state is not reset by its first connection
     if (sources.length === 0) player.setEmpty(EMPTY_TEXT)
     this.#app = app
     if (session.own) {
-      // Once a view plays, discovery reports new channels (NAMESPACE)
+      // Once a view plays, discovery reports new channels (NAMESPACE), maybe before they are live here
       this.#unsubscribe = this.#settings.onLive((channel) => {
         if (app.layout.size === 0) app.add(channel)
+        else app.recheck()
       })
     }
     void start(app)
