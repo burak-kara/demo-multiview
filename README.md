@@ -72,7 +72,7 @@ relay listens on IPv4 only.
 Then start the app:
 
 ```sh
-npm run dev   # http://127.0.0.1:5173
+npm run dev   # http://localhost:5173
 ```
 
 The multi-view page is at `/`. The publisher is at `/publisher.html`: name 1-5 sources (default
