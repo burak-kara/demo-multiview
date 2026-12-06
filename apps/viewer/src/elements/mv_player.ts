@@ -248,7 +248,8 @@ export class MvPlayer extends HTMLElement {
 
   /** Places each view by its box and `z-index`; a view without a rect is hidden. No view is created, moved in the DOM or re-parented. */
   setLayout(layout: Layout): void {
-    // A new or changed view goes on top, larger below smaller among them
+    // A view added to a full layout must never land under a raised one. Views placed together (a
+    // restored layout) keep the smaller one on top.
     const touched = [...layout]
       .filter(([id, rect]) => {
         const old = this.#layout.get(id)
@@ -256,6 +257,8 @@ export class MvPlayer extends HTMLElement {
       })
       .sort(([, a], [, b]) => b.w * b.h - a.w * a.h)
       .map(([id]) => id)
+    // The mask holes are percentages of the old rect: they would stretch over the glide
+    for (const id of touched) this.#stopReveal(id)
     this.#recency = [...this.#recency.filter((id) => layout.has(id) && !touched.includes(id)), ...touched]
     this.#layout = new Map(layout)
     this.#stack = stackOrder(this.#layout, this.#recency)
