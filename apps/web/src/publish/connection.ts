@@ -23,15 +23,22 @@ const LOG = 'publisher/connection'
 /** What the publish connection and its broadcasts use of a `MOQtailClient`. */
 export type ConnectionClient = Pick<MOQtailClient, 'init' | 'disconnect' | 'on'> & BroadcastClient
 
-/** One connect attempt; `up` once `init()` resolved and the attempt was still current. */
+/**
+ * One connect attempt to `url`; `up` once `init()` resolved and the attempt was still current.
+ * `holders` are the ids of the streams that use it.
+ */
 interface Attempt {
+  url: string
   client: ConnectionClient
+  holders: Set<number>
   ready: Promise<ConnectionClient>
   up: boolean
 }
 
 /**
  * The publish connection of a page: one client for every stream, opened by the first start.
+ * Each stream holds the connection from its start until it released it; when the last holder
+ * releases it, the client is closed, and the next start connects anew to the URL it gives.
  * When the relay sends GOAWAY or the session ends, the client is disconnected (so the relay ends
  * its namespaces), forgotten and reported lost; the next start connects anew.
  */
@@ -45,12 +52,31 @@ export class PublishConnection {
     this.#onLost = onLost
   }
 
-  /** The connected client; concurrent calls share one connect. Rejects when the connect fails. */
-  client(url: string): Promise<ConnectionClient> {
-    return (this.#current ?? this.#open(url)).ready
+  /**
+   * The connected client to `url`, held by stream `holder` until it calls `release(holder)`.
+   * Concurrent calls share one connect. Rejects when the connect fails, or when a client to
+   * another URL is still held: one page publishes to one relay at a time.
+   */
+  client(url: string, holder: number): Promise<ConnectionClient> {
+    const current = this.#current
+    if (current !== undefined && current.url !== url)
+      return Promise.reject(new Error(`the relay ${current.url} is still in use`))
+    const attempt = current ?? this.#open(url)
+    attempt.holders.add(holder)
+    return attempt.ready
   }
 
-  /** Disconnects the client, if any, without reporting a loss. */
+  /**
+   * Stream `holder` no longer uses the client; the last holder closes it. A release after a loss
+   * or a close, or a second release, does nothing.
+   */
+  release(holder: number): void {
+    const holders = this.#current?.holders
+    if (!holders?.delete(holder) || holders.size > 0) return
+    this.close().catch((e: unknown) => logger.error(LOG, 'disconnect failed', e))
+  }
+
+  /** Disconnects the client, if any, without reporting a loss; the next `client()` connects anew. */
   async close(): Promise<void> {
     const attempt = this.#current
     this.#current = undefined
@@ -60,7 +86,7 @@ export class PublishConnection {
   #open(url: string): Attempt {
     const client = this.#create(url)
     const { promise, resolve, reject } = Promise.withResolvers<ConnectionClient>()
-    const attempt: Attempt = { client, ready: promise, up: false }
+    const attempt: Attempt = { url, client, holders: new Set(), ready: promise, up: false }
     this.#current = attempt
 
     // A loss before `init()` resolves is a failed connect, reported by `ready` and not by `onLost`

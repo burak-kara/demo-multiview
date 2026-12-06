@@ -221,17 +221,79 @@ describe('PublishService', () => {
     expect(listener).toHaveBeenCalledWith(4, stats)
   })
 
-  test('connected turns true on first live', () => {
+  test('connected while a card is starting or live', () => {
     const { service, worker } = setup()
     const card = draft(service, 'news')
-    service.start(card.id)
     expect(service.connected).toBe(false)
     let connectedOnChange: boolean | undefined
     service.on('change', () => (connectedOnChange ??= service.connected))
-    worker.reply({ type: 'live', id: card.id })
+    service.start(card.id)
     expect(service.connected).toBe(true)
     expect(connectedOnChange).toBe(true)
+    worker.reply({ type: 'live', id: card.id })
+    expect(service.connected).toBe(true)
     expect(card.state).toBe('live')
+  })
+
+  test('setRelay is refused while a card is starting', () => {
+    const { service, replaceState } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    expect(card.state).toBe('starting')
+    expect(service.setRelay('moqt://x')).toBe(false)
+    expect(service.relayUrl).toBe('moqt://127.0.0.1:4433')
+    expect(replaceState).not.toHaveBeenCalled()
+  })
+
+  test('relay is editable again after the last stream stops', () => {
+    const { service, worker } = setup()
+    const cards = [draft(service, 'news'), draft(service, 'quiz')]
+    cards.forEach((card) => service.start(card.id))
+    cards.forEach((card) => worker.reply({ type: 'live', id: card.id }))
+    worker.reply({ type: 'stopped', id: cards[0]!.id })
+    expect(service.setRelay('moqt://x')).toBe(false)
+    worker.reply({ type: 'stopped', id: cards[1]!.id })
+    expect(service.connected).toBe(false)
+    expect(service.setRelay('moqt://x')).toBe(true)
+    const next = draft(service, 'sport')
+    service.start(next.id)
+    expect(worker.posted.at(-1)).toMatchObject({ type: 'start', id: next.id, relayUrl: 'moqt://x' })
+  })
+
+  test('relay is editable again after connection lost', () => {
+    const { service, worker } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    worker.reply({ type: 'live', id: card.id })
+    worker.reply({ type: 'connection-lost', message: 'the relay sent GOAWAY' })
+    expect(service.connected).toBe(false)
+    expect(service.setRelay('moqt://x')).toBe(true)
+  })
+
+  test('an ended track after Stop posts no second stop', async () => {
+    const track = new FakeTrack()
+    const { service, worker } = setup({ camera: () => Promise.resolve(stream(track)) })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    await settle()
+    worker.reply({ type: 'live', id: card.id })
+    service.stop(card.id)
+    track.end()
+    expect(worker.posted.filter((m) => m.type === 'stop')).toEqual([{ type: 'stop', id: card.id }])
+  })
+
+  test('no capture when beginStart refuses (second camera)', async () => {
+    const camera = vi.fn(() => Promise.resolve(stream(new FakeTrack())))
+    const { service, worker } = setup({ camera })
+    const first = draft(service, 'cam', 'camera')
+    const second = draft(service, 'cam-2', 'camera')
+    service.start(first.id)
+    await settle()
+    service.start(second.id)
+    await settle()
+    expect(camera).toHaveBeenCalledTimes(1)
+    expect(second.state).toBe('draft')
+    expect(worker.posted).toHaveLength(1)
   })
 
   test('setRelay writes the URL', () => {
