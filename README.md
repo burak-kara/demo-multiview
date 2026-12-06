@@ -84,7 +84,9 @@ share sends 720p and 180p at 30 fps; a test pattern sends 720p, 360p and 180p at
 stream goes to `multiview/<session>/<channel>`; the session is 8 hex digits, made at page load.
 A live card shows `<fps> fps · <dropped> dropped · queue <q>`. The page makes a share link,
 `<origin>/?session=<id>&sources=<live channels>` (plus `&relay=` for a relay other than the
-default). Streams run while you look at the Watch tab, so one tab can publish and view.
+default). Streams run while you look at the Watch tab, so one tab can publish and view. Both tabs
+show the same header bar; its session count is the tab's own connection: the viewer's on Watch,
+the publisher's on Publish (`0 WebTransport sessions` when the tab has none).
 
 Watch URL parameters: `?session=<id>` names the session to follow (default: this page's own
 session), `?sources=cam,slides` names one to six published channels of that session, and
