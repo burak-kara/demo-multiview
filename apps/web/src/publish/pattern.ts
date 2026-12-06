@@ -32,9 +32,12 @@ export function clockText(nowMs: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`
 }
 
-/** Draws one frame of a stream's test pattern: its colour, a moving bar, its name, the frame number and the time. */
+/**
+ * Draws one frame of a stream's test pattern: its colour, a moving bar, its name, the frame number
+ * and the time. The worker draws on an `OffscreenCanvas`; the Publish page's preview on a canvas.
+ */
 export function drawFrame(
-  ctx: OffscreenCanvasRenderingContext2D,
+  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
   spec: PatternSpec,
   frameIndex: number,
   nowMs: number,

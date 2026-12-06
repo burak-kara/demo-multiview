@@ -18,6 +18,7 @@ import { Tuple } from 'moqtail/model'
 import { formatMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
 import type { Page } from '../shell/router'
+import { sessionPrefix, watchSession } from '../shell/session'
 import { EMPTY_TEXT, MultiviewApp } from './app'
 import { parseViewerConfig } from './config'
 import { SourceDirectory } from './discovery'
@@ -64,23 +65,36 @@ const STAGE = `
     </aside>
   </div>`
 
-/** The settings of one Watch page: the relay to dial and the URL query to read the session from. */
+/**
+ * The settings of one Watch page: the relay to dial, the URL query to read the session and the
+ * sources from, and the page's own publish session with its live channels.
+ */
 export interface WatchSettings {
   relayUrl: string
   search: string
+  /** The session this page load publishes under. */
+  ownSession: string
+  /** The channels of the own session that are live now. */
+  liveChannels: () => readonly string[]
+  /** Calls the listener with each own channel that goes live; returns the function that removes it. */
+  onLive: (listener: (channel: string) => void) => () => void
 }
 
 /**
  * The multi-view viewer as a page. `mount` builds the stage, the panels and the header facts and
- * starts a {@link MultiviewApp} on the session of `search`; without a valid `?session=` the player
- * shows the empty text and nothing starts. `unmount` stops the app (its views' players leave the
- * shared client, which then closes the session) and empties both elements.
+ * starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else the
+ * page's own. The viewer discovers sources only once a view plays (MOQtail finding #31), so on the
+ * own session without `?sources=` it starts with the live channels, and while it shows no view it
+ * adds each channel that goes live. `unmount` stops the app (its views' players leave the shared
+ * client, which then closes the session) and empties both elements.
  */
 export class WatchPage implements Page {
   readonly #settings: WatchSettings
   #root: HTMLElement | undefined
   #facts: HTMLElement | undefined
   #app: MultiviewApp | undefined
+  /** Stops following the own live channels. */
+  #unsubscribe: (() => void) | undefined
   /** True once any view's player held a client: from then on, no client is a warning. */
   #seenClient = false
 
@@ -104,16 +118,13 @@ export class WatchPage implements Page {
     const model = new TimelineModel({ timeOrigin: performance.timeOrigin })
     timeline.model = model
 
-    const config = parseViewerConfig(this.#settings.search)
-    const { prefix } = config
-    if (prefix === undefined) {
-      // No valid ?session=: start nothing
-      player.setEmpty(EMPTY_TEXT)
-      return
-    }
-    const { relayUrl } = this.#settings
+    const { relayUrl, search, ownSession } = this.#settings
+    const session = watchSession(search, ownSession)
+    const prefix = sessionPrefix(session.id)
+    const linked = parseViewerConfig(search).sources
+    const sources = session.own && linked.length === 0 ? [...this.#settings.liveChannels()] : linked
     const app = new MultiviewApp(
-      { sources: config.sources, prefix },
+      { sources, prefix },
       {
         player,
         directory: new SourceDirectory(Tuple.fromUtf8Path(prefix)),
@@ -131,12 +142,20 @@ export class WatchPage implements Page {
       },
     )
     // The player is on the page and defined by now, so the empty state is not reset by its first connection
-    if (config.sources.length === 0) player.setEmpty(EMPTY_TEXT)
+    if (sources.length === 0) player.setEmpty(EMPTY_TEXT)
     this.#app = app
+    if (session.own) {
+      // Once a view plays, discovery reports new channels (NAMESPACE)
+      this.#unsubscribe = this.#settings.onLive((channel) => {
+        if (app.layout.size === 0) app.add(channel)
+      })
+    }
     void start(app)
   }
 
   async unmount(): Promise<void> {
+    this.#unsubscribe?.()
+    this.#unsubscribe = undefined
     const app = this.#app
     this.#app = undefined
     await app?.stop()

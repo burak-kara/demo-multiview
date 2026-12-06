@@ -73,23 +73,3 @@ export const MAX_STREAMS = 6
 
 /** A valid channel name: it becomes the last element of the namespace, so it holds no `/`. */
 export const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/
-
-/** The result of reading a comma-separated list of source names. */
-export type SourceNamesResult = { ok: true; names: string[] } | { ok: false; error: string }
-
-/** Reads a comma-separated list of source names; the first failing check gives the error. */
-export function parseSourceNames(text: string): SourceNamesResult {
-  if (text.trim() === '') return { ok: false, error: 'Enter at least one source name.' }
-  const names = text.split(',').map((n) => n.trim())
-  if (names.includes('')) return { ok: false, error: 'A source name is empty.' }
-  const invalid = names.find((n) => !CHANNEL_PATTERN.test(n))
-  if (invalid !== undefined)
-    return {
-      ok: false,
-      error: `"${invalid}" is not a valid source name: use 1 to 32 characters from a-z, 0-9 and -.`,
-    }
-  const repeated = names.find((n, i) => names.indexOf(n) !== i)
-  if (repeated !== undefined) return { ok: false, error: `"${repeated}" is named twice.` }
-  if (names.length > MAX_STREAMS) return { ok: false, error: `Enter at most ${MAX_STREAMS} source names.` }
-  return { ok: true, names }
-}

@@ -15,7 +15,16 @@
  */
 
 import { expect, test } from 'vitest'
-import { newSessionId, relayOf, SESSION_PATTERN, sessionPrefix, streamNamespace } from './session'
+import {
+  DEFAULT_RELAY,
+  newSessionId,
+  relayOf,
+  SESSION_PATTERN,
+  sessionPrefix,
+  shareLink,
+  streamNamespace,
+  watchSession,
+} from './session'
 
 test('newSessionId: 4 random bytes as 8 lowercase hex digits', () => {
   expect(newSessionId(() => new Uint8Array([0x3f, 0x9a, 0x1c, 0x02]))).toBe('3f9a1c02')
@@ -40,4 +49,26 @@ test('relayOf: ?relay= when it is not empty, else the fallback', () => {
   expect(relayOf('?relay=moqt://a', 'moqt://b')).toBe('moqt://a')
   expect(relayOf('?relay=', 'moqt://b')).toBe('moqt://b')
   expect(relayOf('', 'moqt://b')).toBe('moqt://b')
+})
+
+test('watchSession: a valid ?session= is shared, else the own session', () => {
+  expect(watchSession('?session=7b20e4d1', '3f9a1c02')).toEqual({ id: '7b20e4d1', own: false })
+  expect(watchSession('', '3f9a1c02')).toEqual({ id: '3f9a1c02', own: true })
+  expect(watchSession('?session=bad', '3f9a1c02')).toEqual({ id: '3f9a1c02', own: true })
+})
+
+test('watchSession: ?session= equal to the own session is own', () => {
+  expect(watchSession('?session=3f9a1c02', '3f9a1c02')).toEqual({ id: '3f9a1c02', own: true })
+})
+
+test('shareLink: the session and the live channels; none without a channel', () => {
+  expect(shareLink('https://x', '3f9a1c02', ['news', 'quiz'])).toBe('https://x/?session=3f9a1c02&sources=news,quiz')
+  expect(shareLink('https://x', '3f9a1c02', [])).toBeUndefined()
+})
+
+test('shareLink: names a relay other than the default', () => {
+  expect(shareLink('https://x', '3f9a1c02', ['news'], 'moqt://r:4433')).toBe(
+    'https://x/?session=3f9a1c02&sources=news&relay=moqt%3A%2F%2Fr%3A4433',
+  )
+  expect(shareLink('https://x', '3f9a1c02', ['news'], DEFAULT_RELAY)).toBe('https://x/?session=3f9a1c02&sources=news')
 })
