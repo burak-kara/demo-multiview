@@ -877,3 +877,18 @@ test('removing a view cancels its reveal and clears its mask', () => {
   expect(reveal!.cancel).toHaveBeenCalledOnce()
   expect(mask(a)).toEqual(NO_MASK)
 })
+
+test('a reveal stops when setLayout moves the view', () => {
+  const { element, a } = covered()
+  pointer(a, 'pointerdown', 10, 10)
+  const [reveal] = animations
+  expect(mask(a)).not.toEqual(NO_MASK)
+  element.setLayout(
+    new Map([
+      ['cam-1', { x: 0, y: 0, w: 6, h: 4 }],
+      ['cam-2', { x: 4, y: 0, w: 4, h: 2 }],
+    ]),
+  )
+  expect(reveal!.cancel).toHaveBeenCalledOnce()
+  expect(mask(a)).toEqual(NO_MASK)
+})
