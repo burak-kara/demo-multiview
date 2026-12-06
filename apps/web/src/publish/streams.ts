@@ -157,12 +157,15 @@ export class StreamTable extends Emitter<{ change: () => void }> {
     this.emit('change')
   }
 
-  /** The relay session ended: every starting and live card stops and its name is burnt. */
-  connectionLost(): void {
+  /**
+   * The relay session ended, or the publish worker failed: every starting and live card stops
+   * with `message`, and its name is burnt.
+   */
+  connectionLost(message = 'connection lost'): void {
     let changed = false
     for (const card of this.#cards) {
       if (card.state !== 'starting' && card.state !== 'live') continue
-      this.#stop(card, 'connection lost')
+      this.#stop(card, message)
       changed = true
     }
     if (changed) this.emit('change')

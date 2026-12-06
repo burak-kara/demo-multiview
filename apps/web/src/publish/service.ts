@@ -71,6 +71,13 @@ export class PublishService extends Emitter<{
     this.#capture = deps.capture
     this.table.on('change', () => this.emit('change'))
     this.#worker.addEventListener('message', (event) => this.#onMessage((event as MessageEvent<FromWorker>).data))
+    // The worker's messages for these streams may never come: they end as on a lost connection
+    const failed = (event: Event) => {
+      logger.error(LOG, 'publish worker', event.type, event)
+      this.#endAll('The publish worker failed.')
+    }
+    this.#worker.addEventListener('error', failed)
+    this.#worker.addEventListener('messageerror', failed)
   }
 
   get relayUrl(): string {
@@ -228,10 +235,15 @@ export class PublishService extends Emitter<{
       case 'connection-lost':
         // The worker sends no other message for the streams that were starting or live
         logger.warn(LOG, 'connection lost:', m.message)
-        Array.from(this.#captures.keys()).forEach((id) => this.#release(id))
-        this.table.connectionLost()
+        this.#endAll('connection lost')
         break
     }
+  }
+
+  /** Ends every starting and live card with `message`, and stops every capture. */
+  #endAll(message: string): void {
+    Array.from(this.#captures.keys()).forEach((id) => this.#release(id))
+    this.table.connectionLost(message)
   }
 
   /** Forgets a card's capture and stops its tracks. A capture still pending is stopped when it resolves. */

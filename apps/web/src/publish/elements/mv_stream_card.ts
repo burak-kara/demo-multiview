@@ -35,7 +35,7 @@ export interface CardEdit {
 
 const KIND_ICONS: Record<SourceKind, IconNode> = { camera: Camera, screen: Monitor, test: Terminal }
 
-/** The test-pattern preview: a small canvas, drawn at the pattern's own frame rate. */
+/** The test-pattern preview: a small canvas, drawn at the pattern's own frame rate until the card stops. */
 const PREVIEW_WIDTH = 320
 const PREVIEW_HEIGHT = 180
 const PATTERN_INTERVAL_MS = 1000 / LADDERS.test.framerate
@@ -294,7 +294,8 @@ export class MvStreamCard extends HTMLElement {
       this.#shownPreview = shown
       this.#previewBox.prepend(shown)
     }
-    if (shown === this.#canvas && this.isConnected) this.#startPattern()
+    // A stopped card keeps its last frame: nothing is sent any more
+    if (shown === this.#canvas && this.isConnected && card.state !== 'stopped') this.#startPattern()
     else this.#stopPattern()
   }
 

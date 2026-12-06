@@ -14,8 +14,11 @@
  * limitations under the License.
  */
 
-import { expect, test } from 'vitest'
+import { logger } from 'moqtail/util'
+import { afterEach, expect, test, vi } from 'vitest'
 import { parseViewerConfig } from './config'
+
+afterEach(() => vi.restoreAllMocks())
 
 test('sources come from ?sources=, trimmed, unique, at most six', () => {
   expect(parseViewerConfig('?sources= cam-1,cam-2,,cam-1').sources).toEqual(['cam-1', 'cam-2'])
@@ -25,4 +28,15 @@ test('sources come from ?sources=, trimmed, unique, at most six', () => {
 test('no parameters: no sources', () => {
   expect(parseViewerConfig('')).toEqual({ sources: [] })
   expect(parseViewerConfig('?session=3f9a1c02')).toEqual({ sources: [] })
+})
+
+test('names that are not channel names are dropped and logged', () => {
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+  expect(parseViewerConfig('?sources=news,a/b,quiz').sources).toEqual(['news', 'quiz'])
+  expect(warn).toHaveBeenCalledWith(expect.any(String), expect.any(String), ['a/b'])
+})
+
+test('dropped names take no place among the six', () => {
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+  expect(parseViewerConfig('?sources=A,a,b,c,d,e,f').sources).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
 })
