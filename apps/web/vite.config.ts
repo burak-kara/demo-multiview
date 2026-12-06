@@ -14,22 +14,12 @@
  * limitations under the License.
  */
 
-import { fileURLToPath } from 'node:url'
-
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [tailwindcss()],
   server: { port: 5173, strictPort: true },
-  build: {
-    rollupOptions: {
-      input: {
-        index: fileURLToPath(new URL('index.html', import.meta.url)),
-        publisher: fileURLToPath(new URL('publisher.html', import.meta.url)),
-      },
-    },
-  },
   worker: { format: 'es' },
   test: { name: 'web', environment: 'happy-dom' },
 })

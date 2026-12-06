@@ -1,0 +1,403 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import type { IconNode } from 'lucide'
+import { Camera, icon, Monitor, Play, Square, Terminal, X } from '../../watch/elements/icons'
+import { LADDERS, type SourceKind } from '../config'
+import { drawFrame } from '../pattern'
+import type { StreamStats } from '../service'
+import type { StreamCard, StreamPatch } from '../streams'
+
+/** A camera of this device, as `listCameras` gives it. */
+export interface CameraInfo {
+  deviceId: string
+  label: string
+}
+
+/** The detail of `cardedit`. */
+export interface CardEdit {
+  id: number
+  patch: StreamPatch
+}
+
+const KIND_ICONS: Record<SourceKind, IconNode> = { camera: Camera, screen: Monitor, test: Terminal }
+
+/** The test-pattern preview: a small canvas, drawn at the pattern's own frame rate. */
+const PREVIEW_WIDTH = 320
+const PREVIEW_HEIGHT = 180
+const PATTERN_INTERVAL_MS = 1000 / LADDERS.test.framerate
+
+const CAMERA_PREFIX = 'camera:'
+
+/** The heights of a kind's renditions: `720·180`, `720·360·180`. */
+const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r) => r.height).join('·')
+
+/**
+ * `<mv-stream-card>`: one stream of the Publish page, in light DOM. It shows the preview (a muted
+ * `<video>` of the capture for a camera or a screen share, the drawn pattern for a test pattern),
+ * the source select, the channel input with its namespace and error, the ladder, the health while
+ * live, the state and one action button: Go Live (a draft without an error), Stop (live), disabled
+ * while starting, none when stopped. A draft or stopped card has a remove button.
+ *
+ * The owner sets `card`, `stats`, `preview`, `cameras`, `blocked` (the reason per source kind that
+ * this card cannot use), `channelError` and `namespace`. The card changes nothing itself: it
+ * sends bubbling events with the card id, `cardedit {id, patch}`, `cardstart {id}`,
+ * `cardstop {id}` and `cardremove {id}`, from within the click, so the owner keeps its user
+ * activation.
+ */
+export class MvStreamCard extends HTMLElement {
+  readonly #previewBox = document.createElement('div')
+  readonly #video = document.createElement('video')
+  readonly #canvas = document.createElement('canvas')
+  readonly #placeholder = document.createElement('div')
+  readonly #remove = document.createElement('button')
+  readonly #kindIcon = document.createElement('span')
+  readonly #source = document.createElement('select')
+  readonly #channel = document.createElement('input')
+  readonly #namespaceLine = document.createElement('p')
+  readonly #error = document.createElement('p')
+  readonly #ladder = document.createElement('span')
+  readonly #fps = document.createElement('span')
+  readonly #health = document.createElement('p')
+  readonly #state = document.createElement('span')
+  readonly #action = document.createElement('button')
+  #card: StreamCard | undefined
+  #stats: StreamStats | undefined
+  #preview: MediaStream | undefined
+  #cameras: readonly CameraInfo[] = []
+  #blocked: Partial<Record<SourceKind, string>> = {}
+  #channelError: string | undefined
+  #namespace = ''
+  /** The options the select was last built from, so an open select is not rebuilt for nothing. */
+  #optionsKey = ''
+  #shownKind: SourceKind | undefined
+  /** The video, the canvas or the placeholder, whichever the preview shows. */
+  #shownPreview: HTMLElement | undefined
+  #timer: ReturnType<typeof setInterval> | undefined
+  #frame = 0
+  #built = false
+
+  constructor() {
+    super()
+    this.#video.muted = true
+    this.#video.autoplay = true
+    this.#video.playsInline = true
+    this.#canvas.width = PREVIEW_WIDTH
+    this.#canvas.height = PREVIEW_HEIGHT
+    this.#source.addEventListener('change', () => this.#edit(this.#patchOf(this.#source.value)))
+    this.#channel.addEventListener('input', () => this.#edit({ channel: this.#channel.value }))
+    this.#action.addEventListener('click', () => {
+      const state = this.#card?.state
+      if (state === 'draft') this.#send('cardstart')
+      else if (state === 'live') this.#send('cardstop')
+    })
+    this.#remove.addEventListener('click', () => this.#send('cardremove'))
+  }
+
+  connectedCallback(): void {
+    if (!this.#built) {
+      this.#built = true
+      this.#build()
+    }
+    this.#render()
+  }
+
+  disconnectedCallback(): void {
+    this.#stopPattern()
+    this.#video.srcObject = null
+  }
+
+  get card(): StreamCard | undefined {
+    return this.#card
+  }
+
+  set card(card: StreamCard | undefined) {
+    this.#card = card
+    this.#render()
+  }
+
+  get stats(): StreamStats | undefined {
+    return this.#stats
+  }
+
+  set stats(stats: StreamStats | undefined) {
+    this.#stats = stats
+    this.#render()
+  }
+
+  get preview(): MediaStream | undefined {
+    return this.#preview
+  }
+
+  set preview(stream: MediaStream | undefined) {
+    this.#preview = stream
+    this.#render()
+  }
+
+  get cameras(): readonly CameraInfo[] {
+    return this.#cameras
+  }
+
+  set cameras(cameras: readonly CameraInfo[]) {
+    this.#cameras = cameras
+    this.#render()
+  }
+
+  get blocked(): Partial<Record<SourceKind, string>> {
+    return this.#blocked
+  }
+
+  set blocked(blocked: Partial<Record<SourceKind, string>>) {
+    this.#blocked = blocked
+    this.#render()
+  }
+
+  get channelError(): string | undefined {
+    return this.#channelError
+  }
+
+  set channelError(error: string | undefined) {
+    this.#channelError = error
+    this.#render()
+  }
+
+  get namespace(): string {
+    return this.#namespace
+  }
+
+  set namespace(namespace: string) {
+    this.#namespace = namespace
+    this.#render()
+  }
+
+  #build(): void {
+    this.setAttribute('role', 'group')
+    this.#previewBox.className = 'preview'
+    this.#placeholder.className = 'placeholder-icon'
+    this.#remove.type = 'button'
+    this.#remove.className = 'remove'
+    this.#remove.title = 'Remove stream'
+    this.#remove.setAttribute('aria-label', 'Remove stream')
+    this.#remove.append(icon(X))
+    this.#previewBox.append(this.#remove)
+
+    this.#kindIcon.className = 'kind-icon'
+    this.#source.className = 'source input'
+    const sourceRow = document.createElement('div')
+    sourceRow.className = 'source-row'
+    sourceRow.append(this.#kindIcon, this.#source)
+
+    this.#channel.className = 'channel input mono'
+    this.#channel.placeholder = 'news'
+    this.#channel.maxLength = 32
+    this.#channel.spellcheck = false
+    this.#channel.autocomplete = 'off'
+    this.#namespaceLine.className = 'namespace mono'
+    this.#error.className = 'error'
+
+    this.#ladder.className = 'chip ladder'
+    this.#ladder.title = 'Rendition heights'
+    this.#fps.className = 'chip fps'
+    const chips = document.createElement('div')
+    chips.className = 'card-chips'
+    chips.append(this.#ladder, this.#fps)
+    this.#health.className = 'health mono'
+
+    this.#action.type = 'button'
+    this.#action.className = 'action'
+    this.#state.className = 'state'
+    const footer = document.createElement('div')
+    footer.className = 'footer'
+    footer.append(this.#action, this.#state)
+
+    this.append(
+      this.#previewBox,
+      field('Source', sourceRow),
+      field('Channel', this.#channel),
+      this.#namespaceLine,
+      this.#error,
+      chips,
+      this.#health,
+      footer,
+    )
+  }
+
+  #render(): void {
+    const card = this.#card
+    if (!this.#built || card === undefined) return
+    const draft = card.state === 'draft'
+    this.setAttribute('aria-label', `Stream ${card.channel || card.id}`)
+    this.setAttribute('state', card.state)
+
+    this.#renderPreview(card)
+    this.#remove.hidden = card.state !== 'draft' && card.state !== 'stopped'
+
+    if (this.#shownKind !== card.kind) {
+      this.#shownKind = card.kind
+      this.#kindIcon.replaceChildren(icon(KIND_ICONS[card.kind]))
+    }
+    this.#renderOptions(card)
+    this.#source.disabled = !draft
+    if (this.#channel.value !== card.channel) this.#channel.value = card.channel
+    this.#channel.disabled = !draft
+    this.#namespaceLine.textContent = this.#namespace
+
+    const error = draft ? (this.#channelError ?? this.#blocked[card.kind]) : undefined
+    this.#error.textContent = error ?? ''
+    this.#error.hidden = error === undefined
+
+    this.#ladder.textContent = ladderText(card.kind)
+    this.#fps.textContent = `${LADDERS.test.framerate} fps`
+    this.#fps.hidden = card.kind !== 'test'
+
+    const stats = card.state === 'live' ? this.#stats : undefined
+    this.#health.textContent =
+      stats === undefined ? '' : `${stats.fps} fps · ${stats.dropped} dropped · queue ${stats.queue}`
+    this.#health.hidden = stats === undefined
+
+    this.#renderAction(card, error)
+    this.#state.textContent = stateText(card)
+    this.#state.hidden = this.#state.textContent === ''
+  }
+
+  #renderAction(card: StreamCard, error: string | undefined): void {
+    const live = card.state === 'live' || card.state === 'starting'
+    const label = card.state === 'live' ? 'Stop' : card.state === 'starting' ? 'Starting…' : 'Go Live'
+    this.#action.hidden = card.state === 'stopped'
+    this.#action.disabled = card.state === 'starting' || (card.state === 'draft' && error !== undefined)
+    this.#action.classList.toggle('stop', live)
+    this.#action.classList.toggle('go', !live)
+    if (this.#action.textContent !== label) this.#action.replaceChildren(icon(live ? Square : Play), label)
+  }
+
+  /** The video of a granted capture, the drawn pattern of a test pattern, else the kind's icon. */
+  #renderPreview(card: StreamCard): void {
+    const shown = card.kind === 'test' ? this.#canvas : this.#preview !== undefined ? this.#video : this.#placeholder
+    if (shown !== this.#video) this.#video.srcObject = null
+    else if (this.#video.srcObject !== this.#preview) this.#video.srcObject = this.#preview ?? null
+    if (shown === this.#placeholder) this.#placeholder.replaceChildren(icon(KIND_ICONS[card.kind]))
+    if (this.#shownPreview !== shown) {
+      this.#shownPreview?.remove()
+      this.#shownPreview = shown
+      this.#previewBox.prepend(shown)
+    }
+    if (shown === this.#canvas && this.isConnected) this.#startPattern()
+    else this.#stopPattern()
+  }
+
+  /** Rebuilds the options only when the cameras or the blocks changed, then selects the card's source. */
+  #renderOptions(card: StreamCard): void {
+    const value =
+      card.kind === 'camera' ? CAMERA_PREFIX + (card.deviceId ?? this.#cameras[0]?.deviceId ?? '') : card.kind
+    const options: [value: string, text: string, blocked: string | undefined][] = [
+      ['test', 'Test pattern', this.#blocked.test],
+      ['screen', 'Screen share', this.#blocked.screen],
+      ...this.#cameras.map((camera, i): [string, string, string | undefined] => [
+        CAMERA_PREFIX + camera.deviceId,
+        `Camera — ${camera.label || `Camera ${i + 1}`}`,
+        this.#blocked.camera,
+      ]),
+    ]
+    // A camera that is no longer listed stays shown
+    if (!options.some(([v]) => v === value)) options.push([value, 'Camera', this.#blocked.camera])
+    const key = JSON.stringify(options)
+    if (key !== this.#optionsKey) {
+      this.#optionsKey = key
+      this.#source.replaceChildren(
+        ...options.map(([v, text, blocked]) => {
+          const option = document.createElement('option')
+          option.value = v
+          option.textContent = text
+          option.disabled = blocked !== undefined
+          if (blocked !== undefined) option.title = blocked
+          return option
+        }),
+      )
+    }
+    this.#source.value = value
+  }
+
+  #patchOf(value: string): StreamPatch {
+    if (!value.startsWith(CAMERA_PREFIX)) return { kind: value as Exclude<SourceKind, 'camera'> }
+    const deviceId = value.slice(CAMERA_PREFIX.length)
+    // Before the first camera permission the browser lists a camera with no id: the browser picks it
+    return deviceId === '' ? { kind: 'camera' } : { kind: 'camera', deviceId }
+  }
+
+  #startPattern(): void {
+    if (this.#timer !== undefined) return
+    const context = this.#canvas.getContext('2d')
+    // No 2D context (a test DOM): the preview stays empty
+    if (context === null) return
+    const draw = () => {
+      const card = this.#card
+      if (card !== undefined)
+        drawFrame(context, { index: card.id, name: card.channel || '…' }, this.#frame++, Date.now())
+    }
+    draw()
+    this.#timer = setInterval(draw, PATTERN_INTERVAL_MS)
+  }
+
+  #stopPattern(): void {
+    clearInterval(this.#timer)
+    this.#timer = undefined
+  }
+
+  #edit(patch: StreamPatch): void {
+    const id = this.#card?.id
+    if (id === undefined) return
+    this.dispatchEvent(new CustomEvent<CardEdit>('cardedit', { bubbles: true, detail: { id, patch } }))
+  }
+
+  #send(type: 'cardstart' | 'cardstop' | 'cardremove'): void {
+    const id = this.#card?.id
+    if (id === undefined) return
+    this.dispatchEvent(new CustomEvent<{ id: number }>(type, { bubbles: true, detail: { id } }))
+  }
+}
+
+/** A labelled field: the uppercase label over its control. */
+function field(label: string, control: HTMLElement): HTMLLabelElement {
+  const element = document.createElement('label')
+  element.className = 'field'
+  const text = document.createElement('span')
+  text.className = 'label'
+  text.textContent = label
+  element.append(text, control)
+  return element
+}
+
+/** The state line: `LIVE`, `starting`, `stopped · <reason>`, or a draft's last failure. */
+function stateText(card: StreamCard): string {
+  switch (card.state) {
+    case 'draft':
+      return card.message ?? ''
+    case 'starting':
+      return 'starting'
+    case 'live':
+      return 'LIVE'
+    case 'stopped':
+      return card.message === undefined ? 'stopped' : `stopped · ${card.message}`
+  }
+}
+
+if (!customElements.get('mv-stream-card')) customElements.define('mv-stream-card', MvStreamCard)
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'mv-stream-card': MvStreamCard
+  }
+}
