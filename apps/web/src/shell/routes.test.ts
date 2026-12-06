@@ -24,11 +24,11 @@ test('routeOf: /publish with or without the slash is Publish, any other path is 
   expect(routeOf('/nope')).toBe('watch')
 })
 
-test('hrefFor keeps session and relay, and drops the other parameters', () => {
-  expect(hrefFor('publish', '?session=3f9a1c02&sources=a')).toBe('/publish?session=3f9a1c02')
-  expect(hrefFor('watch', '?relay=moqt%3A%2F%2Fr%3A4433&sources=a&session=3f9a1c02')).toBe(
-    '/?session=3f9a1c02&relay=moqt%3A%2F%2Fr%3A4433',
+test('hrefFor keeps session, sources and relay, and drops the other parameters', () => {
+  expect(hrefFor('publish', '?session=3f9a1c02&sources=a&x=1')).toBe('/publish?session=3f9a1c02&sources=a')
+  expect(hrefFor('watch', '?relay=moqt%3A%2F%2Fr%3A4433&x=1&sources=a&session=3f9a1c02')).toBe(
+    '/?session=3f9a1c02&sources=a&relay=moqt%3A%2F%2Fr%3A4433',
   )
-  expect(hrefFor('watch', '?sources=a')).toBe('/')
+  expect(hrefFor('watch', '?x=1')).toBe('/')
   expect(hrefFor('publish', '')).toBe('/publish')
 })

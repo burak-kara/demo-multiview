@@ -56,6 +56,7 @@ export interface ViewHandle {
   /** Exists once `start` is called. */
   readonly player: ClientSource
   on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void
+  off<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void
   start(): Promise<void>
   apply(choice: Choice): Promise<void>
   markLeft(): void
@@ -143,6 +144,8 @@ export class MultiviewApp {
   readonly #listeners = new AbortController()
   /** Set by the first `stop`; later calls return it. */
   #stopping: Promise<void> | undefined
+  /** For each view made by `#show`, removes the listeners the app put on it and on its player. */
+  readonly #unbind = new Map<ViewHandle, () => void>()
 
   constructor(config: AppConfig, deps: AppDeps) {
     this.#config = config
@@ -210,6 +213,7 @@ export class MultiviewApp {
     this.#touched = true
     this.#forget(sourceId)
     this.#views.delete(sourceId)
+    this.#release(view)
     this.#deps.player.removeView(sourceId)
     if (this.#hovered === sourceId) this.#hover(undefined)
     const layout = new Map(this.#layout)
@@ -271,7 +275,7 @@ export class MultiviewApp {
     const { directory } = this.#deps
     directory.off('change', this.#onDirectory)
     const views = [...this.#views.values()]
-    for (const view of views) view.player.off('client', this.#onClient)
+    for (const view of views) this.#release(view)
     this.#views.clear()
     for (const view of views) this.#forget(view.sourceId)
     this.#feed.detach()
@@ -344,15 +348,25 @@ export class MultiviewApp {
     this.#views.set(sourceId, view)
     this.#deps.player.addView(view.element, sourceId)
     this.#deps.player.setEmpty(undefined)
-    view.on('state', (state, message) => this.#onState(view, state, message))
-    view.on('rendition', (renditionId) => this.#onRendition(view, renditionId))
-    view.on('priorityupdate', (requestId, priority) => {
+    const onState: SourceViewEvents['state'] = (state, message) => this.#onState(view, state, message)
+    const onRendition: SourceViewEvents['rendition'] = (renditionId) => this.#onRendition(view, renditionId)
+    const onPriority: SourceViewEvents['priorityupdate'] = (requestId, priority) => {
       this.#feed.requestUpdated(requestId, priority)
       this.#wireFeed.requestUpdated(requestId, priority)
-    })
+    }
+    view.on('state', onState)
+    view.on('rendition', onRendition)
+    view.on('priorityupdate', onPriority)
     const run = view.start()
     // The player exists once start is called; it emits `client` only after it connects
-    view.player.on('client', this.#onClient)
+    const { player } = view
+    player.on('client', this.#onClient)
+    this.#unbind.set(view, () => {
+      view.off('state', onState)
+      view.off('rendition', onRendition)
+      view.off('priorityupdate', onPriority)
+      player.off('client', this.#onClient)
+    })
     this.#showSessions()
     return run.then(
       () => void this.#choose(view),
@@ -365,6 +379,7 @@ export class MultiviewApp {
     for (const [sourceId, view] of [...this.#views]) {
       if (view.state !== 'error') continue
       this.#forget(sourceId)
+      this.#release(view)
       this.#deps.player.removeView(sourceId)
       void view.destroy()
       void this.#show(sourceId)
@@ -399,7 +414,14 @@ export class MultiviewApp {
     return choice
   }
 
+  /** Removes the listeners the app put on `view` and on its player. */
+  #release(view: ViewHandle): void {
+    this.#unbind.get(view)?.()
+    this.#unbind.delete(view)
+  }
+
   readonly #onClient = (client: DirectoryClient & FeedClient): void => {
+    if (this.#stopping) return
     this.#showSessions()
     // Every player emits the same shared instance: only a new one (a reconnect) is attached
     if (client === this.#client) return

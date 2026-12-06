@@ -49,8 +49,22 @@ function seed(entries: [string, Rect][]): string {
 }
 
 /** The part of a player that the app reads: the `client` event and the client it holds. */
-class FakePlayer extends Emitter<{ client: (client: DirectoryClient) => void }> {
+type FakePlayerEvents = { client: (client: DirectoryClient) => void }
+
+class FakePlayer extends Emitter<FakePlayerEvents> {
   client: DirectoryClient | undefined
+  /** How many listeners are on the player now. */
+  listeners = 0
+
+  override on<K extends keyof FakePlayerEvents>(event: K, listener: FakePlayerEvents[K]): void {
+    this.listeners += 1
+    super.on(event, listener)
+  }
+
+  override off<K extends keyof FakePlayerEvents>(event: K, listener: FakePlayerEvents[K]): void {
+    this.listeners -= 1
+    super.off(event, listener)
+  }
 
   /** The player connects: it holds `client` and emits it. */
   connect(client: DirectoryClient): void {
@@ -77,8 +91,17 @@ class FakeView implements ViewHandle {
     this.element.label = sourceId
   }
 
+  /** How many listeners are on the view now. */
+  listeners = 0
+
   on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.listeners += 1
     this.#events.on(event, listener)
+  }
+
+  off<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.listeners -= 1
+    this.#events.off(event, listener)
   }
 
   /** What `start` returns; a test sets a pending promise for a view that is still starting. */
@@ -845,4 +868,59 @@ test('stop is idempotent, and start after stop does nothing', async () => {
   await early.app.stop()
   await early.app.start()
   expect(early.createView).not.toHaveBeenCalled()
+})
+
+test('after stop, no listener of the app is left on a view or its player, and emitting calls none', async () => {
+  const { app, view, sessions, model } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  await app.stop()
+  for (const id of ['cam-1', 'cam-2']) {
+    expect(view(id).listeners).toBe(0)
+    expect(view(id).player.listeners).toBe(0)
+  }
+  const describe = vi.spyOn(model, 'describe')
+  const count = sessions.length
+  view('cam-1').fail('late')
+  view('cam-1').switched('low')
+  view('cam-1').priorityUpdated(1n, 64)
+  view('cam-2').player.emit('client', new FakeClient())
+  expect(sessions).toHaveLength(count)
+  expect(describe).not.toHaveBeenCalled()
+})
+
+test('a client event after stop attaches nothing', async () => {
+  const { app, view, sessions } = rig(['cam-1'])
+  await app.start()
+  const player = view('cam-1').player
+  await app.stop()
+  const count = sessions.length
+  const client = new FakeClient()
+  // The player still connects after the app stopped: nothing of the app follows it
+  player.connect(client)
+  await settle()
+  expect(client.namespacePrefixes).toEqual([])
+  expect(sessions).toHaveLength(count)
+})
+
+test('a removed or retried view keeps no listener of the app', async () => {
+  const { app, view, created, player } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const removed = view('cam-2')
+  app.remove('cam-2')
+  expect(removed.listeners).toBe(0)
+  expect(removed.player.listeners).toBe(0)
+  const client = new FakeClient()
+  removed.player.connect(client)
+  await settle()
+  expect(client.namespacePrefixes).toEqual([])
+
+  const failed = view('cam-1')
+  failed.fail('down')
+  player.dispatchEvent(new CustomEvent('retryrequest'))
+  expect(created.at(-1)).not.toBe(failed)
+  expect(failed.listeners).toBe(0)
+  expect(failed.player.listeners).toBe(0)
 })
