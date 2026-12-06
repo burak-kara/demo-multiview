@@ -1,5 +1,5 @@
 {
-  "name": "@demo-multi-view/publisher",
+  "name": "@demo-multi-view/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,11 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
+    "lucide": "^1.88.0",
     "moqtail": "file:../../vendor/moqtail/libs/moqtail-ts"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5"
   }
 }
