@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { CHANNEL_HINTS } from '../../shell/channels'
 import type { Rect } from '../grid'
 import './mv_view'
 import type { MvView } from './mv_view'
@@ -373,6 +374,17 @@ test('the empty state shows a message and requests the typed source', () => {
 
   element.setEmpty(undefined)
   expect(empty.hasAttribute('hidden')).toBe(true)
+})
+
+test('the empty state asks for a channel', () => {
+  const element = player()
+  element.setEmpty('x')
+
+  const label = element.querySelector<HTMLLabelElement>('.empty form label')!
+  expect(label.textContent.startsWith('Channel')).toBe(true)
+  const field = label.querySelector<HTMLInputElement>('input.source-name')!
+  expect(CHANNEL_HINTS).toContain(field.placeholder)
+  expect(field.hasAttribute('aria-label')).toBe(false)
 })
 
 /** A player whose frame is 1200×600 px: one cell is 100×100 px. */
