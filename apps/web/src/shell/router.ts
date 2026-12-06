@@ -35,6 +35,8 @@ export interface Page {
  * - A change to the route already shown (after the changes queued before it) does nothing.
  * - `go` pushes the tab URL (`hrefFor`) before it makes the page, so the page reads that URL;
  *   `popstate` shows the page of the URL the browser went to and pushes nothing.
+ * - `reload` makes the page of the current URL again, also when its route is the one shown, so a
+ *   caller that replaced the URL gets a page that reads the new one.
  * - The shown tab has `aria-current="page"`; every tab's `href` keeps `session`, `sources` and
  *   `relay`, so a click with a modifier key (new tab or window) opens the same share link.
  */
@@ -83,6 +85,11 @@ export class Router {
     })
   }
 
+  /** Unmounts the shown page and mounts the page of the current URL; resolves once it is mounted. */
+  reload(): Promise<void> {
+    return this.#enqueue(() => this.#replace(routeOf(this.#location.pathname)))
+  }
+
   #enqueue(change: () => Promise<void>): Promise<void> {
     const previous = this.#queue
     this.#queue = (async () => {
@@ -98,6 +105,11 @@ export class Router {
 
   async #show(route: Route): Promise<void> {
     if (route === this.#route) return
+    await this.#replace(route)
+  }
+
+  /** Unmounts the shown page, then mounts the page of `route`. */
+  async #replace(route: Route): Promise<void> {
     const previous = this.#page
     this.#page = undefined
     this.#select(route)

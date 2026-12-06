@@ -32,9 +32,13 @@ import { WireLog } from './wire_log'
 
 const LOG = 'watch/page'
 
-/** The header facts of the Watch page: sessions · ALPN · relay host, then the switching-mode chips. */
+/**
+ * The header facts of the Watch page: the session shown (and `Watch mine`) · sessions · ALPN ·
+ * relay host, then the switching-mode chips.
+ */
 const FACTS = `
   <ul class="facts" aria-label="Session">
+    <li class="watched"></li>
     <li class="sessions">WebTransport sessions: –</li>
     <li class="mono">moqt-22</li>
     <li>relay <span class="mono relay-host">–</span></li>
@@ -78,17 +82,23 @@ export interface WatchSettings {
   liveChannels: () => readonly string[]
   /** Calls the listener with each own channel that goes live; returns the function that removes it. */
   onLive: (listener: (channel: string) => void) => () => void
+  /** True while the page publishes a live stream. */
+  hasLiveStream: () => boolean
+  /** Shows the own session instead of the shared one (the `Watch mine` button). */
+  watchMine: () => void
 }
 
 /**
  * The multi-view viewer as a page. `mount` builds the stage, the panels and the header facts and
  * starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else the
- * page's own. The viewer discovers sources only once a view plays (MOQtail finding #31), so on the
- * own session without `?sources=` it starts with the live channels, and while it shows no view it
- * adds each channel that goes live. On the own session it admits only the live channels: the
- * relay can still announce a channel that stopped (MOQtail finding #34), and a channel that goes
- * live after its NAMESPACE came is admitted then. `unmount` stops the app (its views' players
- * leave the shared client, which then closes the session) and empties both elements.
+ * page's own. The facts name that session (`Your session` or `Shared session`); on a shared
+ * session, while the page has a live stream, `Watch mine` calls `watchMine`. The viewer discovers
+ * sources only once a view plays (MOQtail finding #31), so on the own session without `?sources=`
+ * it starts with the live channels, and while it shows no view it adds each channel that goes
+ * live. On the own session it admits only the live channels: the relay can still announce a
+ * channel that stopped (MOQtail finding #34), and a channel that goes live after its NAMESPACE
+ * came is admitted then. `unmount` stops the app (its views' players leave the shared client,
+ * which then closes the session) and empties both elements.
  */
 export class WatchPage implements Page {
   readonly #settings: WatchSettings
@@ -109,8 +119,11 @@ export class WatchPage implements Page {
     this.#facts = facts
     facts.replaceChildren(fragment(FACTS))
     root.replaceChildren(fragment(STAGE))
+    const { relayUrl, search, ownSession } = this.#settings
+    const session = watchSession(search, ownSession)
     const relayHost = facts.querySelector('.relay-host')
-    if (relayHost) relayHost.textContent = hostOf(this.#settings.relayUrl)
+    if (relayHost) relayHost.textContent = hostOf(relayUrl)
+    this.#showWatched(facts, session)
 
     const player = required(root, 'mv-player')
     const timeline = required(root, 'mv-timeline')
@@ -120,8 +133,6 @@ export class WatchPage implements Page {
     const model = new TimelineModel({ timeOrigin: performance.timeOrigin })
     timeline.model = model
 
-    const { relayUrl, search, ownSession } = this.#settings
-    const session = watchSession(search, ownSession)
     const prefix = sessionPrefix(session.id)
     const linked = parseViewerConfig(search).sources
     const sources = session.own && linked.length === 0 ? [...this.#settings.liveChannels()] : linked
@@ -166,6 +177,23 @@ export class WatchPage implements Page {
     this.#root?.replaceChildren()
     this.#facts?.replaceChildren()
     this.#root = this.#facts = undefined
+  }
+
+  /** `Your session <id>` or `Shared session <id>`, and `Watch mine` on a shared session while the page has a live stream. */
+  #showWatched(facts: HTMLElement, session: { id: string; own: boolean }): void {
+    const item = facts.querySelector('.watched')
+    if (!item) return
+    const id = document.createElement('span')
+    id.className = 'mono'
+    id.textContent = session.id
+    item.append(`${session.own ? 'Your' : 'Shared'} session `, id)
+    if (session.own || !this.#settings.hasLiveStream()) return
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'watch-mine'
+    button.textContent = 'Watch mine'
+    button.addEventListener('click', () => this.#settings.watchMine())
+    item.append(button)
   }
 
   /** The header's session count: one shared session is the expectation, anything else is a warning. */

@@ -159,3 +159,16 @@ test('a failed unmount is logged and the next page still mounts', async () => {
   await router.go('publish')
   expect(calls.at(-1)).toBe('mount publish')
 })
+
+test('reload unmounts and mounts the current page once each, and the tab URLs follow the URL', async () => {
+  const { win, router, calls, made, tab } = rig('/?session=7b20e4d1&sources=news')
+  router.start()
+  const length = win.history.length
+  win.history.replaceState(null, '', '/')
+  await router.reload()
+  expect(calls).toEqual(['mount watch', 'unmount watch', 'unmounted watch', 'mount watch'])
+  expect(made[1]!.url).toBe('/')
+  expect(tab('publish').getAttribute('href')).toBe('/publish')
+  expect(tab('watch').getAttribute('aria-current')).toBe('page')
+  expect(win.history.length).toBe(length)
+})

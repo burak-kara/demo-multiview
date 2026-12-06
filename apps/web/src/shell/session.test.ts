@@ -17,6 +17,7 @@
 import { expect, test } from 'vitest'
 import {
   DEFAULT_RELAY,
+  mineSearch,
   newSessionId,
   relayOf,
   SESSION_PATTERN,
@@ -82,4 +83,10 @@ test('watchRelay: the own session uses the publish relay, not ?relay=', () => {
 test('watchRelay: a foreign session uses ?relay=, else the default', () => {
   expect(watchRelay('?session=7b20e4d1&relay=moqt://r:4433', '3f9a1c02', 'moqt://mine:4433')).toBe('moqt://r:4433')
   expect(watchRelay('?session=7b20e4d1', '3f9a1c02', 'moqt://mine:4433')).toBe(DEFAULT_RELAY)
+})
+
+test('mineSearch: drops session, sources and relay, keeps the rest', () => {
+  expect(mineSearch('?session=7b20e4d1&sources=news,quiz&relay=moqt%3A%2F%2Fr&x=1')).toBe('?x=1')
+  expect(mineSearch('?session=7b20e4d1&sources=news')).toBe('')
+  expect(mineSearch('')).toBe('')
 })
