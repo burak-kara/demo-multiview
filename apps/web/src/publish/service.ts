@@ -33,9 +33,6 @@ export interface PublishServiceDeps {
   session: string
   worker: Pick<Worker, 'postMessage' | 'addEventListener'>
   capture: { camera: typeof captureCamera; screen: typeof captureScreen; frames: typeof videoFrames }
-  /** The page URL, which `setRelay` writes `?relay=` into. */
-  location: Pick<Location, 'href'>
-  history: Pick<History, 'replaceState'>
 }
 
 /**
@@ -59,8 +56,6 @@ export class PublishService extends Emitter<{
   readonly table = new StreamTable()
   readonly #worker: PublishServiceDeps['worker']
   readonly #capture: PublishServiceDeps['capture']
-  readonly #location: PublishServiceDeps['location']
-  readonly #history: PublishServiceDeps['history']
   /** The captures of starting and live camera and screen cards, by card id. */
   readonly #captures = new Map<number, Capture>()
   /**
@@ -74,8 +69,6 @@ export class PublishService extends Emitter<{
     this.session = deps.session
     this.#worker = deps.worker
     this.#capture = deps.capture
-    this.#location = deps.location
-    this.#history = deps.history
     this.table.on('change', () => this.emit('change'))
     this.#worker.addEventListener('message', (event) => this.#onMessage((event as MessageEvent<FromWorker>).data))
   }
@@ -92,13 +85,13 @@ export class PublishService extends Emitter<{
     return this.table.cards.some((c) => c.state === 'starting' || c.state === 'live')
   }
 
-  /** Sets the relay and writes it into `?relay=` of the page URL; refused while `connected`. */
+  /**
+   * Sets the relay; refused while `connected`. The page URL keeps its `?relay=`: that one names the
+   * relay of a shared session, which Watch dials (`watchRelay`).
+   */
   setRelay(url: string): boolean {
     if (this.connected) return false
     this.#relayUrl = url
-    const href = new URL(this.#location.href)
-    href.searchParams.set('relay', url)
-    this.#history.replaceState(null, '', href.href)
     this.emit('change')
     return true
   }

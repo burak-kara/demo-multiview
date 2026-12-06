@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-import { expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
+import { PublishService } from '../publish/service'
 import {
   DEFAULT_RELAY,
   mineSearch,
@@ -89,4 +90,28 @@ test('mineSearch: drops session, sources and relay, keeps the rest', () => {
   expect(mineSearch('?session=7b20e4d1&sources=news,quiz&relay=moqt%3A%2F%2Fr&x=1')).toBe('?x=1')
   expect(mineSearch('?session=7b20e4d1&sources=news')).toBe('')
   expect(mineSearch('')).toBe('')
+})
+
+afterEach(() => history.replaceState(null, '', '/'))
+
+test('a relay edit on Publish keeps the relay that Watch dials for a shared session', () => {
+  const shared: [search: string, relay: string][] = [
+    ['?session=7b20e4d1&sources=a', DEFAULT_RELAY],
+    ['?session=7b20e4d1&sources=a&relay=moqt%3A%2F%2Ff%3A4433', 'moqt://f:4433'],
+  ]
+  for (const [search, relay] of shared) {
+    history.replaceState(null, '', `/publish${search}`)
+    const service = new PublishService({
+      session: '3f9a1c02',
+      worker: { postMessage: () => undefined, addEventListener: () => undefined },
+      capture: {
+        camera: () => Promise.reject(new Error('no camera in tests')),
+        screen: () => Promise.reject(new Error('no screen in tests')),
+        frames: () => new ReadableStream<VideoFrame>(),
+      },
+    })
+    expect(service.setRelay('moqt://b:4433')).toBe(true)
+    expect(location.search).toBe(search)
+    expect(watchRelay(location.search, service.session, service.relayUrl)).toBe(relay)
+  }
 })

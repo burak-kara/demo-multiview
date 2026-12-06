@@ -44,8 +44,6 @@ function rig() {
       screen: () => Promise.reject(new Error('no screen in tests')),
       frames: () => new ReadableStream<VideoFrame>(),
     },
-    location: { href: 'http://localhost:5173/publish' },
-    history: { replaceState: vi.fn() },
   })
   const facts = document.createElement('div')
   const root = document.createElement('main')
