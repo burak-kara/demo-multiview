@@ -19,6 +19,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { EMPTY_TEXT, MultiviewApp } from './app'
 import { type WatchSettings, WatchPage } from './page'
 import { SourceView } from './source_view'
+import { FakeClient } from './testing'
 
 function rig() {
   const facts = document.createElement('div')
@@ -43,6 +44,26 @@ function settings(overrides: Partial<WatchSettings> = {}) {
   }
   const fire = (channel: string) => listeners.forEach((listener) => listener(channel))
   return { value, listeners, fire }
+}
+
+/** Lets the directory's subscription settle. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+/** The labels of the shown views. */
+const labels = (root: HTMLElement) => [...root.querySelectorAll('mv-view')].map((view) => view.label)
+
+/** Views that never start, on players that hand the page `client` when the test connects them. */
+function connectable() {
+  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
+  const listeners: ((client: FakeClient) => void)[] = []
+  const player = { on: (_event: string, listener: (client: FakeClient) => void) => listeners.push(listener), off() {} }
+  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue(player as unknown as MOQtailPlayer)
+  return async () => {
+    const client = new FakeClient()
+    for (const listener of listeners) listener(client)
+    await settle()
+    return client
+  }
 }
 
 beforeEach(() => {
@@ -131,5 +152,40 @@ test('own session with a view shown: a channel that goes live is left to discove
   expect(root.querySelectorAll('mv-view')).toHaveLength(1)
   fire('quiz')
   expect(add).not.toHaveBeenCalled()
+  await page.unmount()
+})
+
+test('own session: a discovered channel that is not live is not shown; one that goes live after its NAMESPACE joins', async () => {
+  const connect = connectable()
+  const live = ['news']
+  const { root, facts } = rig()
+  const { value, fire } = settings({ liveChannels: () => live })
+  const page = new WatchPage(value)
+  page.mount(root, facts)
+  const client = await connect()
+  // `old` stopped earlier: the relay still announces it (MOQtail finding #34)
+  client.announce('multiview/3f9a1c02', 'news')
+  client.announce('multiview/3f9a1c02', 'old')
+  // `quiz` is announced before the page learns that it is live
+  client.announce('multiview/3f9a1c02', 'quiz')
+  await settle()
+  expect(labels(root)).toEqual(['news'])
+
+  live.push('quiz')
+  fire('quiz')
+  expect(labels(root)).toEqual(['news', 'quiz'])
+  await page.unmount()
+})
+
+test('a shared session shows every discovered channel', async () => {
+  const connect = connectable()
+  const { root, facts } = rig()
+  const page = new WatchPage(settings({ search: '?session=7b20e4d1&sources=news', liveChannels: () => [] }).value)
+  page.mount(root, facts)
+  const client = await connect()
+  client.announce('multiview/7b20e4d1', 'news')
+  client.announce('multiview/7b20e4d1', 'old')
+  await settle()
+  expect(labels(root)).toEqual(['news', 'old'])
   await page.unmount()
 })

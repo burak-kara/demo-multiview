@@ -15,9 +15,9 @@
  */
 
 import type { MOQtailPlayer } from 'moqtail/player'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { Choice } from './ladder'
-import { SourceView, type SourceState } from './source_view'
+import { CATALOG_WAIT_MS, SourceView, type SourceState } from './source_view'
 import { cameraTuple, FakeClient } from './testing'
 
 const NAMESPACE = cameraTuple(1)
@@ -40,6 +40,10 @@ function gate(): Gate {
   })
   return { promise, resolve, reject }
 }
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 /** Runs every queued task, so a switch that can start has started. */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -312,4 +316,94 @@ test('markLeft sets state left and keeps the element', async () => {
   expect(view.state).toBe('left')
   expect(view.element.state).toBe('left')
   expect(view.element.isConnected).toBe(true)
+})
+
+/** A view started on a fake player under fake timers (the player hands out its client at once). */
+async function waiting() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const client = new FakeClient()
+  const player = new FakePlayer(new FakeSource(client), client)
+  const view = new SourceView('cam-1', CATALOG_URL, NAMESPACE, () => player as unknown as MOQtailPlayer)
+  const states: SourceState[] = []
+  view.on('state', (state) => states.push(state))
+  await view.start()
+  return { player, view, states }
+}
+
+test('no catalog within CATALOG_WAIT_MS of subscribing: the view says the publisher left', async () => {
+  const { view, states } = await waiting()
+  expect(CATALOG_WAIT_MS).toBe(6000)
+
+  vi.advanceTimersByTime(5999)
+  expect(view.state).toBe('loading')
+  vi.advanceTimersByTime(1)
+
+  expect(view.state).toBe('left')
+  expect(view.element.state).toBe('left')
+  expect(view.element.message).toBe('Publisher left')
+  expect(states).toEqual(['left'])
+})
+
+test('a catalog at 5 s: the view goes on to play and is never marked left', async () => {
+  const { player, view, states } = await waiting()
+
+  vi.advanceTimersByTime(5000)
+  player.emit('catalog')
+  vi.advanceTimersByTime(10_000)
+  player.emit('playing')
+
+  expect(view.state).toBe('playing')
+  expect(states).toEqual(['playing'])
+})
+
+test('a catalog after the wait brings the view back to loading, then playing', async () => {
+  const { player, view, states } = await waiting()
+  vi.advanceTimersByTime(CATALOG_WAIT_MS)
+
+  player.emit('catalog')
+  expect(view.state).toBe('loading')
+  player.emit('playing')
+
+  expect(view.state).toBe('playing')
+  expect(states).toEqual(['left', 'loading', 'playing'])
+})
+
+test("after the wait, the player's own catalog timeout does not turn publisher left into an error", async () => {
+  const { player, view } = await waiting()
+  vi.advanceTimersByTime(CATALOG_WAIT_MS)
+
+  player.emit('error', new Error('No catalog within 10000 ms'))
+
+  expect(view.state).toBe('left')
+  expect(view.element.message).toBe('Publisher left')
+})
+
+test('markLeft is final: a later catalog does not bring the view back', async () => {
+  const { player, view } = await waiting()
+  vi.advanceTimersByTime(CATALOG_WAIT_MS)
+
+  view.markLeft()
+  player.emit('catalog')
+  player.emit('playing')
+
+  expect(view.state).toBe('left')
+})
+
+test('an error before the wait stays an error', async () => {
+  const { player, view } = await waiting()
+
+  player.emit('error', new Error('relay gone'))
+  vi.advanceTimersByTime(CATALOG_WAIT_MS)
+
+  expect(view.state).toBe('error')
+})
+
+test('destroy stops the wait', async () => {
+  const { view, states } = await waiting()
+
+  await view.destroy()
+  vi.advanceTimersByTime(CATALOG_WAIT_MS)
+
+  expect(view.state).toBe('loading')
+  expect(states).toEqual([])
 })

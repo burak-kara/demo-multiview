@@ -141,7 +141,7 @@ class FakeView implements ViewHandle {
 }
 
 /** An app on a real player and directory, with fake views and a settable clock. */
-function rig(sources: string[], options: { pending?: boolean } = {}) {
+function rig(sources: string[], options: { pending?: boolean; admit?: (sourceId: string) => boolean } = {}) {
   const player = document.createElement('mv-player')
   document.body.append(player)
   const directory = new SourceDirectory(Tuple.fromUtf8Path('multiview'))
@@ -173,6 +173,7 @@ function rig(sources: string[], options: { pending?: boolean } = {}) {
     storage: localStorage,
     createView,
     now: () => clock.now,
+    ...(options.admit && { admit: options.admit }),
   })
   /** The latest view made for `sourceId`. */
   const view = (sourceId: string): FakeView => {
@@ -287,6 +288,60 @@ test('announced sources join until the user changes the layout, then are only li
   expect([...app.layout.keys()]).toEqual(['cam-1', 'cam-2', 'cam-3'])
   expect(ids(player)).toEqual(['cam-1', 'cam-2', 'cam-3'])
   expect(setAvailable).toHaveBeenLastCalledWith(['cam-4'], false)
+})
+
+test('a source that admit refuses does not join; recheck lets it join once admitted', async () => {
+  const live = new Set(['cam-1'])
+  const { app, player, view } = rig(['cam-1'], { admit: (id) => live.has(id) })
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  client.announce('multiview', 'cam-1')
+  // Withdrawn but still announced by the relay (finding #34), or announced before it is known live
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect(ids(player)).toEqual(['cam-1'])
+  expect(setAvailable).toHaveBeenLastCalledWith([], false)
+
+  // NAMESPACE came first, then the channel went live
+  live.add('cam-2')
+  app.recheck()
+  expect(ids(player)).toEqual(['cam-1', 'cam-2'])
+  expect(app.layout).toEqual(preset(['cam-1', 'cam-2']))
+})
+
+test('a source admitted before its NAMESPACE joins at once', async () => {
+  const { app, player, view } = rig(['cam-1'], { admit: (id) => ['cam-1', 'cam-2'].includes(id) })
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  client.announce('multiview', 'cam-1')
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect(ids(player)).toEqual(['cam-1', 'cam-2'])
+})
+
+test('once the layout is touched, "+" offers only admitted sources', async () => {
+  const live = new Set(['cam-1'])
+  const { app, player, view } = rig(['cam-1'], { admit: (id) => live.has(id) })
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  app.request('cam-1', { x: 0, y: 0, w: 6, h: 4 })
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  client.announce('multiview', 'cam-1')
+  client.announce('multiview', 'cam-2')
+  await settle()
+  expect(setAvailable).toHaveBeenLastCalledWith([], false)
+
+  live.add('cam-2')
+  app.recheck()
+  expect(setAvailable).toHaveBeenLastCalledWith(['cam-2'], false)
+  expect(ids(player)).toEqual(['cam-1'])
 })
 
 test('a seventh source is not added and a shown source is not added twice', async () => {
