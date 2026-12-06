@@ -27,12 +27,12 @@ const LOG = 'viewer/source'
 const INITIAL_PRIORITY = 192
 
 /**
- * How long a view waits for its first catalog object after it subscribes. The relay can announce
- * a namespace whose publisher has left and answer its SUBSCRIBE with SUBSCRIBE_OK and no data
- * (MOQtail finding #34): such a view then says "Publisher left", not "Loading…". It is below the
- * player's own catalog timeout (10 s), so a catalog that comes later can still bring it back.
+ * How long a view waits for its first drawn frame (`playing`) after it subscribes. The relay can
+ * announce a namespace whose publisher has left and answer its SUBSCRIBEs with SUBSCRIBE_OK and
+ * no media (MOQtail finding #34), even after it delivered a catalog: such a view then says
+ * "Publisher left", not "Loading…". A later `playing` brings it back.
  */
-export const CATALOG_WAIT_MS = 6_000
+export const FIRST_FRAME_WAIT_MS = 6_000
 
 /** A view's state: see {@link SourceView} for what sets each one. */
 export type SourceState = ViewState
@@ -61,9 +61,8 @@ const STATUS_TEXT: Record<SourceState, string> = {
  * State: `loading` until the player emits `playing`; `playing` on `playing`; `error` on the
  * player's `error` event or a failed `start` (detail: the message). `left` by `markLeft` is
  * final: later player events no longer change it (the publisher's namespace ended). `left` also
- * when no catalog came within {@link CATALOG_WAIT_MS} of the player's first client (it subscribes
- * then) while the view was loading; that one ends with a later `catalog` event, which returns the
- * view to `loading`, and only then.
+ * when the view is still loading {@link FIRST_FRAME_WAIT_MS} after the player's first client (it
+ * subscribes then); that one ends with a later `playing`, and only then.
  */
 export class SourceView {
   readonly sourceId: string
@@ -80,11 +79,11 @@ export class SourceView {
   /** Counts `apply` calls: a queued call runs only if no newer call came after it. */
   #ticket = 0
   #destroyed = false
-  /** Runs out {@link CATALOG_WAIT_MS} after the first client unless a catalog came first. */
-  #catalogWait: ReturnType<typeof setTimeout> | undefined
+  /** Runs out {@link FIRST_FRAME_WAIT_MS} after the first client unless the view played first. */
+  #frameWait: ReturnType<typeof setTimeout> | undefined
   /** Set once the wait started, so a reconnect does not start it again. */
   #waited = false
-  /** True while `left` comes from the catalog wait, not from `markLeft`. */
+  /** True while `left` comes from the first-frame wait, not from `markLeft`. */
   #silent = false
 
   constructor(
@@ -152,11 +151,15 @@ export class SourceView {
     player.on('client', (client) => {
       if (this.#destroyed) return
       this.#priority.attach(client)
-      this.#waitForCatalog()
+      this.#waitForFrame()
     })
-    player.on('catalog', () => this.#onCatalog())
     player.on('playing', () => {
-      this.#setState('playing')
+      this.#stopWaiting()
+      // A view left by the wait plays again; one left by `markLeft` stays left
+      if (this.#silent) {
+        this.#silent = false
+        this.#show('playing')
+      } else this.#setState('playing')
       this.#showBadge()
     })
     player.on('error', (error) => {
@@ -264,30 +267,22 @@ export class SourceView {
     this.element.badge = parts.filter((part) => part !== undefined).join(' · ')
   }
 
-  /** Starts the catalog wait once, on the first client: the player subscribes to the catalog next. */
-  #waitForCatalog(): void {
+  /** Starts the first-frame wait once, on the first client: the player subscribes next. */
+  #waitForFrame(): void {
     if (this.#waited) return
     this.#waited = true
-    this.#catalogWait = setTimeout(() => {
-      this.#catalogWait = undefined
+    this.#frameWait = setTimeout(() => {
+      this.#frameWait = undefined
       if (this.#state !== 'loading') return
-      logger.warn(LOG, `view ${this.sourceId}: no catalog within ${CATALOG_WAIT_MS} ms: shown as publisher left`)
+      logger.warn(LOG, `view ${this.sourceId}: no frame within ${FIRST_FRAME_WAIT_MS} ms: shown as publisher left`)
       this.#setState('left')
       this.#silent = true
-    }, CATALOG_WAIT_MS)
+    }, FIRST_FRAME_WAIT_MS)
   }
 
   #stopWaiting(): void {
-    clearTimeout(this.#catalogWait)
-    this.#catalogWait = undefined
-  }
-
-  /** A catalog came: the wait ends, and a view left by the wait loads again. */
-  #onCatalog(): void {
-    this.#stopWaiting()
-    if (!this.#silent) return
-    this.#silent = false
-    this.#show('loading')
+    clearTimeout(this.#frameWait)
+    this.#frameWait = undefined
   }
 
   #setState(state: SourceState, detail?: string): void {
