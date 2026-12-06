@@ -127,10 +127,10 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   new viewers get no data from the returning tracks. Stop and start the relay
   (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again.
 - **The relay announces streams that stopped.** After a stream with a viewer stops, the relay
-  still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to it gets SUBSCRIBE_OK
-  and no data. A view that gets no catalog within 6 s says "Publisher left"; a catalog that
-  comes before the player's own 10 s timeout brings it back. Watch on the own session shows and
-  offers only the streams that this page has live.
+  still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its tracks gets
+  SUBSCRIBE_OK and no media (the catalog can still arrive). A view that draws no frame within
+  6 s says "Publisher left"; a frame that comes later brings it back. Watch on the own session
+  shows and offers only the streams that this page has live.
 - **No SSTS yet.** The rendition follows the view's size, not the relay.
 - **Discovery needs one named source.** The players' shared client is not exported by moqtail-ts,
   so the viewer reaches it only from a started player. At least one source must be named in
