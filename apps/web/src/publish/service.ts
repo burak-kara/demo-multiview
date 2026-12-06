@@ -1,0 +1,246 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { Emitter, logger } from 'moqtail/util'
+import { streamNamespace } from '../shell/session'
+import type { captureCamera, captureScreen, videoFrames } from './capture'
+import type { FromWorker, ToWorker } from './protocol'
+import { StreamTable, type StreamCard } from './streams'
+
+const LOG = 'publisher/service'
+
+/** The health of one live stream, as the worker reports it once a second. */
+export interface StreamStats {
+  fps: number
+  dropped: number
+  queue: number
+}
+
+export interface PublishServiceDeps {
+  session: string
+  relayUrl: string
+  worker: Pick<Worker, 'postMessage' | 'addEventListener'>
+  capture: { camera: typeof captureCamera; screen: typeof captureScreen; frames: typeof videoFrames }
+  /** The page URL, which `setRelay` writes `?relay=` into. */
+  location: Pick<Location, 'href'>
+  history: Pick<History, 'replaceState'>
+}
+
+/**
+ * One camera or screen capture, from its request until its stream ends. The entry of a card is
+ * replaced by one with `stream` once the visitor granted it.
+ */
+interface Capture {
+  readonly stream?: MediaStream
+}
+
+/**
+ * The Publish page's streams: it keeps the stream table, captures cameras and screens, and drives
+ * the publish worker. It emits `change` when the table, a capture or the connection changes, and
+ * `stats` for each live stream once a second.
+ */
+export class PublishService extends Emitter<{
+  change: () => void
+  stats: (id: number, stats: StreamStats) => void
+}> {
+  readonly session: string
+  readonly table = new StreamTable()
+  readonly #worker: PublishServiceDeps['worker']
+  readonly #capture: PublishServiceDeps['capture']
+  readonly #location: PublishServiceDeps['location']
+  readonly #history: PublishServiceDeps['history']
+  /** The captures of starting and live camera and screen cards, by card id. */
+  readonly #captures = new Map<number, Capture>()
+  #relayUrl: string
+  #connected = false
+
+  constructor(deps: PublishServiceDeps) {
+    super()
+    this.session = deps.session
+    this.#relayUrl = deps.relayUrl
+    this.#worker = deps.worker
+    this.#capture = deps.capture
+    this.#location = deps.location
+    this.#history = deps.history
+    this.table.on('change', () => this.emit('change'))
+    this.#worker.addEventListener('message', (event) => this.#onMessage((event as MessageEvent<FromWorker>).data))
+  }
+
+  get relayUrl(): string {
+    return this.#relayUrl
+  }
+
+  /** True from the first stream that went live; the relay can no longer change from then. */
+  get connected(): boolean {
+    return this.#connected
+  }
+
+  /** Sets the relay and writes it into `?relay=` of the page URL; refused once `connected`. */
+  setRelay(url: string): boolean {
+    if (this.#connected) return false
+    this.#relayUrl = url
+    const href = new URL(this.#location.href)
+    href.searchParams.set('relay', url)
+    this.#history.replaceState(null, '', href.href)
+    this.emit('change')
+    return true
+  }
+
+  /** The camera or screen capture of a card, for its preview, once the visitor granted it. */
+  stream(id: number): MediaStream | undefined {
+    return this.#captures.get(id)?.stream
+  }
+
+  /**
+   * Starts a valid draft card. A camera or screen is requested within this call, before any
+   * `await`: a screen share needs the user activation of the click that called it.
+   */
+  start(id: number): void {
+    const card = this.#card(id)
+    if (card === undefined || !this.table.beginStart(id)) return
+    const message = {
+      type: 'start',
+      id,
+      relayUrl: this.#relayUrl,
+      namespace: streamNamespace(this.session, card.channel),
+      label: card.channel,
+      index: id,
+      kind: card.kind,
+    } as const satisfies ToWorker
+    if (card.kind === 'test') {
+      this.#worker.postMessage(message)
+      return
+    }
+    const pending: Capture = {}
+    this.#captures.set(id, pending)
+    // The executor runs now, and a capture function that throws becomes a rejection
+    const capturing = new Promise<MediaStream>((resolve) =>
+      resolve(card.kind === 'camera' ? this.#capture.camera(card.deviceId) : this.#capture.screen()),
+    )
+    void this.#publishCapture(pending, capturing, message)
+  }
+
+  /** Stops a starting or live card and its capture. */
+  stop(id: number): void {
+    const card = this.#card(id)
+    if (card?.state !== 'starting' && card?.state !== 'live') return
+    const capture = this.#captures.get(id)
+    if (capture !== undefined && capture.stream === undefined) {
+      // The worker has no start for it yet, so nothing was announced: the card returns to draft
+      this.#release(id)
+      this.table.markFailed(id, 'Stopped before the capture started.', false)
+      return
+    }
+    this.#worker.postMessage({ type: 'stop', id } satisfies ToWorker)
+    this.#release(id)
+  }
+
+  /**
+   * Starts the stream once the capture is granted. A capture granted after its card stopped is
+   * stopped at once; a refused one returns the card to draft.
+   */
+  async #publishCapture(
+    pending: Capture,
+    capturing: Promise<MediaStream>,
+    message: Extract<ToWorker, { type: 'start' }>,
+  ): Promise<void> {
+    const { id } = message
+    let stream: MediaStream | undefined
+    try {
+      stream = await capturing
+      if (this.#captures.get(id) !== pending) {
+        stopTracks(stream)
+        return
+      }
+      const [track] = stream.getVideoTracks()
+      if (track === undefined) throw new Error('The capture has no video track.')
+      const frames = this.#capture.frames(track)
+      this.#worker.postMessage({ ...message, frames } satisfies ToWorker, [frames])
+      const granted: Capture = { stream }
+      this.#captures.set(id, granted)
+      // The visitor ended the screen share, or the camera went away: the pipeline would keep
+      // sending its last frame, so the stream stops
+      track.addEventListener('ended', () => {
+        if (this.#captures.get(id) === granted) this.stop(id)
+      })
+      this.emit('change')
+    } catch (e) {
+      if (stream !== undefined) stopTracks(stream)
+      this.#captureFailed(id, pending, e)
+    }
+  }
+
+  /** The capture was refused or failed: the name was not announced, so the card returns to draft. */
+  #captureFailed(id: number, pending: Capture, e: unknown): void {
+    if (this.#captures.get(id) !== pending) return
+    this.#captures.delete(id)
+    logger.warn(LOG, 'capture failed:', e)
+    const message = e instanceof DOMException && e.name === 'NotAllowedError' ? 'Permission denied' : describe(e)
+    this.table.markFailed(id, message, false)
+  }
+
+  #onMessage(m: FromWorker): void {
+    switch (m.type) {
+      case 'live':
+        // Before `markLive`: its `change` shows the relay as fixed
+        if (!this.#connected) {
+          this.#connected = true
+          this.emit('change')
+        }
+        this.table.markLive(m.id)
+        break
+      case 'stopped':
+        this.#release(m.id)
+        this.table.markStopped(m.id)
+        break
+      case 'failed':
+        this.#release(m.id)
+        this.table.markFailed(m.id, m.message, m.announced)
+        break
+      case 'stats':
+        this.emit('stats', m.id, { fps: m.fps, dropped: m.dropped, queue: m.queue })
+        break
+      case 'connection-lost':
+        // The worker sends no other message for the streams that were starting or live
+        logger.warn(LOG, 'connection lost:', m.message)
+        Array.from(this.#captures.keys()).forEach((id) => this.#release(id))
+        this.table.connectionLost()
+        break
+    }
+  }
+
+  /** Forgets a card's capture and stops its tracks. A capture still pending is stopped when it resolves. */
+  #release(id: number): void {
+    const capture = this.#captures.get(id)
+    if (capture === undefined) return
+    this.#captures.delete(id)
+    if (capture.stream === undefined) return
+    stopTracks(capture.stream)
+    this.emit('change')
+  }
+
+  #card(id: number): StreamCard | undefined {
+    return this.table.cards.find((c) => c.id === id)
+  }
+}
+
+function stopTracks(stream: MediaStream): void {
+  stream.getTracks().forEach((track) => track.stop())
+}
+
+function describe(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}

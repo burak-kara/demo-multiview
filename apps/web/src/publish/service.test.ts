@@ -1,0 +1,255 @@
+/**
+ * Copyright 2026 The MOQtail Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import { describe, expect, test, vi } from 'vitest'
+import type { SourceKind } from './config'
+import type { FromWorker, ToWorker } from './protocol'
+import { PublishService } from './service'
+
+/** A stand-in capture track: `end()` fires `ended` as when the visitor stops sharing. */
+class FakeTrack extends EventTarget {
+  readonly kind = 'video'
+  readonly stop = vi.fn()
+
+  end(): void {
+    this.dispatchEvent(new Event('ended'))
+  }
+}
+
+/** A stand-in worker: it records what the page posts, and `reply` posts to the page. */
+class FakeWorker extends EventTarget {
+  readonly posted: ToWorker[] = []
+  readonly transfers: Transferable[][] = []
+
+  postMessage(message: ToWorker, transfer: Transferable[] | StructuredSerializeOptions = []): void {
+    this.posted.push(message)
+    this.transfers.push(Array.isArray(transfer) ? transfer : (transfer.transfer ?? []))
+  }
+
+  reply(message: FromWorker): void {
+    this.dispatchEvent(new MessageEvent('message', { data: message }))
+  }
+}
+
+function stream(track: FakeTrack): MediaStream {
+  return { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream
+}
+
+function setup(capture: Partial<{ camera: () => Promise<MediaStream>; screen: () => Promise<MediaStream> }> = {}) {
+  const worker = new FakeWorker()
+  const replaceState = vi.fn()
+  const frames = vi.fn(() => new ReadableStream<VideoFrame>())
+  const service = new PublishService({
+    session: '3f9a1c02',
+    relayUrl: 'moqt://127.0.0.1:4433',
+    worker,
+    capture: {
+      camera: capture.camera ?? (() => Promise.resolve(stream(new FakeTrack()))),
+      screen: capture.screen ?? (() => Promise.resolve(stream(new FakeTrack()))),
+      frames,
+    },
+    location: { href: 'http://localhost:5173/publish?session=3f9a1c02' },
+    history: { replaceState },
+  })
+  return { service, worker, replaceState, frames }
+}
+
+function draft(service: PublishService, channel: string, kind: SourceKind = 'test') {
+  const card = service.table.add()!
+  service.table.edit(card.id, { kind, channel })
+  return card
+}
+
+/** Lets the capture promise settle. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe('PublishService', () => {
+  test('capture is called before any await', () => {
+    let returned = false
+    let calledBeforeReturn = false
+    const { service } = setup({
+      camera: () => {
+        calledBeforeReturn = !returned
+        return Promise.resolve(stream(new FakeTrack()))
+      },
+    })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    returned = true
+    expect(calledBeforeReturn).toBe(true)
+    expect(card.state).toBe('starting')
+  })
+
+  test('a camera start posts its frames in the transfer list', async () => {
+    const { service, worker, frames } = setup()
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    await settle()
+    const readable = frames.mock.results[0]!.value as ReadableStream<VideoFrame>
+    expect(worker.posted).toEqual([
+      {
+        type: 'start',
+        id: card.id,
+        relayUrl: 'moqt://127.0.0.1:4433',
+        namespace: 'multiview/3f9a1c02/cam',
+        label: 'cam',
+        index: card.id,
+        kind: 'camera',
+        frames: readable,
+      },
+    ])
+    expect(worker.transfers[0]).toEqual([readable])
+    expect(service.stream(card.id)).toBeDefined()
+  })
+
+  test('a test pattern start posts no frames', () => {
+    const { service, worker } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    expect(worker.posted).toHaveLength(1)
+    expect(worker.posted[0]).not.toHaveProperty('frames')
+    expect(worker.transfers[0]).toEqual([])
+  })
+
+  test('permission refused returns to draft', async () => {
+    const refused = new DOMException('Permission denied by system', 'NotAllowedError')
+    const { service, worker } = setup({ camera: () => Promise.reject(refused) })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    await settle()
+    expect(card.state).toBe('draft')
+    expect(card.message).toBe('Permission denied')
+    expect(service.table.burnt.has('cam')).toBe(false)
+    expect(worker.posted).toEqual([])
+  })
+
+  test('screen track ended stops the stream', async () => {
+    const track = new FakeTrack()
+    const { service, worker } = setup({ screen: () => Promise.resolve(stream(track)) })
+    const card = draft(service, 'slides', 'screen')
+    service.start(card.id)
+    await settle()
+    worker.reply({ type: 'live', id: card.id })
+    track.end()
+    expect(worker.posted.at(-1)).toEqual({ type: 'stop', id: card.id })
+    expect(track.stop).toHaveBeenCalled()
+    expect(service.stream(card.id)).toBeUndefined()
+  })
+
+  test('connection lost stops tracks', async () => {
+    const tracks = [new FakeTrack(), new FakeTrack()]
+    const { service, worker } = setup({
+      camera: () => Promise.resolve(stream(tracks[0]!)),
+      screen: () => Promise.resolve(stream(tracks[1]!)),
+    })
+    const cards = [draft(service, 'cam', 'camera'), draft(service, 'slides', 'screen'), draft(service, 'news')]
+    cards.forEach((card) => service.start(card.id))
+    await settle()
+    cards.forEach((card) => worker.reply({ type: 'live', id: card.id }))
+    worker.reply({ type: 'connection-lost', message: 'the relay sent GOAWAY' })
+    expect(cards.map((card) => card.state)).toEqual(['stopped', 'stopped', 'stopped'])
+    tracks.forEach((track) => expect(track.stop).toHaveBeenCalled())
+  })
+
+  test('a capture that resolves after the card stopped posts nothing', async () => {
+    const track = new FakeTrack()
+    const { promise, resolve } = Promise.withResolvers<MediaStream>()
+    const { service, worker } = setup({ camera: () => promise })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    worker.reply({ type: 'connection-lost', message: 'the relay sent GOAWAY' })
+    resolve(stream(track))
+    await settle()
+    expect(worker.posted).toEqual([])
+    expect(track.stop).toHaveBeenCalled()
+    expect(service.stream(card.id)).toBeUndefined()
+  })
+
+  test('stop before the capture resolved returns the card to draft', async () => {
+    const track = new FakeTrack()
+    const { promise, resolve } = Promise.withResolvers<MediaStream>()
+    const { service, worker } = setup({ camera: () => promise })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    service.stop(card.id)
+    expect(card.state).toBe('draft')
+    expect(service.table.burnt.has('cam')).toBe(false)
+    resolve(stream(track))
+    await settle()
+    expect(worker.posted).toEqual([])
+    expect(track.stop).toHaveBeenCalled()
+  })
+
+  test('failed and stopped from the worker end the card and its tracks', async () => {
+    const tracks = [new FakeTrack(), new FakeTrack()]
+    const { service, worker } = setup({
+      camera: () => Promise.resolve(stream(tracks[0]!)),
+      screen: () => Promise.resolve(stream(tracks[1]!)),
+    })
+    const cam = draft(service, 'cam', 'camera')
+    const slides = draft(service, 'slides', 'screen')
+    service.start(cam.id)
+    service.start(slides.id)
+    await settle()
+    worker.reply({ type: 'failed', id: cam.id, message: 'relay refused', announced: false })
+    worker.reply({ type: 'live', id: slides.id })
+    worker.reply({ type: 'stopped', id: slides.id })
+    expect(cam).toMatchObject({ state: 'draft', message: 'relay refused' })
+    expect(slides.state).toBe('stopped')
+    tracks.forEach((track) => expect(track.stop).toHaveBeenCalled())
+  })
+
+  test('stats are emitted per stream', () => {
+    const { service, worker } = setup()
+    const listener = vi.fn()
+    service.on('stats', listener)
+    const stats = { fps: 10, dropped: 1, queue: 0 }
+    worker.reply({ type: 'stats', id: 4, ...stats })
+    expect(listener).toHaveBeenCalledWith(4, stats)
+  })
+
+  test('connected turns true on first live', () => {
+    const { service, worker } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    expect(service.connected).toBe(false)
+    let connectedOnChange: boolean | undefined
+    service.on('change', () => (connectedOnChange ??= service.connected))
+    worker.reply({ type: 'live', id: card.id })
+    expect(service.connected).toBe(true)
+    expect(connectedOnChange).toBe(true)
+    expect(card.state).toBe('live')
+  })
+
+  test('setRelay writes the URL', () => {
+    const { service, replaceState } = setup()
+    expect(service.setRelay('moqt://x')).toBe(true)
+    expect(service.relayUrl).toBe('moqt://x')
+    const url = replaceState.mock.calls[0]![2] as string
+    expect(url).toContain('relay=moqt%3A%2F%2Fx')
+    expect(url).toContain('session=3f9a1c02')
+  })
+
+  test('setRelay refused once connected', () => {
+    const { service, worker, replaceState } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    worker.reply({ type: 'live', id: card.id })
+    expect(service.setRelay('moqt://x')).toBe(false)
+    expect(service.relayUrl).toBe('moqt://127.0.0.1:4433')
+    expect(replaceState).not.toHaveBeenCalled()
+  })
+})
