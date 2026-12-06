@@ -200,7 +200,7 @@ describe('StreamTable', () => {
   })
 
   test('each card gets a different hint', () => {
-    const table = new StreamTable()
+    const table = new StreamTable(FIRST)
     Array.from({ length: MAX_STREAMS }).forEach(() => table.add())
     const hints = table.cards.map((c) => c.hint)
     expect(new Set(hints).size).toBe(MAX_STREAMS)
@@ -236,5 +236,73 @@ describe('StreamTable', () => {
     table.add()
     table.add()
     expect(table.cards[0]!.hint).toBe(hint)
+  })
+
+  test('a draft gets a new hint when its hint becomes taken', () => {
+    const table = new StreamTable(FIRST)
+    const [first, , third] = [table.add()!, table.add()!, table.add()!]
+    const name = third.hint
+    const seen: string[] = []
+    table.on('change', () => seen.push(third.hint))
+    table.edit(first.id, { channel: name })
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).not.toBe(name)
+    expect(third.hint).not.toBe(name)
+    expect(table.beginStart(first.id)).toBe(true)
+    table.markLive(first.id)
+    table.markStopped(first.id)
+    const drafts = table.cards.filter((card) => card.state === 'draft')
+    drafts.forEach((draft) => {
+      expect(table.burnt.has(draft.hint)).toBe(false)
+      expect(table.cards.some((other) => other.id !== draft.id && other.channel === draft.hint)).toBe(false)
+    })
+  })
+
+  test('a card back in draft gets a new hint when its hint is taken', () => {
+    const table = new StreamTable(FIRST)
+    const card = started(table, 'quiz')
+    const other = table.add()!
+    table.edit(other.id, { channel: card.hint })
+    table.markFailed(card.id, 'Permission denied', false)
+    expect(card.state).toBe('draft')
+    expect(card.hint).not.toBe(other.channel)
+  })
+
+  test('a draft keeps its hint when every hint is taken', () => {
+    let calls = 0
+    const table = new StreamTable(() => (calls++ % CHANNEL_HINTS.length) / CHANNEL_HINTS.length)
+    CHANNEL_HINTS.forEach((name) => {
+      const card = started(table, name)
+      table.markStopped(card.id)
+      table.remove(card.id)
+    })
+    const draft = table.add()!
+    const hint = draft.hint
+    table.edit(draft.id, { kind: 'camera' })
+    table.edit(draft.id, { channel: 'quiz' })
+    expect(draft.hint).toBe(hint)
+  })
+
+  test('a draft keeps its hint when its own channel equals it', () => {
+    const table = new StreamTable(FIRST)
+    const card = table.add()!
+    const hint = card.hint
+    table.edit(card.id, { channel: hint })
+    expect(card.hint).toBe(hint)
+  })
+
+  test('a live or stopped card keeps its hint', () => {
+    const table = new StreamTable(FIRST)
+    const live = started(table, 'quiz')
+    table.markLive(live.id)
+    const stopped = started(table, 'talk')
+    table.markStopped(stopped.id)
+    const [liveHint, stoppedHint] = [live.hint, stopped.hint]
+    const draft = table.add()!
+    table.edit(draft.id, { channel: liveHint })
+    table.edit(draft.id, { channel: stoppedHint })
+    table.connectionLost()
+    expect(live.hint).toBe(liveHint)
+    expect(stopped.hint).toBe(stoppedHint)
   })
 })
