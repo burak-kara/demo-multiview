@@ -16,6 +16,7 @@
 
 /// <reference lib="webworker" />
 import { MOQtailClient } from 'moqtail/client'
+import { streamNamespace } from '../shell/session'
 import { CameraBroadcast } from './broadcast'
 import { FRAMERATE, RENDITIONS, type CameraSpec, type CodecChoice } from './config'
 import { RenditionEncoder, type EncodedFrame } from './encoder'
@@ -52,11 +53,11 @@ let statsTimer: ReturnType<typeof setInterval> | undefined
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data
-  const run = message.type === 'start' ? start(message.relayUrl, message.names, message.codec) : stop()
+  const run = message.type === 'start' ? start(message.relayUrl, message.session, message.names, message.codec) : stop()
   run.catch((e: unknown) => post({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
 }
 
-async function start(relayUrl: string, names: readonly string[], codec: CodecChoice): Promise<void> {
+async function start(relayUrl: string, session: string, names: readonly string[], codec: CodecChoice): Promise<void> {
   await stop()
   post({ type: 'status', text: `connecting to ${relayUrl}` })
   client = new MOQtailClient({ url: relayUrl, enableDatagrams: false })
@@ -64,7 +65,7 @@ async function start(relayUrl: string, names: readonly string[], codec: CodecCho
 
   for (const [i, name] of names.entries()) {
     const spec = { index: i + 1, name }
-    const broadcast = new CameraBroadcast(client, spec, codec)
+    const broadcast = new CameraBroadcast(client, spec, streamNamespace(session, name), codec)
     await broadcast.start()
     const onFrame = (frame: EncodedFrame) => {
       framesEncoded++

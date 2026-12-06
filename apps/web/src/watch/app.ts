@@ -34,7 +34,10 @@ import { WireLogFeed, type WireLogClient } from './wire_log_feed'
 const LOG = 'viewer/app'
 
 /** What the empty player says: no view is shown and no source is announced. */
-export const EMPTY_TEXT = 'Open the viewer link from the publisher, or enter a source name.'
+export const EMPTY_TEXT = 'Open a share link (…/?session=<id>), or start a stream on the publisher page.'
+
+/** What the app needs of the page's config: a viewer with a session, so a prefix. */
+export type AppConfig = Pick<ViewerConfig, 'sources'> & { prefix: string }
 
 /** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
 export interface ClientSource {
@@ -115,7 +118,7 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   the failed views in place.
  */
 export class MultiviewApp {
-  readonly #config: ViewerConfig
+  readonly #config: AppConfig
   readonly #deps: AppDeps
   readonly #views = new Map<string, ViewHandle>()
   readonly #errors = new Map<string, string>()
@@ -135,7 +138,7 @@ export class MultiviewApp {
   #errorShown = false
   #started = false
 
-  constructor(config: ViewerConfig, deps: AppDeps) {
+  constructor(config: AppConfig, deps: AppDeps) {
     this.#config = config
     this.#deps = deps
     const prefix = Tuple.fromUtf8Path(config.prefix)

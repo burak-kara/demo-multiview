@@ -15,6 +15,7 @@
  */
 
 import { DEFAULT_CODEC, DEFAULT_SOURCE_NAMES, parseSourceNames, type CodecChoice } from './config'
+import { newSessionId } from '../shell/session'
 import type { FromWorker, ToWorker } from './protocol'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -27,6 +28,7 @@ const startButton = $<HTMLButtonElement>('start')
 const stopButton = $<HTMLButtonElement>('stop')
 const status = $<HTMLOutputElement>('status')
 const stats = $<HTMLOutputElement>('stats')
+const shareLink = $<HTMLAnchorElement>('share-link')
 
 sources.value = DEFAULT_SOURCE_NAMES.join(', ')
 codec.value = DEFAULT_CODEC
@@ -65,7 +67,12 @@ form.onsubmit = (event) => {
     showError(parsed.error)
     return
   }
-  send({ type: 'start', relayUrl: relay.value, names: parsed.names, codec: codec.value as CodecChoice })
+  const session = newSessionId()
+  const href = `/?session=${session}`
+  shareLink.href = href
+  shareLink.textContent = `${location.origin}${href}`
+  shareLink.hidden = false
+  send({ type: 'start', relayUrl: relay.value, session, names: parsed.names, codec: codec.value as CodecChoice })
   startButton.disabled = true
   stopButton.disabled = false
 }
