@@ -160,6 +160,16 @@ test('edits, Go Live, Stop and remove are events with the card id', () => {
   ])
 })
 
+test('Tab in the empty channel field takes the hint as the channel', () => {
+  const { element, channel } = rig({ channel: '', hint: 'harbor' })
+  const edits: unknown[] = []
+  element.addEventListener('cardedit', (event) => edits.push((event as CustomEvent).detail))
+  const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+  channel.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(true)
+  expect(edits).toEqual([{ id: 1, patch: { channel: 'harbor' } }])
+})
+
 test('a camera without a device id (no permission yet) selects the kind only', () => {
   const { element, source } = rig()
   element.cameras = [{ deviceId: '', label: '' }]

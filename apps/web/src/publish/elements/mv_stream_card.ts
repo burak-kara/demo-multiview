@@ -17,6 +17,7 @@
 import type { IconNode } from 'lucide'
 import { Camera, icon, Monitor, Play, Square, Terminal, X } from '../../watch/elements/icons'
 import { LADDERS, type SourceKind } from '../config'
+import { acceptHintOnTab } from '../../shell/channels'
 import { drawFrame } from '../pattern'
 import type { StreamStats } from '../service'
 import type { StreamCard, StreamPatch } from '../streams'
@@ -99,6 +100,7 @@ export class MvStreamCard extends HTMLElement {
     this.#canvas.height = PREVIEW_HEIGHT
     this.#source.addEventListener('change', () => this.#edit(this.#patchOf(this.#source.value)))
     this.#channel.addEventListener('input', () => this.#edit({ channel: this.#channel.value }))
+    acceptHintOnTab(this.#channel)
     this.#action.addEventListener('click', () => {
       const state = this.#card?.state
       if (state === 'draft') this.#send('cardstart')

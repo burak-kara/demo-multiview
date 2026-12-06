@@ -376,6 +376,20 @@ test('the empty state shows a message and requests the typed source', () => {
   expect(empty.hasAttribute('hidden')).toBe(true)
 })
 
+test('Tab in the empty channel field takes the hint, and Open requests it', () => {
+  const element = player()
+  const adds = listen<{ sourceId: string }>(element, 'addrequest')
+  element.setEmpty('No channel')
+  const empty = element.querySelector<HTMLElement>('.empty')!
+  const field = empty.querySelector<HTMLInputElement>('input')!
+  const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+  field.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(true)
+  expect(field.value).toBe(field.placeholder)
+  empty.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  expect(adds).toEqual([{ sourceId: field.placeholder }])
+})
+
 test('the empty state asks for a channel', () => {
   const element = player()
   element.setEmpty('x')

@@ -41,3 +41,20 @@ export function pickChannelHint(taken: ReadonlySet<string>, random: () => number
   const pool = free.length > 0 ? free : CHANNEL_HINTS
   return pool[Math.floor(random() * pool.length)]!
 }
+
+/**
+ * Makes Tab in the empty `input` take its placeholder as the value, as shell ghost text does. The
+ * focus stays in the field, so the name can be edited; a second Tab moves on. An `input` event
+ * tells the page's own listener. Shift+Tab, Tab with a modifier and Tab during IME composition are
+ * left alone.
+ */
+export function acceptHintOnTab(input: HTMLInputElement): void {
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return
+    if (event.isComposing || input.value !== '' || input.placeholder === '') return
+    event.preventDefault()
+    input.value = input.placeholder
+    input.setSelectionRange(input.value.length, input.value.length)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
