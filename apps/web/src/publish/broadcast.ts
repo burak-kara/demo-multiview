@@ -46,6 +46,12 @@ export function objectProperties(frame: EncodedFrame): KeyValuePair[] {
   return props.build()
 }
 
+/** What a broadcast needs of the client: announce, publish and withdraw. */
+export type BroadcastClient = Pick<
+  MOQtailClient,
+  'publishNamespace' | 'addOrUpdateTrack' | 'trackSources' | 'publish' | 'publishDone' | 'unpublishNamespace'
+>
+
 interface Publication {
   fullTrackName: FullTrackName
   controller: ReadableStreamDefaultController<MoqtObject>
@@ -55,16 +61,17 @@ interface Publication {
 
 /** One stream as an MSF broadcast: a catalog track and one LOC video track per rendition. */
 export class StreamBroadcast {
-  readonly #client: MOQtailClient
+  readonly #client: BroadcastClient
   readonly #label: string
   readonly #ladder: Ladder
   readonly #namespace: Tuple
   readonly #tracks = new Map<string, Publication>()
   #catalogGroup = 0n
   #catalogTimer: ReturnType<typeof setInterval> | undefined
+  #announced = false
 
   /** `namespace` is the stream's full path, `multiview/<session>/<channel>`. */
-  constructor(client: MOQtailClient, namespace: string, label: string, ladder: Ladder) {
+  constructor(client: BroadcastClient, namespace: string, label: string, ladder: Ladder) {
     this.#client = client
     this.#label = label
     this.#ladder = ladder
@@ -75,12 +82,18 @@ export class StreamBroadcast {
   async start(): Promise<void> {
     const announced = await this.#client.publishNamespace(this.#namespace)
     if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${this.#namespace.toUtf8Path()} rejected`)
+    this.#announced = true
 
     await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY)
     for (const r of this.#ladder.renditions) await this.#publish(r.name, MEDIA_PRIORITY)
 
     this.#sendCatalog()
     this.#catalogTimer = setInterval(() => this.#sendCatalog(), CATALOG_INTERVAL_MS)
+  }
+
+  /** The relay accepted PUBLISH_NAMESPACE: viewers may have seen the stream. */
+  get announced(): boolean {
+    return this.#announced
   }
 
   /** Queues one encoded frame as a MOQT object on its rendition's track. */
@@ -110,6 +123,12 @@ export class StreamBroadcast {
     }
     this.#tracks.clear()
     await this.#client.unpublishNamespace(this.#namespace)
+  }
+
+  /** Stops sending without a message to the relay: the session is gone, and the relay ends the namespace. */
+  abandon(): void {
+    clearInterval(this.#catalogTimer)
+    this.#tracks.clear()
   }
 
   async #publish(name: string, priority: number): Promise<void> {

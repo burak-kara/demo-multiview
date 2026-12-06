@@ -14,11 +14,34 @@
  * limitations under the License.
  */
 
-/** Messages from the page to the publisher worker. */
-export type ToWorker = { type: 'start'; relayUrl: string; session: string; names: readonly string[] } | { type: 'stop' }
+import type { SourceKind } from './config'
 
-/** Messages from the publisher worker to the page. */
+/**
+ * Messages from the page to the publisher worker. `start` publishes one stream under its full
+ * `namespace`; `frames` carries camera and screen frames, and is absent for a test pattern.
+ */
+export type ToWorker =
+  | {
+      type: 'start'
+      id: number
+      relayUrl: string
+      namespace: string
+      label: string
+      index: number
+      kind: SourceKind
+      frames?: ReadableStream<VideoFrame>
+    }
+  | { type: 'stop'; id: number }
+
+/**
+ * Messages from the publisher worker to the page. `failed` says whether the namespace was
+ * announced before the failure; `stats` comes once a second per live stream, with `fps` the
+ * frames encoded in the last second, `dropped` the ticks skipped since the start and `queue` the
+ * largest encoder queue. `connection-lost` ends every stream.
+ */
 export type FromWorker =
-  | { type: 'status'; text: string }
-  | { type: 'stats'; framesEncoded: number; encodeQueue: number; droppedFrames: number }
-  | { type: 'error'; message: string }
+  | { type: 'live'; id: number }
+  | { type: 'stopped'; id: number }
+  | { type: 'failed'; id: number; message: string; announced: boolean }
+  | { type: 'stats'; id: number; fps: number; dropped: number; queue: number }
+  | { type: 'connection-lost'; message: string }

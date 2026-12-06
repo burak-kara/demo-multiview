@@ -16,121 +16,143 @@
 
 /// <reference lib="webworker" />
 import { MOQtailClient } from 'moqtail/client'
-import { streamNamespace } from '../shell/session'
+import { logger } from 'moqtail/util'
 import { StreamBroadcast } from './broadcast'
 import { LADDERS } from './config'
-import { RenditionEncoder, type EncodedFrame } from './encoder'
-import { drawFrame, type PatternSpec } from './pattern'
+import { PublishConnection } from './connection'
+import { StreamPipeline } from './pipeline'
 import type { FromWorker, ToWorker } from './protocol'
 
-/** An encoder skips a tick when more frames than this wait in its queue. */
-const MAX_ENCODE_QUEUE = 2
-/** Until the publish page picks a kind per stream, every name is a test pattern. */
-const LADDER = LADDERS.test
-const FRAME_MS = 1000 / LADDER.framerate
+const LOG = 'publisher/worker'
 
-interface RenditionPipe {
-  canvas: OffscreenCanvas
-  ctx: OffscreenCanvasRenderingContext2D
-  encoder: RenditionEncoder
+type StartMessage = Extract<ToWorker, { type: 'start' }>
+
+/** A stream from its `start` until it stops or fails; `pipeline` is set once it is live. */
+interface Stream {
+  pipeline?: StreamPipeline
+  /** A `stop` came while the stream was starting: it stops once its start has settled. */
+  stopRequested: boolean
 }
 
-interface Camera {
-  spec: PatternSpec
-  broadcast: StreamBroadcast
-  pipes: RenditionPipe[]
-  /** A key frame tick was skipped: the next encoded tick must be a key frame. */
-  keyPending: boolean
+const streams = new Map<number, Stream>()
+
+/** Posts to the page. A failed stream is gone, so a later `stop` for it posts nothing. */
+function post(message: FromWorker): void {
+  if (message.type === 'failed') streams.delete(message.id)
+  self.postMessage(message)
 }
 
-const post = (message: FromWorker) => self.postMessage(message)
-
-let client: MOQtailClient | undefined
-let cameras: Camera[] = []
-let timer: ReturnType<typeof setTimeout> | undefined
-let frameIndex = 0
-let framesEncoded = 0
-let droppedFrames = 0
-let statsTimer: ReturnType<typeof setInterval> | undefined
+const connection = new PublishConnection(
+  (url) => new MOQtailClient({ url, enableDatagrams: false }),
+  (message) => {
+    // The session is gone: nothing can be withdrawn, and the relay ends the namespaces itself.
+    // A stream still starting finds itself dropped and posts nothing.
+    streams.forEach((stream) => stream.pipeline?.abandon())
+    streams.clear()
+    post({ type: 'connection-lost', message })
+  },
+)
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data
-  const run = message.type === 'start' ? start(message.relayUrl, message.session, message.names) : stop()
-  run.catch((e: unknown) => post({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
+  if (message.type === 'start') void start(message)
+  else void stop(message.id)
 }
 
-async function start(relayUrl: string, session: string, names: readonly string[]): Promise<void> {
-  await stop()
-  post({ type: 'status', text: `connecting to ${relayUrl}` })
-  client = new MOQtailClient({ url: relayUrl, enableDatagrams: false })
-  await client.init()
+async function start(m: StartMessage): Promise<void> {
+  if (streams.has(m.id)) {
+    logger.warn(LOG, 'start for a stream that exists:', m.id)
+    void release(m.frames)
+    return
+  }
+  const stream: Stream = { stopRequested: false }
+  streams.set(m.id, stream)
+  const dropped = () => streams.get(m.id) !== stream
 
-  for (const [i, name] of names.entries()) {
-    const spec = { index: i + 1, name }
-    const broadcast = new StreamBroadcast(client, streamNamespace(session, name), name, LADDER)
-    await broadcast.start()
-    const onFrame = (frame: EncodedFrame) => {
-      framesEncoded++
-      broadcast.push(frame)
+  let broadcast: StreamBroadcast | undefined
+  try {
+    const client = await connection.client(m.relayUrl)
+    if (!dropped() && !stream.stopRequested) {
+      broadcast = new StreamBroadcast(client, m.namespace, m.label, LADDERS[m.kind])
+      await broadcast.start()
     }
-    const onError = (e: Error) => post({ type: 'error', message: `${spec.name}: ${e.message}` })
-    const pipes = LADDER.renditions.map((r) => {
-      const canvas = new OffscreenCanvas(r.width, r.height)
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('no 2d context on OffscreenCanvas')
-      return { canvas, ctx, encoder: new RenditionEncoder(r, LADDER, onFrame, onError) }
-    })
-    cameras.push({ spec, broadcast, pipes, keyPending: false })
+  } catch (e) {
+    void release(m.frames)
+    if (dropped()) return broadcast?.abandon()
+    // Announced before the failure: withdraw it, so viewers see the stream end
+    const announced = broadcast?.announced === true
+    if (broadcast?.announced) await withdraw(m.label, broadcast)
+    post({ type: 'failed', id: m.id, message: describe(e), announced })
+    return
   }
 
-  frameIndex = 0
-  const startedAt = performance.now()
-  // Worker timers are not throttled in a hidden tab; each tick is scheduled against the start time
-  const tick = () => {
-    encodeTick()
-    frameIndex++
-    timer = setTimeout(tick, Math.max(0, startedAt + frameIndex * FRAME_MS - performance.now()))
+  if (dropped()) {
+    void release(m.frames)
+    return broadcast?.abandon()
   }
-  tick()
-  statsTimer = setInterval(() => {
-    const encodeQueue = Math.max(0, ...cameras.flatMap((c) => c.pipes.map((p) => p.encoder.queueSize)))
-    post({ type: 'stats', framesEncoded, encodeQueue, droppedFrames })
-  }, 1000)
-  post({ type: 'status', text: `publishing ${names.join(', ')}` })
+  if (stream.stopRequested || broadcast === undefined) {
+    streams.delete(m.id)
+    void release(m.frames)
+    return finish(m.id, broadcast?.stop() ?? Promise.resolve())
+  }
+
+  try {
+    stream.pipeline = new StreamPipeline(
+      { id: m.id, label: m.label, index: m.index, kind: m.kind, ...(m.frames && { frames: m.frames }) },
+      broadcast,
+      post,
+    )
+  } catch (e) {
+    streams.delete(m.id)
+    void release(m.frames)
+    await withdraw(m.label, broadcast)
+    post({ type: 'failed', id: m.id, message: describe(e), announced: true })
+    return
+  }
+  // `live` goes first: a failure on the first tick then follows it
+  post({ type: 'live', id: m.id })
+  stream.pipeline.start()
 }
 
-function encodeTick(): void {
-  const nowMs = performance.timeOrigin + performance.now()
-  const timestampUs = Math.round(nowMs * 1000)
-  for (const camera of cameras) {
-    // Skip the tick for every rendition of the camera, so the renditions stay aligned. A skipped
-    // frame breaks the prediction chain, so the next encoded tick is a key frame.
-    if (camera.pipes.some((p) => p.encoder.queueSize > MAX_ENCODE_QUEUE)) {
-      droppedFrames++
-      camera.keyPending = true
-      continue
-    }
-    for (const pipe of camera.pipes) {
-      drawFrame(pipe.ctx, camera.spec, frameIndex, nowMs)
-      const frame = new VideoFrame(pipe.canvas, { timestamp: timestampUs, duration: Math.round(FRAME_MS * 1000) })
-      pipe.encoder.encode(frame, frameIndex, camera.keyPending)
-      frame.close()
-    }
-    camera.keyPending = false
+async function stop(id: number): Promise<void> {
+  const stream = streams.get(id)
+  if (stream === undefined) return
+  if (stream.pipeline === undefined) {
+    stream.stopRequested = true
+    return
+  }
+  streams.delete(id)
+  await finish(id, stream.pipeline.stop())
+}
+
+/** Posts `stopped` once the stream is withdrawn, or `failed` when the withdrawal failed. */
+async function finish(id: number, stopping: Promise<void>): Promise<void> {
+  try {
+    await stopping
+    post({ type: 'stopped', id })
+  } catch (e) {
+    post({ type: 'failed', id, message: `stop: ${describe(e)}`, announced: true })
   }
 }
 
-async function stop(): Promise<void> {
-  clearTimeout(timer)
-  clearInterval(statsTimer)
-  for (const camera of cameras) {
-    for (const pipe of camera.pipes) pipe.encoder.close()
-    await camera.broadcast.stop()
+/** Withdraws a broadcast after a failure; the failure is what gets reported. */
+async function withdraw(label: string, broadcast: StreamBroadcast): Promise<void> {
+  try {
+    await broadcast.stop()
+  } catch (e) {
+    logger.error(LOG, label, 'withdraw failed:', e)
   }
-  cameras = []
-  if (client) {
-    await client.disconnect()
-    client = undefined
-    post({ type: 'status', text: 'stopped' })
+}
+
+/** Releases camera or screen frames that no pipeline reads: unread frames stall capture. */
+async function release(frames: ReadableStream<VideoFrame> | undefined): Promise<void> {
+  try {
+    await frames?.cancel()
+  } catch (e) {
+    logger.warn(LOG, 'frames cancel:', e)
   }
+}
+
+function describe(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
 }
