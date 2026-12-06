@@ -69,6 +69,32 @@ describe('StreamTable', () => {
     expect(table.burnt.has('a')).toBe(true)
   })
 
+  test('failed while live stops and burns', () => {
+    const table = new StreamTable()
+    const card = started(table, 'a')
+    table.markLive(card.id)
+    const onChange = vi.fn()
+    table.on('change', onChange)
+    table.markFailed(card.id, 'encoder error', false)
+    expect(card).toMatchObject({ state: 'stopped', message: 'encoder error' })
+    expect(table.burnt.has('a')).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  test('markFailed on a draft or stopped card is ignored', () => {
+    const table = new StreamTable()
+    const draft = table.add()!
+    const stopped = started(table, 'a')
+    table.markStopped(stopped.id)
+    const onChange = vi.fn()
+    table.on('change', onChange)
+    table.markFailed(draft.id, 'x', true)
+    table.markFailed(stopped.id, 'x', true)
+    expect(draft).toMatchObject({ state: 'draft', message: undefined })
+    expect(stopped.message).toBeUndefined()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
   test('stopped name cannot start again', () => {
     const table = new StreamTable()
     const first = started(table, 'a')

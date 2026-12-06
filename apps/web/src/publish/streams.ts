@@ -142,13 +142,14 @@ export class StreamTable extends Emitter<{ change: () => void }> {
   }
 
   /**
-   * A start failed. After the announce the name is burnt and the card is stopped; before it, the
-   * card returns to draft with the reason and keeps its name.
+   * A stream failed. From `live` the name was announced, so the card stops and the name is burnt.
+   * From `starting`, an announced name is burnt and the card stops; before the announce the card
+   * returns to draft with the reason and keeps its name.
    */
   markFailed(id: number, message: string, announced: boolean): void {
     const card = this.#find(id)
-    if (card?.state !== 'starting') return
-    if (announced) this.#stop(card, message)
+    if (card?.state !== 'starting' && card?.state !== 'live') return
+    if (announced || card.state === 'live') this.#stop(card, message)
     else {
       card.state = 'draft'
       card.message = message
