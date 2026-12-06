@@ -26,8 +26,11 @@ export interface StreamCard {
   kind: SourceKind
   deviceId: string | undefined
   channel: string
-  /** The example name the channel field shows; picked once, when the card is added. */
-  readonly hint: string
+  /**
+   * The example name the channel field shows. Picked when the card is added; a draft gets a new one
+   * when its hint becomes taken (see `StreamTable`). A card in another state keeps its hint.
+   */
+  hint: string
   state: StreamState
   message: string | undefined
 }
@@ -47,8 +50,10 @@ const KIND_LIMITS: Partial<Record<SourceKind, string>> = {
 /**
  * The streams of one page, their limits and the channel names used in this session. A name is
  * burnt once it was announced: the relay can still hold the old namespace, so the page never
- * announces it again. Each card gets a channel-name hint that, while a free hint is left, no other
- * card shows or uses and that is not burnt. The table has no DOM and no network; the publish
+ * announces it again. A hint is taken when it is burnt, another card's hint or another card's
+ * non-empty channel. A new card gets a hint that is not taken, and after each change a draft whose
+ * hint became taken gets a new one, before `change` fires. When every hint is taken, a new card's
+ * hint may repeat and a draft keeps its hint. The table has no DOM and no network; the publish
  * service drives it.
  */
 export class StreamTable extends Emitter<{ change: () => void }> {
@@ -72,21 +77,17 @@ export class StreamTable extends Emitter<{ change: () => void }> {
   }
 
   /**
-   * Adds a test-pattern draft with no channel name. Its hint is not another card's hint or channel
-   * and not burnt, while such a hint is left. `undefined` at `MAX_STREAMS`.
+   * Adds a test-pattern draft with no channel name. Its hint is not taken while a free hint is left;
+   * else it may repeat. `undefined` at `MAX_STREAMS`.
    */
   add(): StreamCard | undefined {
     if (this.#cards.length >= MAX_STREAMS) return undefined
-    const taken = new Set([
-      ...this.#burnt,
-      ...this.#cards.flatMap((other) => (other.channel === '' ? [other.hint] : [other.hint, other.channel])),
-    ])
     const card: StreamCard = {
       id: this.#nextId++,
       kind: 'test',
       deviceId: undefined,
       channel: '',
-      hint: pickChannelHint(taken, this.#random),
+      hint: pickChannelHint(this.#takenNames(undefined), this.#random),
       state: 'draft',
       message: undefined,
     }
@@ -112,6 +113,7 @@ export class StreamTable extends Emitter<{ change: () => void }> {
     if (patch.kind !== undefined) card.kind = patch.kind
     if (patch.deviceId !== undefined) card.deviceId = patch.deviceId
     if (patch.channel !== undefined) card.channel = patch.channel
+    this.#refreshDraftHints()
     this.emit('change')
   }
 
@@ -158,6 +160,7 @@ export class StreamTable extends Emitter<{ change: () => void }> {
     const card = this.#find(id)
     if (card === undefined || (card.state !== 'starting' && card.state !== 'live')) return
     this.#stop(card, message)
+    this.#refreshDraftHints()
     this.emit('change')
   }
 
@@ -174,6 +177,7 @@ export class StreamTable extends Emitter<{ change: () => void }> {
       card.state = 'draft'
       card.message = message
     }
+    this.#refreshDraftHints()
     this.emit('change')
   }
 
@@ -188,7 +192,36 @@ export class StreamTable extends Emitter<{ change: () => void }> {
       this.#stop(card, message)
       changed = true
     }
-    if (changed) this.emit('change')
+    if (!changed) return
+    this.#refreshDraftHints()
+    this.emit('change')
+  }
+
+  /**
+   * The names a hint must avoid: burnt names, and the hints and non-empty channels of the cards
+   * other than `except`.
+   */
+  #takenNames(except: StreamCard | undefined): Set<string> {
+    const others = this.#cards.filter((other) => other !== except)
+    return new Set([
+      ...this.#burnt,
+      ...others.flatMap((other) => (other.channel === '' ? [other.hint] : [other.hint, other.channel])),
+    ])
+  }
+
+  /**
+   * Gives each draft whose hint is taken a hint that is not. A draft keeps its hint when every hint
+   * is taken. Call it after a change of channels, burnt names or states, before `change` fires.
+   */
+  #refreshDraftHints(): void {
+    this.#cards
+      .filter((card) => card.state === 'draft')
+      .forEach((draft) => {
+        const taken = this.#takenNames(draft)
+        if (!taken.has(draft.hint)) return
+        const hint = pickChannelHint(taken, this.#random)
+        if (!taken.has(hint)) draft.hint = hint
+      })
   }
 
   #stop(card: StreamCard, message: string | undefined): void {
