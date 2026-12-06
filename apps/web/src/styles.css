@@ -63,12 +63,16 @@ body {
 /* Header: title · tabs · the bar that the shell renders once (session · sessions · ALPN · relay
    host · the mode chips); each page sets its values.
    MOQtail apps/client-js Header.tsx (Apache-2.0, The MOQtail Authors): `h-12 px-5`, the title, the
-   `·` and the status dot. */
+   `·` and the status dot. One space, `--header-space`, separates the text of neighbouring items:
+   the title and the `·`, the `·` and the first tab, two tabs, two facts. A tab's padding is half
+   of it, so the header gap is the other half. The facts are a group of their own: they start one
+   more space after the last tab. */
 #header {
+  --header-space: 2rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.625rem;
+  gap: 0.25rem calc(var(--header-space) / 2);
   min-block-size: 3rem;
   padding-inline: 1.25rem;
   border-block-end: 1px solid;
@@ -82,7 +86,7 @@ body {
 
 #header h1::after {
   content: '·';
-  margin-inline-start: 0.625rem;
+  margin-inline-start: var(--header-space);
   @apply font-normal text-neutral-700;
 }
 
@@ -97,7 +101,7 @@ body {
 .tabs a {
   display: flex;
   align-items: center;
-  padding-inline: 0.75rem;
+  padding-inline: calc(var(--header-space) / 2);
   border-block: 2px solid transparent;
   text-decoration: none;
   @apply text-xs font-semibold text-neutral-500 transition-colors;
@@ -127,7 +131,8 @@ body {
 }
 
 .facts {
-  gap: 0.25rem 1rem;
+  gap: 0.25rem var(--header-space);
+  margin-inline-start: var(--header-space);
   @apply text-xs text-neutral-400;
 }
 
