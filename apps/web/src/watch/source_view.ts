@@ -26,6 +26,14 @@ const LOG = 'viewer/source'
 /** SUBSCRIBER_PRIORITY until the first `apply`: the lowest of the ladder (see `ladder.ts`). */
 const INITIAL_PRIORITY = 192
 
+/**
+ * How long a view waits for its first catalog object after it subscribes. The relay can announce
+ * a namespace whose publisher has left and answer its SUBSCRIBE with SUBSCRIBE_OK and no data
+ * (MOQtail finding #34): such a view then says "Publisher left", not "Loading…". It is below the
+ * player's own catalog timeout (10 s), so a catalog that comes later can still bring it back.
+ */
+export const CATALOG_WAIT_MS = 6_000
+
 /** A view's state: see {@link SourceView} for what sets each one. */
 export type SourceState = ViewState
 
@@ -51,8 +59,11 @@ const STATUS_TEXT: Record<SourceState, string> = {
  * session. The caller places `element` on the page and removes it.
  *
  * State: `loading` until the player emits `playing`; `playing` on `playing`; `error` on the
- * player's `error` event or a failed `start` (detail: the message); `left` only by `markLeft`,
- * and final: later player events no longer change it (the publisher's namespace ended).
+ * player's `error` event or a failed `start` (detail: the message). `left` by `markLeft` is
+ * final: later player events no longer change it (the publisher's namespace ended). `left` also
+ * when no catalog came within {@link CATALOG_WAIT_MS} of the player's first client (it subscribes
+ * then) while the view was loading; that one ends with a later `catalog` event, which returns the
+ * view to `loading`, and only then.
  */
 export class SourceView {
   readonly sourceId: string
@@ -69,6 +80,12 @@ export class SourceView {
   /** Counts `apply` calls: a queued call runs only if no newer call came after it. */
   #ticket = 0
   #destroyed = false
+  /** Runs out {@link CATALOG_WAIT_MS} after the first client unless a catalog came first. */
+  #catalogWait: ReturnType<typeof setTimeout> | undefined
+  /** Set once the wait started, so a reconnect does not start it again. */
+  #waited = false
+  /** True while `left` comes from the catalog wait, not from `markLeft`. */
+  #silent = false
 
   constructor(
     sourceId: string,
@@ -133,14 +150,18 @@ export class SourceView {
     this.#player = player
     // Emitted before the player subscribes, and again after each reconnect
     player.on('client', (client) => {
-      if (!this.#destroyed) this.#priority.attach(client)
+      if (this.#destroyed) return
+      this.#priority.attach(client)
+      this.#waitForCatalog()
     })
+    player.on('catalog', () => this.#onCatalog())
     player.on('playing', () => {
       this.#setState('playing')
       this.#showBadge()
     })
     player.on('error', (error) => {
       logger.warn(LOG, `view ${this.sourceId}`, error)
+      this.#stopWaiting()
       this.#setState('error', error.message)
     })
     player.on('renditionchange', (_source, rendition) => {
@@ -176,6 +197,8 @@ export class SourceView {
 
   /** The source's namespace ended (NAMESPACE_DONE): the view stays and says so. */
   markLeft(): void {
+    this.#stopWaiting()
+    this.#silent = false
     this.#setState('left')
   }
 
@@ -185,6 +208,7 @@ export class SourceView {
    */
   async destroy(): Promise<void> {
     this.#destroyed = true
+    this.#stopWaiting()
     this.#priority.detach()
     try {
       await this.#player?.destroy()
@@ -240,8 +264,38 @@ export class SourceView {
     this.element.badge = parts.filter((part) => part !== undefined).join(' · ')
   }
 
+  /** Starts the catalog wait once, on the first client: the player subscribes to the catalog next. */
+  #waitForCatalog(): void {
+    if (this.#waited) return
+    this.#waited = true
+    this.#catalogWait = setTimeout(() => {
+      this.#catalogWait = undefined
+      if (this.#state !== 'loading') return
+      logger.warn(LOG, `view ${this.sourceId}: no catalog within ${CATALOG_WAIT_MS} ms: shown as publisher left`)
+      this.#setState('left')
+      this.#silent = true
+    }, CATALOG_WAIT_MS)
+  }
+
+  #stopWaiting(): void {
+    clearTimeout(this.#catalogWait)
+    this.#catalogWait = undefined
+  }
+
+  /** A catalog came: the wait ends, and a view left by the wait loads again. */
+  #onCatalog(): void {
+    this.#stopWaiting()
+    if (!this.#silent) return
+    this.#silent = false
+    this.#show('loading')
+  }
+
   #setState(state: SourceState, detail?: string): void {
     if (this.#state === 'left') return
+    this.#show(state, detail)
+  }
+
+  #show(state: SourceState, detail?: string): void {
     this.#state = state
     this.element.state = state
     this.element.message = detail ?? STATUS_TEXT[state]

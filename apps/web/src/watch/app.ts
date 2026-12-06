@@ -80,6 +80,12 @@ export interface AppDeps {
   createView(sourceId: string): ViewHandle
   /** Milliseconds, for the switch delay. */
   now(): number
+  /**
+   * Whether a discovered source may be shown or offered; every source when absent. A source it
+   * refuses does not join, is not offered by "+", and counts as not announced. Call
+   * {@link MultiviewApp.recheck} when its answer may have changed.
+   */
+  admit?(sourceId: string): boolean
 }
 
 /** A rendition switch that a resize started, until its first frame. */
@@ -107,6 +113,8 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   to six) and the preset is applied again, linked sources first, then the others by id; after
  *   that, new sources are only offered by "+".
  * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
+ * - Only the sources that `admit` accepts count as announced: the others neither join nor are
+ *   offered by "+".
  * - The data timeline follows the shared client too (attached once per instance). Each lane is
  *   described with the rank and tier of its rendition (every track of the ladder).
  * - The wire log follows the shared client too. A subscription it sees end also ends its lane.
@@ -135,6 +143,8 @@ export class MultiviewApp {
   #hovered: string | undefined
   #layout: Layout = new Map()
   /** The directory's last list, since the current client was attached. */
+  #discovered: readonly string[] = []
+  /** The admitted sources of `#discovered`. */
   #announced: readonly string[] = []
   #client: DirectoryClient | undefined
   #touched = false
@@ -204,6 +214,12 @@ export class MultiviewApp {
       this.#save()
     }
     this.#updateAvailable()
+  }
+
+  /** Applies `admit` again to the discovered sources: a newly admitted one joins or is offered as when it is announced. */
+  recheck(): void {
+    if (this.#stopping) return
+    this.#onDirectory(this.#discovered)
   }
 
   /** Removes the view of `sourceId` and destroys its player; nothing else moves. */
@@ -429,6 +445,7 @@ export class MultiviewApp {
     this.#feed.attach(client)
     this.#wireFeed.attach(client)
     // The directory lists the new client's namespaces from empty; that is no NAMESPACE_DONE
+    this.#discovered = []
     this.#announced = []
     this.#deps.directory
       .attach(client)
@@ -437,7 +454,9 @@ export class MultiviewApp {
 
   readonly #onDirectory = (sources: readonly string[]): void => {
     const previous = new Set(this.#announced)
-    this.#announced = [...new Set(sources)]
+    this.#discovered = sources
+    const { admit } = this.#deps
+    this.#announced = [...new Set(sources)].filter((id) => !admit || admit(id))
     for (const [sourceId, view] of this.#views) {
       if (previous.has(sourceId) && !this.#announced.includes(sourceId)) view.markLeft()
     }
