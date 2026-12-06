@@ -17,6 +17,7 @@
 import { Tuple } from 'moqtail/model'
 import { formatMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
+import { renderFacts, type HeaderFacts } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { sessionPrefix, watchSession } from '../shell/session'
 import { EMPTY_TEXT, MultiviewApp } from './app'
@@ -32,17 +33,8 @@ import { WireLog } from './wire_log'
 
 const LOG = 'watch/page'
 
-/**
- * The header facts of the Watch page: the session shown (and `Watch mine`) · sessions · ALPN ·
- * relay host, then the switching-mode chips.
- */
-const FACTS = `
-  <ul class="facts" aria-label="Session">
-    <li class="watched"></li>
-    <li class="sessions">WebTransport sessions: –</li>
-    <li class="mono">moqt-22</li>
-    <li>relay <span class="mono relay-host">–</span></li>
-  </ul>
+/** The switching-mode chips, shown in the header after the session facts. */
+const CHIPS = `
   <ul class="chips" aria-label="Switching mode">
     <li class="chip chip-on">SWITCH_FROM</li>
     <li class="chip chip-off" title="later">SSTS (WIP)</li>
@@ -104,6 +96,7 @@ export class WatchPage implements Page {
   readonly #settings: WatchSettings
   #root: HTMLElement | undefined
   #facts: HTMLElement | undefined
+  #header: HeaderFacts | undefined
   #app: MultiviewApp | undefined
   /** Stops following the own live channels. */
   #unsubscribe: (() => void) | undefined
@@ -117,13 +110,13 @@ export class WatchPage implements Page {
   mount(root: HTMLElement, facts: HTMLElement): void {
     this.#root = root
     this.#facts = facts
-    facts.replaceChildren(fragment(FACTS))
-    root.replaceChildren(fragment(STAGE))
     const { relayUrl, search, ownSession } = this.#settings
     const session = watchSession(search, ownSession)
-    const relayHost = facts.querySelector('.relay-host')
-    if (relayHost) relayHost.textContent = hostOf(relayUrl)
-    this.#showWatched(facts, session)
+    const header = renderFacts(facts, session, relayUrl)
+    this.#header = header
+    facts.append(fragment(CHIPS))
+    root.replaceChildren(fragment(STAGE))
+    this.#showWatchMine(header.watched, session)
 
     const player = required(root, 'mv-player')
     const timeline = required(root, 'mv-timeline')
@@ -176,17 +169,11 @@ export class WatchPage implements Page {
     await app?.stop()
     this.#root?.replaceChildren()
     this.#facts?.replaceChildren()
-    this.#root = this.#facts = undefined
+    this.#root = this.#facts = this.#header = undefined
   }
 
-  /** `Your session <id>` or `Shared session <id>`, and `Watch mine` on a shared session while the page has a live stream. */
-  #showWatched(facts: HTMLElement, session: { id: string; own: boolean }): void {
-    const item = facts.querySelector('.watched')
-    if (!item) return
-    const id = document.createElement('span')
-    id.className = 'mono'
-    id.textContent = session.id
-    item.append(`${session.own ? 'Your' : 'Shared'} session `, id)
+  /** Adds `Watch mine` to the session item on a shared session while the page has a live stream. */
+  #showWatchMine(item: HTMLElement, session: { own: boolean }): void {
     if (session.own || !this.#settings.hasLiveStream()) return
     const button = document.createElement('button')
     button.type = 'button'
@@ -198,13 +185,11 @@ export class WatchPage implements Page {
 
   /** The header's session count: one shared session is the expectation, anything else is a warning. */
   #showSessions(count: number): void {
-    const item = this.#facts?.querySelector('.sessions')
-    if (!item) return
+    const header = this.#header
+    if (header === undefined) return
     this.#seenClient ||= count > 0
     const { text, state } = sessionStatus(count, this.#seenClient)
-    item.textContent = text
-    item.classList.toggle('ok', state === 'ok')
-    item.classList.toggle('warning', state === 'warning')
+    header.setSessions(text, state)
   }
 }
 
@@ -238,14 +223,5 @@ function pageStorage(): Storage | undefined {
   } catch (error) {
     logger.warn(LOG, 'localStorage is not available: the layout is not kept', error)
     return undefined
-  }
-}
-
-/** The host and port of the relay URL, or the URL itself when it has none. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host || url
-  } catch {
-    return url
   }
 }
