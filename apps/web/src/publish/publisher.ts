@@ -23,6 +23,13 @@ import type { FromWorker, ToWorker } from './protocol'
 
 const LOG = 'publisher/worker'
 
+/**
+ * The longest a start may take: connect, PUBLISH_NAMESPACE and the tracks' PUBLISH. MOQtail
+ * bounds none of them, and a relay that never answers would leave the card starting.
+ */
+export const START_DEADLINE_MS = 10_000
+const START_TIMEOUT = `The relay did not answer within ${START_DEADLINE_MS / 1000} s.`
+
 type StartMessage = Extract<ToWorker, { type: 'start' }>
 
 /** A stream from its `start` until it stops or fails; `pipeline` is set once it is live. */
@@ -95,6 +102,14 @@ export class Publisher {
     const dropped = () => this.#streams.get(m.id) !== stream
 
     let broadcast: StreamBroadcast | undefined
+    // On the deadline the stream fails and releases its hold, which closes a connection that no
+    // other stream holds; its late results then find the stream dropped
+    const deadline = setTimeout(() => {
+      if (dropped()) return
+      broadcast?.abandon()
+      void release(m.frames)
+      this.#post({ type: 'failed', id: m.id, message: START_TIMEOUT, announced: broadcast?.announced ?? false })
+    }, START_DEADLINE_MS)
     try {
       const client = await this.#connection.client(m.relayUrl, m.id)
       if (!dropped() && !stream.stopRequested) {
@@ -102,6 +117,7 @@ export class Publisher {
         await broadcast.start()
       }
     } catch (e) {
+      clearTimeout(deadline)
       void release(m.frames)
       if (dropped()) return broadcast?.abandon()
       // Announced before the failure: withdraw it, so viewers see the stream end
@@ -110,6 +126,7 @@ export class Publisher {
       this.#post({ type: 'failed', id: m.id, message: describe(e), announced })
       return
     }
+    clearTimeout(deadline)
 
     if (dropped()) {
       void release(m.frames)
