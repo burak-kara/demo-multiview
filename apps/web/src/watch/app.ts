@@ -73,8 +73,8 @@ export interface AppDeps {
   /** The wire log's rows and its element; the app feeds the log from the shared client. */
   log: WireLog
   wireLog: MvWireLog
-  /** Shows the number of distinct sessions the shown views use (the header). */
-  showSessions(count: number): void
+  /** Shows the number of distinct sessions the shown views use, and the number of shown views (the header). */
+  showSessions(clients: number, views: number): void
   /** Where the layout is kept between visits; `undefined` when the page has no usable storage. */
   storage: Storage | undefined
   createView(sourceId: string): ViewHandle
@@ -524,7 +524,7 @@ export class MultiviewApp {
       const { client } = view.player
       if (client) clients.add(client)
     }
-    this.#deps.showSessions(clients.size)
+    this.#deps.showSessions(clients.size, this.#views.size)
   }
 
   #onState(view: ViewHandle, state: SourceState, message: string | undefined): void {

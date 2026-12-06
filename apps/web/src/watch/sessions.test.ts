@@ -17,18 +17,23 @@
 import { expect, test } from 'vitest'
 import { sessionStatus } from './sessions'
 
+test('no view is no connection: 0 WebTransport sessions, not marked', () => {
+  expect(sessionStatus(0, 0, false)).toEqual({ text: '0 WebTransport sessions', state: 'idle' })
+  expect(sessionStatus(0, 0, true)).toEqual({ text: '0 WebTransport sessions', state: 'idle' })
+})
+
 test('no client yet is neutral: the viewer is still connecting', () => {
-  expect(sessionStatus(0, false)).toEqual({ text: 'connecting…', state: 'connecting' })
+  expect(sessionStatus(0, 2, false)).toEqual({ text: 'connecting…', state: 'connecting' })
 })
 
 test('one session is ok', () => {
-  expect(sessionStatus(1, false)).toEqual({ text: '1 WebTransport session', state: 'ok' })
+  expect(sessionStatus(1, 2, false)).toEqual({ text: '1 WebTransport session', state: 'ok' })
 })
 
 test('two or more sessions warn', () => {
-  expect(sessionStatus(2, true)).toEqual({ text: '2 WebTransport sessions', state: 'warning' })
+  expect(sessionStatus(2, 2, true)).toEqual({ text: '2 WebTransport sessions', state: 'warning' })
 })
 
-test('no session after one was seen warns', () => {
-  expect(sessionStatus(0, true)).toEqual({ text: '0 WebTransport sessions', state: 'warning' })
+test('views that lost the session they had warn', () => {
+  expect(sessionStatus(0, 1, true)).toEqual({ text: '0 WebTransport sessions', state: 'warning' })
 })
