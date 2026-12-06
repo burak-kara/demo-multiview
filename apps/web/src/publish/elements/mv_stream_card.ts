@@ -201,7 +201,6 @@ export class MvStreamCard extends HTMLElement {
     sourceRow.append(this.#kindIcon, this.#source)
 
     this.#channel.className = 'channel input mono'
-    this.#channel.placeholder = 'news'
     this.#channel.maxLength = 32
     this.#channel.spellcheck = false
     this.#channel.autocomplete = 'off'
@@ -252,6 +251,7 @@ export class MvStreamCard extends HTMLElement {
     this.#renderOptions(card)
     this.#source.disabled = !draft
     if (this.#channel.value !== card.channel) this.#channel.value = card.channel
+    this.#channel.placeholder = card.hint
     this.#channel.disabled = !draft
     this.#namespaceLine.textContent = this.#namespace
 
