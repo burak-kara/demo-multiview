@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { renderFacts } from '../shell/facts'
 import { DEFAULT_RELAY } from '../shell/session'
 import { MAX_STREAMS } from './config'
 import { PublishPage } from './page'
@@ -80,7 +81,9 @@ test('the page renders one card at first', async () => {
   expect(cards()).toHaveLength(1)
   expect(root.querySelector('.stream-count')?.textContent).toBe('1 of 6')
   expect(root.querySelector('.session-id')?.textContent).toBe('3f9a1c02')
-  expect(root.textContent).toContain('These show CPU load, not a short uplink.')
+  expect(root.textContent).toContain(
+    'Live cards show frames encoded per second, dropped frames and the encoder queue. High values mean the CPU cannot keep up; a slow network does not show here.',
+  )
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
 })
@@ -161,4 +164,64 @@ test('unmount leaves the streams running and stops following the service', async
   service.table.add()
   expect(root.childNodes).toHaveLength(0)
   expect(facts.childNodes).toHaveLength(0)
+})
+
+test('the header shows the session, ALPN and relay', () => {
+  const { facts } = rig()
+  expect(facts.textContent).toContain('Your session 3f9a1c02')
+  expect(facts.textContent).toContain('moqt-22')
+  expect(facts.querySelector('.relay-host')?.textContent).toBe(new URL(DEFAULT_RELAY).host)
+  const sessions = facts.querySelector('.sessions')!
+  expect(sessions.textContent).toBe('0 WebTransport sessions')
+  expect(sessions.classList.contains('ok')).toBe(false)
+  expect(sessions.classList.contains('warning')).toBe(false)
+})
+
+test('the header follows the connection', () => {
+  const { service, worker, facts } = rig()
+  const sessions = facts.querySelector('.sessions')!
+  const [first] = service.table.cards
+  service.table.edit(first!.id, { channel: 'news' })
+  service.start(first!.id)
+  expect(sessions.textContent).toBe('connecting…')
+  expect(sessions.classList.contains('ok')).toBe(false)
+  expect(sessions.classList.contains('warning')).toBe(false)
+
+  worker.reply({ type: 'live', id: first!.id })
+  expect(sessions.textContent).toBe('1 WebTransport session')
+  expect(sessions.classList.contains('ok')).toBe(true)
+
+  worker.reply({ type: 'stopped', id: first!.id })
+  expect(sessions.textContent).toBe('0 WebTransport sessions')
+  expect(sessions.classList.contains('ok')).toBe(false)
+  expect(sessions.classList.contains('warning')).toBe(false)
+})
+
+test('the header follows an accepted relay edit only', () => {
+  const { service, worker, facts, relay } = rig()
+  const host = () => facts.querySelector('.relay-host')?.textContent
+  relay.value = 'moqt://other.example:4433'
+  relay.dispatchEvent(new Event('change'))
+  expect(host()).toBe('other.example:4433')
+
+  goLive(service, worker)
+  relay.value = 'moqt://third.example:4433'
+  relay.dispatchEvent(new Event('change'))
+  expect(service.relayUrl).toBe('moqt://other.example:4433')
+  expect(relay.value).toBe('moqt://other.example:4433')
+  expect(host()).toBe('other.example:4433')
+})
+
+test('after unmount, a service change does not write into the facts of the next page', async () => {
+  const { service, worker, facts, page } = rig()
+  await page.unmount()
+  expect(facts.childNodes).toHaveLength(0)
+  // The next page (Watch) renders its own facts into the same element
+  renderFacts(facts, { id: '7b20e4d1', own: false }, 'moqt://watch.example:4433')
+  service.table.add()
+  service.setRelay('moqt://other.example:4433')
+  goLive(service, worker)
+  expect(facts.querySelector('.relay-host')?.textContent).toBe('watch.example:4433')
+  expect(facts.querySelector('.sessions')?.textContent).toBe('WebTransport sessions: –')
+  expect(facts.textContent).toContain('Shared session 7b20e4d1')
 })
