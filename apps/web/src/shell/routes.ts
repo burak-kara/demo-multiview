@@ -19,8 +19,8 @@ export type Route = 'watch' | 'publish'
 
 const PATHS: Record<Route, string> = { watch: '/', publish: '/publish' }
 
-/** The parameters a tab keeps when it changes the page. */
-const KEPT = ['session', 'relay'] as const
+/** The parameters a tab keeps when it changes the page: those of a share link. */
+const KEPT = ['session', 'sources', 'relay'] as const
 
 export function isRoute(value: string | undefined): value is Route {
   return value === 'watch' || value === 'publish'
@@ -31,7 +31,7 @@ export function routeOf(pathname: string): Route {
   return pathname === '/publish' || pathname === '/publish/' ? 'publish' : 'watch'
 }
 
-/** The URL of `route` with only the `session` and `relay` parameters of `search`. */
+/** The URL of `route` with only the `session`, `sources` and `relay` parameters of `search`. */
 export function hrefFor(route: Route, search: string): string {
   const params = new URLSearchParams(search)
   const kept = KEPT.flatMap((name): [string, string][] => {

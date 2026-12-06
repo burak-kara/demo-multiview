@@ -118,6 +118,11 @@ export class SourceView {
     this.#events.on(event, listener)
   }
 
+  /** Removes `listener`, the same function given to `on`, from `event`. */
+  off<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.#events.off(event, listener)
+  }
+
   /**
    * Starts the player on the source's catalog, with SWITCH_FROM, at priority 192 and with no
    * rendition pinned: the caller applies a choice once `ladder` is known. Rejects, in state

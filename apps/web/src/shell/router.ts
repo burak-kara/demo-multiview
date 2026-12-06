@@ -35,8 +35,8 @@ export interface Page {
  * - A change to the route already shown (after the changes queued before it) does nothing.
  * - `go` pushes the tab URL (`hrefFor`) before it makes the page, so the page reads that URL;
  *   `popstate` shows the page of the URL the browser went to and pushes nothing.
- * - The shown tab has `aria-current="page"`; every tab's `href` keeps `session` and `relay`, so a
- *   click with a modifier key (new tab or window) opens the same session.
+ * - The shown tab has `aria-current="page"`; every tab's `href` keeps `session`, `sources` and
+ *   `relay`, so a click with a modifier key (new tab or window) opens the same share link.
  */
 export class Router {
   readonly #pages: Record<Route, () => Page>

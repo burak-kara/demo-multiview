@@ -86,9 +86,9 @@ test('go unmounts the old page before it mounts the next, and pushes the tab URL
   release()
   await going
   expect(calls).toEqual(['mount watch', 'unmount watch', 'unmounted watch', 'mount publish'])
-  expect(`${win.location.pathname}${win.location.search}`).toBe('/publish?session=3f9a1c02')
+  expect(`${win.location.pathname}${win.location.search}`).toBe('/publish?session=3f9a1c02&sources=cam-1')
   // The factory runs after the push: the new page reads the new URL
-  expect(made[1]!.url).toBe('/publish?session=3f9a1c02')
+  expect(made[1]!.url).toBe('/publish?session=3f9a1c02&sources=cam-1')
 })
 
 test('go to the route already shown does nothing', async () => {
@@ -124,13 +124,13 @@ test('popstate shows the page of the new path without pushing', async () => {
 })
 
 test('aria-current and the tab URLs follow the page', async () => {
-  const { router, tab } = rig('/?session=3f9a1c02&relay=moqt%3A%2F%2Fr&sources=a')
+  const { router, tab } = rig('/?session=3f9a1c02&relay=moqt%3A%2F%2Fr&sources=a&x=1')
   router.start()
-  expect(tab('publish').getAttribute('href')).toBe('/publish?session=3f9a1c02&relay=moqt%3A%2F%2Fr')
+  expect(tab('publish').getAttribute('href')).toBe('/publish?session=3f9a1c02&sources=a&relay=moqt%3A%2F%2Fr')
   await router.go('publish')
   expect(tab('publish').getAttribute('aria-current')).toBe('page')
   expect(tab('watch').hasAttribute('aria-current')).toBe(false)
-  expect(tab('watch').getAttribute('href')).toBe('/?session=3f9a1c02&relay=moqt%3A%2F%2Fr')
+  expect(tab('watch').getAttribute('href')).toBe('/?session=3f9a1c02&sources=a&relay=moqt%3A%2F%2Fr')
 })
 
 test('a plain left click on a tab changes the page; a click with a modifier key does not', async () => {
