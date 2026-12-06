@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from 'vitest'
-import { cameraNamespace, DEFAULT_SOURCE_NAMES, parseSourceNames } from './config'
+import { DEFAULT_SOURCE_NAMES, parseSourceNames } from './config'
 
 test('parseSourceNames: trims entries, keeps order', () => {
   expect(parseSourceNames(' sport , cartoon ')).toEqual({ ok: true, names: ['sport', 'cartoon'] })
@@ -40,7 +40,4 @@ test('parseSourceNames: errors', () => {
   expect(parseSourceNames('a/b')).toMatchObject({ ok: false })
   expect(parseSourceNames('a'.repeat(33))).toMatchObject({ ok: false })
   expect(parseSourceNames('sport, sport')).toEqual({ ok: false, error: '"sport" is named twice.' })
-})
-test('cameraNamespace: multiview/<name>', () => {
-  expect(cameraNamespace('sport')).toBe('multiview/sport')
 })

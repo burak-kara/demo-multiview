@@ -18,7 +18,7 @@ import type { CodecChoice } from './config'
 
 /** Messages from the page to the publisher worker. */
 export type ToWorker =
-  { type: 'start'; relayUrl: string; names: readonly string[]; codec: CodecChoice } | { type: 'stop' }
+  { type: 'start'; relayUrl: string; session: string; names: readonly string[]; codec: CodecChoice } | { type: 'stop' }
 
 /** Messages from the publisher worker to the page. */
 export type FromWorker =

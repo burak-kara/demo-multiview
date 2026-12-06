@@ -46,25 +46,34 @@ timeline.model = model
 const relayHost = document.getElementById('relay-host')
 if (relayHost) relayHost.textContent = hostOf(config.relayUrl)
 
-const app = new MultiviewApp(config, {
-  player,
-  directory: new SourceDirectory(Tuple.fromUtf8Path(config.prefix)),
-  model,
-  timeline,
-  log,
-  wireLog,
-  showSessions,
-  storage: pageStorage(),
-  createView: (sourceId) => {
-    const namespace = Tuple.fromUtf8Path(`${config.prefix}/${sourceId}`)
-    return new SourceView(sourceId, formatMsfUrl(config.relayUrl, namespace, 'catalog'), namespace)
-  },
-  now: () => performance.now(),
-})
+const { prefix } = config
+if (prefix === undefined) {
+  // No valid ?session=: start nothing
+  player.setEmpty(EMPTY_TEXT)
+} else {
+  const app = new MultiviewApp(
+    { sources: config.sources, prefix },
+    {
+      player,
+      directory: new SourceDirectory(Tuple.fromUtf8Path(prefix)),
+      model,
+      timeline,
+      log,
+      wireLog,
+      showSessions,
+      storage: pageStorage(),
+      createView: (sourceId) => {
+        const namespace = Tuple.fromUtf8Path(`${prefix}/${sourceId}`)
+        return new SourceView(sourceId, formatMsfUrl(config.relayUrl, namespace, 'catalog'), namespace)
+      },
+      now: () => performance.now(),
+    },
+  )
 
-// The player is on the page and defined by now, so the empty state is not reset by its first connection
-if (config.sources.length === 0) player.setEmpty(EMPTY_TEXT)
-app.start().catch((error: unknown) => logger.warn(LOG, 'the viewer did not start', error))
+  // The player is on the page and defined by now, so the empty state is not reset by its first connection
+  if (config.sources.length === 0) player.setEmpty(EMPTY_TEXT)
+  app.start().catch((error: unknown) => logger.warn(LOG, 'the viewer did not start', error))
+}
 
 /** `localStorage`, or `undefined` where the page may not use it (the layout is then not kept). */
 function pageStorage(): Storage | undefined {

@@ -28,7 +28,7 @@ import {
 } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 import { buildCatalog } from './catalog'
-import { cameraNamespace, GOP_FRAMES, RENDITIONS, type CameraSpec, type CodecChoice } from './config'
+import { GOP_FRAMES, RENDITIONS, type CameraSpec, type CodecChoice } from './config'
 import type { EncodedFrame } from './encoder'
 import { locationOf } from './numbering'
 
@@ -63,17 +63,18 @@ export class CameraBroadcast {
   #catalogGroup = 0n
   #catalogTimer: ReturnType<typeof setInterval> | undefined
 
-  constructor(client: MOQtailClient, camera: CameraSpec, codec: CodecChoice) {
+  /** `namespace` is the stream's full path, `multiview/<session>/<channel>`. */
+  constructor(client: MOQtailClient, camera: CameraSpec, namespace: string, codec: CodecChoice) {
     this.#client = client
     this.#camera = camera
     this.#codec = codec
-    this.#namespace = Tuple.fromUtf8Path(cameraNamespace(camera.name))
+    this.#namespace = Tuple.fromUtf8Path(namespace)
   }
 
   /** Announces the namespace, publishes the catalog and rendition tracks, and starts the catalog timer. */
   async start(): Promise<void> {
     const announced = await this.#client.publishNamespace(this.#namespace)
-    if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${cameraNamespace(this.#camera.name)} rejected`)
+    if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${this.#namespace.toUtf8Path()} rejected`)
 
     await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY)
     for (const r of RENDITIONS) await this.#publish(r.name, MEDIA_PRIORITY)
