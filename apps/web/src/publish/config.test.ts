@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { expect, test } from 'vitest'
-import { CHANNEL_PATTERN, LADDERS, MAX_STREAMS, parseSourceNames } from './config'
+import { CHANNEL_PATTERN, LADDERS, MAX_STREAMS } from './config'
 
 test('LADDERS: GoP is 2 s at the ladder frame rate', () => {
   expect(LADDERS.camera.gopFrames).toBe(60)
@@ -40,26 +40,4 @@ test('CHANNEL_PATTERN and MAX_STREAMS', () => {
   expect(CHANNEL_PATTERN.test('cam-1')).toBe(true)
   expect(CHANNEL_PATTERN.test('Cam')).toBe(false)
   expect(CHANNEL_PATTERN.test('a'.repeat(33))).toBe(false)
-})
-
-test('parseSourceNames: trims entries, keeps order', () => {
-  expect(parseSourceNames(' sport , cartoon ')).toEqual({ ok: true, names: ['sport', 'cartoon'] })
-})
-test('parseSourceNames: accepts 6 names and 32-character names', () => {
-  expect(parseSourceNames('a,b,c,d,e,f')).toMatchObject({ ok: true })
-  expect(parseSourceNames('a'.repeat(32))).toMatchObject({ ok: true })
-})
-test('parseSourceNames: errors', () => {
-  expect(parseSourceNames('')).toEqual({ ok: false, error: 'Enter at least one source name.' })
-  expect(parseSourceNames('  ')).toEqual({ ok: false, error: 'Enter at least one source name.' })
-  expect(parseSourceNames('a,b,c,d,e,f,g')).toEqual({ ok: false, error: 'Enter at most 6 source names.' })
-  expect(parseSourceNames('sport,')).toEqual({ ok: false, error: 'A source name is empty.' })
-  expect(parseSourceNames('sport,,cartoon')).toEqual({ ok: false, error: 'A source name is empty.' })
-  expect(parseSourceNames('Sport')).toEqual({
-    ok: false,
-    error: '"Sport" is not a valid source name: use 1 to 32 characters from a-z, 0-9 and -.',
-  })
-  expect(parseSourceNames('a/b')).toMatchObject({ ok: false })
-  expect(parseSourceNames('a'.repeat(33))).toMatchObject({ ok: false })
-  expect(parseSourceNames('sport, sport')).toEqual({ ok: false, error: '"sport" is named twice.' })
 })

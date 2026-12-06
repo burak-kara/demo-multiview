@@ -14,9 +14,11 @@
  * limitations under the License.
  */
 
-import { beforeEach, expect, test } from 'vitest'
-import { EMPTY_TEXT } from './app'
-import { WatchPage } from './page'
+import type { MOQtailPlayer } from 'moqtail/player'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { EMPTY_TEXT, MultiviewApp } from './app'
+import { type WatchSettings, WatchPage } from './page'
+import { SourceView } from './source_view'
 
 function rig() {
   const facts = document.createElement('div')
@@ -25,15 +27,37 @@ function rig() {
   return { facts, root }
 }
 
+/** Watch settings on the own session `3f9a1c02`, with no live channel; `fire` reports a channel going live. */
+function settings(overrides: Partial<WatchSettings> = {}) {
+  const listeners = new Set<(channel: string) => void>()
+  const value: WatchSettings = {
+    relayUrl: 'moqt://127.0.0.1:4433',
+    search: '',
+    ownSession: '3f9a1c02',
+    liveChannels: () => [],
+    onLive: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    ...overrides,
+  }
+  const fire = (channel: string) => listeners.forEach((listener) => listener(channel))
+  return { value, listeners, fire }
+}
+
 beforeEach(() => {
   localStorage.clear()
   document.body.replaceChildren()
 })
 
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
 test('mount builds the stage, the panels and the facts; unmount leaves root and facts empty', async () => {
   const { root, facts } = rig()
   // A session without sources: the app starts, and no view (no real player) is made
-  const page = new WatchPage({ relayUrl: 'moqt://relay.example:4433', search: '?session=3f9a1c02' })
+  const page = new WatchPage(settings({ relayUrl: 'moqt://relay.example:4433', search: '?session=3f9a1c02' }).value)
   page.mount(root, facts)
   expect(root.querySelector('mv-player')).not.toBeNull()
   expect(root.querySelector('mv-timeline')).not.toBeNull()
@@ -50,13 +74,48 @@ test('mount builds the stage, the panels and the facts; unmount leaves root and 
   expect(facts.childNodes).toHaveLength(0)
 })
 
-test('without a session the player shows the empty text and unmount still empties both', async () => {
+test('the own session with no live channel shows the empty text, and unmount still empties both', async () => {
   const { root, facts } = rig()
-  const page = new WatchPage({ relayUrl: 'moqt://127.0.0.1:4433', search: '' })
+  const page = new WatchPage(settings().value)
   page.mount(root, facts)
   expect(root.querySelector('mv-player')?.textContent).toContain(EMPTY_TEXT)
 
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
   expect(facts.childNodes).toHaveLength(0)
+})
+
+test('the own session without ?sources= starts with the live channels', async () => {
+  // Views that never connect: their start stays pending, and their player is a stand-in
+  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
+  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue({ on() {}, off() {} } as unknown as MOQtailPlayer)
+  const { root, facts } = rig()
+  const page = new WatchPage(settings({ liveChannels: () => ['news', 'quiz'] }).value)
+  page.mount(root, facts)
+  expect([...root.querySelectorAll('mv-view')].map((view) => view.label)).toEqual(['news', 'quiz'])
+  await page.unmount()
+})
+
+test('own session, no views: a channel that goes live is added once', async () => {
+  const add = vi.spyOn(MultiviewApp.prototype, 'add').mockImplementation(() => {})
+  const { root, facts } = rig()
+  const { value, fire, listeners } = settings()
+  const page = new WatchPage(value)
+  page.mount(root, facts)
+  fire('news')
+  expect(add.mock.calls).toEqual([['news']])
+  await page.unmount()
+  expect(listeners.size).toBe(0)
+})
+
+test('a shared session does not follow the own live channels', async () => {
+  const add = vi.spyOn(MultiviewApp.prototype, 'add').mockImplementation(() => {})
+  const { root, facts } = rig()
+  const { value, fire, listeners } = settings({ search: '?session=7b20e4d1', liveChannels: () => ['news'] })
+  const page = new WatchPage(value)
+  page.mount(root, facts)
+  expect(listeners.size).toBe(0)
+  fire('quiz')
+  expect(add).not.toHaveBeenCalled()
+  await page.unmount()
 })

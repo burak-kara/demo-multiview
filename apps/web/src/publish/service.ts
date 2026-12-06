@@ -101,6 +101,26 @@ export class PublishService extends Emitter<{
     return true
   }
 
+  /** The channels of the live cards, in card order: those a viewer can watch now. */
+  liveChannels(): string[] {
+    return this.table.cards.filter((c) => c.state === 'live').map((c) => c.channel)
+  }
+
+  /**
+   * Calls `listener` with each channel that goes live from now on, once per channel (a channel
+   * name is never live twice in a session). Returns the function that removes it.
+   */
+  onLive(listener: (channel: string) => void): () => void {
+    let known = new Set(this.liveChannels())
+    const onChange = () => {
+      const live = this.liveChannels()
+      for (const channel of live) if (!known.has(channel)) listener(channel)
+      known = new Set(live)
+    }
+    this.on('change', onChange)
+    return () => this.off('change', onChange)
+  }
+
   /** The camera or screen capture of a card, for its preview, once the visitor granted it. */
   stream(id: number): MediaStream | undefined {
     return this.#captures.get(id)?.stream

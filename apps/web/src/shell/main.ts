@@ -14,37 +14,39 @@
  * limitations under the License.
  */
 
+import { captureCamera, captureScreen, videoFrames } from '../publish/capture'
+import { PublishPage } from '../publish/page'
+import { PublishService } from '../publish/service'
 import { WatchPage } from '../watch/page'
-import { type Page, Router } from './router'
-import { DEFAULT_RELAY, relayOf } from './session'
-
-/** The Publish tab until its page exists: one line of text. */
-class PlaceholderPage implements Page {
-  #root: HTMLElement | undefined
-
-  mount(root: HTMLElement): void {
-    this.#root = root
-    const text = document.createElement('p')
-    text.className = 'placeholder'
-    text.textContent = 'Publish: coming in Task 8'
-    root.replaceChildren(text)
-  }
-
-  async unmount(): Promise<void> {
-    this.#root?.replaceChildren()
-    this.#root = undefined
-  }
-}
+import { Router } from './router'
+import { DEFAULT_RELAY, newSessionId, relayOf } from './session'
 
 const root = document.getElementById('page')
 const facts = document.getElementById('page-facts')
 if (!root || !facts) throw new Error('#page or #page-facts is missing from the page')
 
+// One publish session per page load: its streams outlive a change of tab
+const service = new PublishService({
+  session: newSessionId(),
+  relayUrl: relayOf(location.search, DEFAULT_RELAY),
+  worker: new Worker(new URL('../publish/worker.ts', import.meta.url), { type: 'module' }),
+  capture: { camera: captureCamera, screen: captureScreen, frames: videoFrames },
+  location,
+  history,
+})
+
 // Each page reads the URL when it is made: the router pushes the tab URL first
 new Router(
   {
-    watch: () => new WatchPage({ relayUrl: relayOf(location.search, DEFAULT_RELAY), search: location.search }),
-    publish: () => new PlaceholderPage(),
+    watch: () =>
+      new WatchPage({
+        relayUrl: relayOf(location.search, DEFAULT_RELAY),
+        search: location.search,
+        ownSession: service.session,
+        liveChannels: () => service.liveChannels(),
+        onLive: (listener) => service.onLive(listener),
+      }),
+    publish: () => new PublishPage(service),
   },
   root,
   facts,

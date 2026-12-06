@@ -47,3 +47,27 @@ export function streamNamespace(session: string, channel: string): string {
 export function relayOf(search: string, fallback: string): string {
   return new URLSearchParams(search).get('relay') || fallback
 }
+
+/** The session Watch shows: `?session=` when it is valid, else the page's own; `own` when it is the page's own. */
+export function watchSession(search: string, own: string): { id: string; own: boolean } {
+  const requested = new URLSearchParams(search).get('session') ?? ''
+  const id = SESSION_PATTERN.test(requested) ? requested : own
+  return { id, own: id === own }
+}
+
+/**
+ * The link that watches `channels` of `session`: `<origin>/?session=<id>&sources=<channels>`, and
+ * `&relay=<relay>` when `relay` is not the default; `undefined` without a channel. The viewer
+ * discovers further channels only once a view plays (MOQtail finding #31), so the link names the
+ * live ones. Channel names hold only `a-z`, `0-9` and `-`, so they need no encoding.
+ */
+export function shareLink(
+  origin: string,
+  session: string,
+  channels: readonly string[],
+  relay?: string,
+): string | undefined {
+  if (channels.length === 0) return undefined
+  const link = `${origin}/?session=${session}&sources=${channels.join(',')}`
+  return relay === undefined || relay === DEFAULT_RELAY ? link : `${link}&relay=${encodeURIComponent(relay)}`
+}
