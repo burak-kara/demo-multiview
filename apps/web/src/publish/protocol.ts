@@ -19,6 +19,9 @@ import type { SourceKind } from './config'
 /**
  * Messages from the page to the publisher worker. `start` publishes one stream under its full
  * `namespace`; `frames` carries camera and screen frames, and is absent for a test pattern.
+ * All streams share one connection, to the `relayUrl` of the start that opened it; the worker
+ * closes it when its last stream ends, and the next `start` opens one to its own `relayUrl`.
+ * A `start` to another relay while a stream still holds the connection fails, not announced.
  */
 export type ToWorker =
   | {
@@ -37,7 +40,8 @@ export type ToWorker =
  * Messages from the publisher worker to the page. `failed` says whether the namespace was
  * announced before the failure; `stats` comes once a second per live stream, with `fps` the
  * frames encoded in the last second, `dropped` the ticks skipped since the start and `queue` the
- * largest encoder queue. `connection-lost` ends every stream.
+ * largest encoder queue. `connection-lost` ends every starting and live stream, and is the only
+ * message for them; the close after the last stream ended is not a loss and posts nothing.
  */
 export type FromWorker =
   | { type: 'live'; id: number }

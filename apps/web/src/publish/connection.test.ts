@@ -51,20 +51,21 @@ class FakeClient {
 function setup() {
   const made: FakeClient[] = []
   const onLost = vi.fn()
-  const connection = new PublishConnection(() => {
+  const create = vi.fn<(url: string) => ConnectionClient>(() => {
     const client = new FakeClient()
     made.push(client)
     return client as unknown as ConnectionClient
-  }, onLost)
-  return { connection, made, onLost }
+  })
+  const connection = new PublishConnection(create, onLost)
+  return { connection, made, onLost, create }
 }
 
 const URL = 'moqt://127.0.0.1:4433'
 
 test('two starts during connect make one client', async () => {
   const { connection, made } = setup()
-  const a = connection.client(URL)
-  const b = connection.client(URL)
+  const a = connection.client(URL, 1)
+  const b = connection.client(URL, 1)
   made[0]?.connect()
   expect(await a).toBe(await b)
   expect(made).toHaveLength(1)
@@ -72,7 +73,7 @@ test('two starts during connect make one client', async () => {
 
 test('goaway disconnects and reports once', async () => {
   const { connection, made, onLost } = setup()
-  const pending = connection.client(URL)
+  const pending = connection.client(URL, 1)
   made[0]?.connect()
   await pending
   made[0]?.emit('goaway', {})
@@ -83,11 +84,11 @@ test('goaway disconnects and reports once', async () => {
 
 test('start after loss makes a new client', async () => {
   const { connection, made } = setup()
-  const first = connection.client(URL)
+  const first = connection.client(URL, 1)
   made[0]?.connect()
   await first
   made[0]?.emit('sessionterminated', 'relay closed')
-  const second = connection.client(URL)
+  const second = connection.client(URL, 1)
   made[1]?.connect()
   expect(await second).toBe(made[1])
   expect(made).toHaveLength(2)
@@ -95,10 +96,10 @@ test('start after loss makes a new client', async () => {
 
 test('a failed connect is not a loss, and the next start connects anew', async () => {
   const { connection, made, onLost } = setup()
-  const first = connection.client(URL)
+  const first = connection.client(URL, 1)
   made[0]?.refuse(new Error('handshake failed'))
   await expect(first).rejects.toThrow('handshake failed')
-  const second = connection.client(URL)
+  const second = connection.client(URL, 1)
   made[1]?.connect()
   expect(await second).toBe(made[1])
   expect(onLost).not.toHaveBeenCalled()
@@ -106,10 +107,50 @@ test('a failed connect is not a loss, and the next start connects anew', async (
 
 test('close disconnects without a loss', async () => {
   const { connection, made, onLost } = setup()
-  const pending = connection.client(URL)
+  const pending = connection.client(URL, 1)
   made[0]?.connect()
   await pending
   await connection.close()
   expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
   expect(onLost).not.toHaveBeenCalled()
+})
+
+test('closes when the last stream releases it', async () => {
+  const { connection, made, onLost } = setup()
+  const a = connection.client(URL, 1)
+  const b = connection.client(URL, 2)
+  made[0]?.connect()
+  await Promise.all([a, b])
+  connection.release(1)
+  expect(made[0]?.disconnect).not.toHaveBeenCalled()
+  connection.release(1)
+  expect(made[0]?.disconnect).not.toHaveBeenCalled()
+  connection.release(2)
+  expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
+  expect(onLost).not.toHaveBeenCalled()
+})
+
+test('a client after that close is a new client for the new URL', async () => {
+  const { connection, made, onLost, create } = setup()
+  const first = connection.client(URL, 1)
+  made[0]?.connect()
+  await first
+  connection.release(1)
+  // A start that comes while the close runs gets a new client
+  const second = connection.client('moqt://other:4433', 2)
+  made[1]?.connect()
+  expect(await second).toBe(made[1])
+  expect(create).toHaveBeenLastCalledWith('moqt://other:4433')
+  expect(onLost).not.toHaveBeenCalled()
+})
+
+test('a client to another relay is refused while the connection is held', async () => {
+  const { connection, made } = setup()
+  const first = connection.client(URL, 1)
+  made[0]?.connect()
+  await first
+  await expect(connection.client('moqt://other:4433', 2)).rejects.toThrow(`the relay ${URL} is still in use`)
+  expect(made).toHaveLength(1)
+  connection.release(1)
+  expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
 })

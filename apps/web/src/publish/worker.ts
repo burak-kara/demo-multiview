@@ -36,10 +36,25 @@ interface Stream {
 
 const streams = new Map<number, Stream>()
 
-/** Posts to the page. A failed stream is gone, so a later `stop` for it posts nothing. */
+/** Posts to the page. A stopped or failed stream is gone, so a later `stop` for it posts nothing. */
 function post(message: FromWorker): void {
-  if (message.type === 'failed') streams.delete(message.id)
+  if (message.type === 'stopped' || message.type === 'failed') end(message.id)
   self.postMessage(message)
+}
+
+/**
+ * Forgets a stream and releases its hold on the connection once its withdrawal has settled; the
+ * last stream to end closes the connection, so the next start connects to the relay it names.
+ */
+function end(id: number): void {
+  const pipeline = streams.get(id)?.pipeline
+  streams.delete(id)
+  if (pipeline === undefined) connection.release(id)
+  else {
+    // A live stream that failed: it withdraws after `failed` is posted
+    const release = () => connection.release(id)
+    pipeline.stop().then(release, release)
+  }
 }
 
 const connection = new PublishConnection(
@@ -71,7 +86,7 @@ async function start(m: StartMessage): Promise<void> {
 
   let broadcast: StreamBroadcast | undefined
   try {
-    const client = await connection.client(m.relayUrl)
+    const client = await connection.client(m.relayUrl, m.id)
     if (!dropped() && !stream.stopRequested) {
       broadcast = new StreamBroadcast(client, m.namespace, m.label, LADDERS[m.kind])
       await broadcast.start()
