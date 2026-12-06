@@ -14,54 +14,65 @@
  * limitations under the License.
  */
 
-/** The video codecs the publisher can encode with; the default is chosen by measurement. */
-export type CodecChoice = 'avc' | 'hevc'
+/** What a stream shows: a camera, a screen share or the test pattern. */
+export type SourceKind = 'camera' | 'screen' | 'test'
 
-/**
- * Measured on an M1 Pro, Chrome 158, 5 cameras x (720p + 180p) at 30 fps: H.264 in software keeps
- * all 10 encoders at 30 fps; the hardware H.264 encoders fall to 23 fps, and HEVC (hardware or
- * software) to 1 fps or less.
- */
-export const DEFAULT_CODEC: CodecChoice = 'avc'
-
-/** Software encoding, for the same measurement: the hardware encoders saturate at about 5 sessions. */
-export const ENCODER_ACCELERATION: HardwareAcceleration = 'prefer-software'
-
-/** The WebCodecs and catalog codec string of each choice. */
-export const CODEC_STRING: Record<CodecChoice, string> = { avc: 'avc1.42e01f', hevc: 'hvc1.1.6.L93.B0' }
-
-/** One encoding of a camera; `name` is the MOQT track name. */
+/** One encoding of a stream; `name` is the MOQT track name. */
 export interface Rendition {
-  name: 'high' | 'low'
+  name: 'high' | 'mid' | 'low'
   width: number
   height: number
   bitrate: number
 }
 
-export const RENDITIONS: readonly Rendition[] = [
-  { name: 'high', width: 1280, height: 720, bitrate: 2_000_000 },
-  { name: 'low', width: 320, height: 180, bitrate: 250_000 },
-]
-
-export const FRAMERATE = 30
-
-/** Frames per GoP: 2 s at 30 fps. Each GoP is one MOQT group. */
-export const GOP_FRAMES = 60
-
-/** A test-pattern camera. Each camera is its own MSF broadcast; `index` is its 1-based position in the list. */
-export interface CameraSpec {
-  index: number
-  name: string
+/** The renditions, frame rate and GoP length of one source kind. */
+export interface Ladder {
+  framerate: number
+  /** Frames per GoP: 2 s at the frame rate. Each GoP is one MOQT group. */
+  gopFrames: number
+  renditions: readonly Rendition[]
 }
 
-/** A valid source name: it becomes the last element of the namespace, so it holds no `/`. */
-export const SOURCE_NAME_PATTERN = /^[a-z0-9-]{1,32}$/
+const HIGH = { name: 'high', width: 1280, height: 720 } as const
+const LOW = { name: 'low', width: 320, height: 180 } as const
 
-/** The most sources one page publishes: the measured load, see README "Codec". */
-export const MAX_SOURCES = 5
+const CAMERA_LADDER: Ladder = {
+  framerate: 30,
+  gopFrames: 60,
+  renditions: [
+    { ...HIGH, bitrate: 2_000_000 },
+    { ...LOW, bitrate: 250_000 },
+  ],
+}
 
-/** The source names the page offers at first. */
-export const DEFAULT_SOURCE_NAMES: readonly string[] = ['cam-1', 'cam-2', 'cam-3', 'cam-4', 'cam-5']
+export const LADDERS: Record<SourceKind, Ladder> = {
+  camera: CAMERA_LADDER,
+  screen: CAMERA_LADDER,
+  test: {
+    framerate: 10,
+    gopFrames: 20,
+    renditions: [
+      { ...HIGH, bitrate: 1_000_000 },
+      { name: 'mid', width: 640, height: 360, bitrate: 350_000 },
+      { ...LOW, bitrate: 125_000 },
+    ],
+  },
+}
+
+/** The WebCodecs and catalog codec string: H.264 Constrained Baseline, level 3.1. */
+export const CODEC = 'avc1.42e01f'
+
+/**
+ * Software encoding: measured on an M1 Pro, Chrome 158, the hardware H.264 encoders saturate at
+ * about 5 sessions and fall to 23 fps, while the software encoders keep 30 fps.
+ */
+export const ENCODER_ACCELERATION: HardwareAcceleration = 'prefer-software'
+
+/** The most streams one page publishes. */
+export const MAX_STREAMS = 6
+
+/** A valid channel name: it becomes the last element of the namespace, so it holds no `/`. */
+export const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/
 
 /** The result of reading a comma-separated list of source names. */
 export type SourceNamesResult = { ok: true; names: string[] } | { ok: false; error: string }
@@ -71,7 +82,7 @@ export function parseSourceNames(text: string): SourceNamesResult {
   if (text.trim() === '') return { ok: false, error: 'Enter at least one source name.' }
   const names = text.split(',').map((n) => n.trim())
   if (names.includes('')) return { ok: false, error: 'A source name is empty.' }
-  const invalid = names.find((n) => !SOURCE_NAME_PATTERN.test(n))
+  const invalid = names.find((n) => !CHANNEL_PATTERN.test(n))
   if (invalid !== undefined)
     return {
       ok: false,
@@ -79,6 +90,6 @@ export function parseSourceNames(text: string): SourceNamesResult {
     }
   const repeated = names.find((n, i) => names.indexOf(n) !== i)
   if (repeated !== undefined) return { ok: false, error: `"${repeated}" is named twice.` }
-  if (names.length > MAX_SOURCES) return { ok: false, error: `Enter at most ${MAX_SOURCES} source names.` }
+  if (names.length > MAX_STREAMS) return { ok: false, error: `Enter at most ${MAX_STREAMS} source names.` }
   return { ok: true, names }
 }

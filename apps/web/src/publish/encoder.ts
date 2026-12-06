@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { CODEC_STRING, ENCODER_ACCELERATION, FRAMERATE, GOP_FRAMES, type CodecChoice, type Rendition } from './config'
+import { CODEC, ENCODER_ACCELERATION, type Ladder, type Rendition } from './config'
 
 /** One encoded frame of one rendition, ready to become a MOQT object. */
 export interface EncodedFrame {
@@ -23,7 +23,7 @@ export interface EncodedFrame {
   key: boolean
   timestampUs: number
   data: Uint8Array
-  /** The decoder description (avcC or hvcC) in force for this frame; set on key frames. */
+  /** The decoder description (avcC) in force for this frame; set on key frames. */
   description?: Uint8Array
 }
 
@@ -31,16 +31,13 @@ export interface EncodedFrame {
 export class RenditionEncoder {
   readonly #encoder: VideoEncoder
   readonly #rendition: Rendition
+  readonly #gopFrames: number
   readonly #pending: number[] = []
   #description: Uint8Array | undefined
 
-  constructor(
-    rendition: Rendition,
-    codec: CodecChoice,
-    onFrame: (f: EncodedFrame) => void,
-    onError: (e: Error) => void,
-  ) {
+  constructor(rendition: Rendition, ladder: Ladder, onFrame: (f: EncodedFrame) => void, onError: (e: Error) => void) {
     this.#rendition = rendition
+    this.#gopFrames = ladder.gopFrames
     this.#encoder = new VideoEncoder({
       output: (chunk, meta) => {
         const description = meta?.decoderConfig?.description
@@ -60,21 +57,21 @@ export class RenditionEncoder {
       error: (e) => onError(e instanceof Error ? e : new Error(String(e))),
     })
     this.#encoder.configure({
-      codec: CODEC_STRING[codec],
+      codec: CODEC,
       width: rendition.width,
       height: rendition.height,
       bitrate: rendition.bitrate,
-      framerate: FRAMERATE,
+      framerate: ladder.framerate,
       latencyMode: 'realtime',
       hardwareAcceleration: ENCODER_ACCELERATION,
-      ...(codec === 'avc' ? { avc: { format: 'avc' } } : { hevc: { format: 'hevc' } }),
+      avc: { format: 'avc' },
     } as VideoEncoderConfig)
   }
 
   /** Encodes `frame` (sized to this rendition); a key frame on a GoP boundary or when `forceKey`. */
   encode(frame: VideoFrame, frameIndex: number, forceKey = false): void {
     this.#pending.push(frameIndex)
-    this.#encoder.encode(frame, { keyFrame: forceKey || frameIndex % GOP_FRAMES === 0 })
+    this.#encoder.encode(frame, { keyFrame: forceKey || frameIndex % this.#gopFrames === 0 })
   }
 
   get queueSize(): number {
