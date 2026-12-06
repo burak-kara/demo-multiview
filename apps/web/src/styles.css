@@ -60,7 +60,8 @@ body {
   outline-offset: 2px;
 }
 
-/* Header: title · tabs · the page's facts (Watch: sessions · ALPN · relay host · mode chips).
+/* Header: title · tabs · the page's facts (session · sessions · ALPN · relay host; Watch adds the
+   mode chips).
    MOQtail apps/client-js Header.tsx (Apache-2.0, The MOQtail Authors): `h-12 px-5`, the title, the
    `·` and the status dot. */
 #header {
