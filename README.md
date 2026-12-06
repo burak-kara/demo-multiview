@@ -75,18 +75,26 @@ Then start the app:
 npm run dev   # http://localhost:5173
 ```
 
-The multi-view page is at `/`. The publisher is at `/publisher.html`: name 1-5 sources (default
-cam-1 … cam-5), then Start.
+Two tabs share one page: Watch at `/` and Publish at `/publish`.
 
-Viewer URL parameters: `?sources=cam-1,cam-2` names one to six published sources by id (the
-namespace suffix under `multiview`, such as `cam-1`), and `?relay=moqt://host:port` sets the relay
-(default `moqt://127.0.0.1:4433`). Without `?sources=` the page asks for a source name (see
-"Known limitations").
+Publish runs up to 6 streams. Each card has a channel name (`a-z`, `0-9`, `-`, 1 to 32
+characters), a source and a Go Live button. A source is a test pattern, a camera or a screen
+share; a page can have at most 1 camera stream and 1 screen-share stream. A camera or screen
+share sends 720p and 180p at 30 fps; a test pattern sends 720p, 360p and 180p at 10 fps. Each
+stream goes to `multiview/<session>/<channel>`; the session is 8 hex digits, made at page load.
+A live card shows `<fps> fps · <dropped> dropped · queue <q>`. The page makes a share link,
+`<origin>/?session=<id>&sources=<live channels>` (plus `&relay=` for a relay other than the
+default). Streams run while you look at the Watch tab, so one tab can publish and view.
+
+Watch URL parameters: `?session=<id>` names the session to follow (default: this page's own
+session), `?sources=cam,slides` names one to six published channels of that session, and
+`?relay=moqt://host:port` sets the relay (default `moqt://127.0.0.1:4433`). Publish ignores
+`?relay=`: it uses the relay in its RELAY URL field, which cannot change while connected.
 
 ## Codec
 
-The publisher encodes H.264 in software by default (`apps/web/src/publish/config.ts`). Measured on
-an Apple M1 Pro with Chrome 158, publishing 5 cameras × (720p + 180p) at 30 fps for 60 s:
+The publisher encodes H.264 in software (`apps/web/src/publish/config.ts`). An earlier test
+published 5 cameras × (720p + 180p) at 30 fps for 60 s on an Apple M1 Pro with Chrome 158:
 
 | Encoder         | Dropped ticks (of ~9000) | Chrome CPU (sum of processes) |
 | --------------- | ------------------------ | ----------------------------- |
@@ -95,8 +103,27 @@ an Apple M1 Pro with Chrome 158, publishing 5 cameras × (720p + 180p) at 30 fps
 
 An encoder-only test with 10 parallel encoders gave 30 fps each for software H.264, 23 fps for
 hardware H.264, 1 fps for hardware HEVC and 0 fps for software HEVC: the hardware encoders
-saturate at about 5 parallel 720p sessions. HEVC stays selectable on the publisher page, but
-it does not keep up with this load.
+saturate at about 5 parallel 720p sessions. HEVC is not offered: it does not keep up with this
+load.
+
+### Publish page, 6 streams
+
+Worst case: 1 camera, 1 screen share and 4 test patterns, published from one Chrome tab that
+shows the Watch tab with all 6 views playing; 60 s, sampled each second from the encoder
+statistics. Conditions: Apple M1 Pro, Chrome 158.0.8127.108, relay on the same machine,
+window in the foreground, the Publish tab not shown (Watch was shown). The camera is Chrome's
+fake capture device (`--use-fake-device-for-media-stream`), the screen share is a tab capture
+(`--auto-select-tab-capture-source-by-title`).
+
+| Stream (rate)        | Encode fps (min / max) | Dropped ticks | Queue (max) | Longest still view |
+| -------------------- | ---------------------- | ------------- | ----------- | ------------------ |
+| camera (30 fps)      | 30 / 30                | 0             | 1           | 0.25 s             |
+| screen share (30)    | 30 / 30                | 0             | 1           | 0.25 s             |
+| test pattern x4 (10) | 10 / 10                | 0             | 1           | 0.5 to 0.75 s      |
+
+All 6 views stayed in the playing state for the whole 60 s. A real camera was not measured. The
+figures come from one run on one machine; weaker laptops show their own figures in the card
+health line.
 
 ## Switch delay
 
@@ -124,10 +151,18 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   after the new one plays (the relay ends it with PUBLISH_DONE). There is a short overlap: the
   old rendition ends at a group boundary after the new one starts, so the view receives both.
 - **Restart the relay after the publisher.** When the publisher restarts on a running relay,
-  new viewers get no data from the returning tracks. Stop and start the relay
-  (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again.
-- **The relay announces streams that stopped.** After a stream with a viewer stops, the relay
-  still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its tracks gets
+  new viewers get no data from the returning tracks (finding #28). Stop and start the relay
+  (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again. The
+  Publish page avoids the case: each page load makes a new session, so a returning publisher has
+  new namespaces.
+- **One session for each page load.** Reload Publish and the session id changes: the old share
+  links name streams that have stopped. A stopped channel name cannot be used again in the same
+  session (the page keeps the name burnt, because the relay can still announce the old
+  namespace); give the new stream another name.
+- **Publish ignores `?relay=`.** A crafted link cannot send your camera to another relay. Set the
+  relay in the RELAY URL field, before the first Go Live.
+- **The relay announces streams that stopped (finding #34).** After a stream with a viewer
+  stops, the relay still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its tracks gets
   SUBSCRIBE_OK and no media (the catalog can still arrive). A view that draws no frame within
   6 s says "Publisher left"; a frame that comes later brings it back. Watch on the own session
   shows and offers only the streams that this page has live.
