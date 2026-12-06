@@ -15,8 +15,14 @@
  */
 
 import { beforeEach, expect, test, vi } from 'vitest'
+import { drawFrame } from '../pattern'
 import type { StreamCard } from '../streams'
 import { MvStreamCard } from './mv_stream_card'
+
+vi.mock('../pattern', () => ({ drawFrame: vi.fn() }))
+
+/** Long enough for several frames of the 10 fps pattern. */
+const PATTERN_TICKS_MS = 500
 
 const NAMESPACE = 'multiview/3f9a1c02/news'
 
@@ -161,4 +167,23 @@ test('a camera or screen card previews its stream in a muted video; a test card 
   expect(video.muted).toBe(true)
   expect(video.srcObject).toBe(stream)
   expect(element.querySelector('.preview canvas')).toBeNull()
+})
+
+test('the test-pattern preview animates in draft, starting and live, and not once stopped', () => {
+  vi.useFakeTimers()
+  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never)
+  try {
+    const { element } = rig({ kind: 'test', state: 'draft' })
+    const states = ['draft', 'starting', 'live', 'stopped'] as const
+    const animated = states.map((state) => {
+      element.card = card({ kind: 'test', state })
+      vi.mocked(drawFrame).mockClear()
+      vi.advanceTimersByTime(PATTERN_TICKS_MS)
+      return vi.mocked(drawFrame).mock.calls.length > 0
+    })
+    expect(animated).toEqual([true, true, true, false])
+  } finally {
+    getContext.mockRestore()
+    vi.useRealTimers()
+  }
 })

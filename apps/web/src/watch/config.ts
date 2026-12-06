@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+import { logger } from 'moqtail/util'
+import { CHANNEL_PATTERN } from '../publish/config'
+
+const LOG = 'viewer/config'
+
 /** The viewer's settings, from the page URL. The session comes from `watchSession` (`shell/session.ts`). */
 export interface ViewerConfig {
   /** Source IDs named in `?sources=`; empty when the viewer discovers them. */
@@ -22,11 +27,17 @@ export interface ViewerConfig {
 
 const MAX_SOURCES = 6
 
-/** Reads `?sources=` (comma-separated: trimmed, unique, the first six kept). */
+/**
+ * Reads `?sources=` (comma-separated: trimmed, unique, the first six kept). A name that is not a
+ * channel name (`CHANNEL_PATTERN`) is dropped and logged.
+ */
 export function parseViewerConfig(search: string): ViewerConfig {
   const names = (new URLSearchParams(search).get('sources') ?? '')
     .split(',')
     .map((name) => name.trim())
     .filter((name) => name !== '')
-  return { sources: [...new Set(names)].slice(0, MAX_SOURCES) }
+  const invalid = names.filter((name) => !CHANNEL_PATTERN.test(name))
+  if (invalid.length > 0) logger.warn(LOG, '?sources= names that are not channel names, ignored:', invalid)
+  const valid = names.filter((name) => CHANNEL_PATTERN.test(name))
+  return { sources: [...new Set(valid)].slice(0, MAX_SOURCES) }
 }

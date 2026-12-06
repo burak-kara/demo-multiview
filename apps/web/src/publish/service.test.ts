@@ -163,6 +163,30 @@ describe('PublishService', () => {
     tracks.forEach((track) => expect(track.stop).toHaveBeenCalled())
   })
 
+  test.each(['error', 'messageerror'])(
+    'a worker %s ends the starting and live cards and stops their tracks',
+    async (type) => {
+      const track = new FakeTrack()
+      const { service, worker } = setup({ camera: () => Promise.resolve(stream(track)) })
+      const cam = draft(service, 'cam', 'camera')
+      const news = draft(service, 'news')
+      const idle = draft(service, 'idle')
+      service.start(cam.id)
+      service.start(news.id)
+      await settle()
+      worker.reply({ type: 'live', id: cam.id })
+      worker.dispatchEvent(new Event(type))
+      expect([cam, news].map((card) => [card.state, card.message])).toEqual([
+        ['stopped', 'The publish worker failed.'],
+        ['stopped', 'The publish worker failed.'],
+      ])
+      expect(idle.state).toBe('draft')
+      expect(track.stop).toHaveBeenCalled()
+      expect(service.stream(cam.id)).toBeUndefined()
+      expect(service.connected).toBe(false)
+    },
+  )
+
   test('a capture that resolves after the card stopped posts nothing', async () => {
     const track = new FakeTrack()
     const { promise, resolve } = Promise.withResolvers<MediaStream>()
