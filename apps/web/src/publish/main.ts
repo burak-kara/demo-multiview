@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { DEFAULT_CODEC, DEFAULT_SOURCE_NAMES, parseSourceNames, type CodecChoice } from './config'
+import { parseSourceNames } from './config'
 import { newSessionId } from '../shell/session'
 import type { FromWorker, ToWorker } from './protocol'
 
@@ -23,15 +23,13 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const form = $<HTMLFormElement>('form')
 const relay = $<HTMLInputElement>('relay')
 const sources = $<HTMLInputElement>('sources')
-const codec = $<HTMLSelectElement>('codec')
 const startButton = $<HTMLButtonElement>('start')
 const stopButton = $<HTMLButtonElement>('stop')
 const status = $<HTMLOutputElement>('status')
 const stats = $<HTMLOutputElement>('stats')
 const shareLink = $<HTMLAnchorElement>('share-link')
 
-sources.value = DEFAULT_SOURCE_NAMES.join(', ')
-codec.value = DEFAULT_CODEC
+sources.value = 'cam-1, cam-2, cam-3, cam-4, cam-5'
 
 const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
 const send = (message: ToWorker) => worker.postMessage(message)
@@ -72,7 +70,7 @@ form.onsubmit = (event) => {
   shareLink.href = href
   shareLink.textContent = `${location.origin}${href}`
   shareLink.hidden = false
-  send({ type: 'start', relayUrl: relay.value, session, names: parsed.names, codec: codec.value as CodecChoice })
+  send({ type: 'start', relayUrl: relay.value, session, names: parsed.names })
   startButton.disabled = true
   stopButton.disabled = false
 }
