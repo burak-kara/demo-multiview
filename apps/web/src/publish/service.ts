@@ -65,7 +65,6 @@ export class PublishService extends Emitter<{
   /** The captures of starting and live camera and screen cards, by card id. */
   readonly #captures = new Map<number, Capture>()
   #relayUrl: string
-  #connected = false
 
   constructor(deps: PublishServiceDeps) {
     super()
@@ -83,14 +82,17 @@ export class PublishService extends Emitter<{
     return this.#relayUrl
   }
 
-  /** True from the first stream that went live; the relay can no longer change from then. */
+  /**
+   * True while a card is starting or live: the worker then holds a connection to `relayUrl`, so
+   * the relay cannot change. False again once the last stream ended or the connection was lost.
+   */
   get connected(): boolean {
-    return this.#connected
+    return this.table.cards.some((c) => c.state === 'starting' || c.state === 'live')
   }
 
-  /** Sets the relay and writes it into `?relay=` of the page URL; refused once `connected`. */
+  /** Sets the relay and writes it into `?relay=` of the page URL; refused while `connected`. */
   setRelay(url: string): boolean {
-    if (this.#connected) return false
+    if (this.connected) return false
     this.#relayUrl = url
     const href = new URL(this.#location.href)
     href.searchParams.set('relay', url)
@@ -195,11 +197,6 @@ export class PublishService extends Emitter<{
   #onMessage(m: FromWorker): void {
     switch (m.type) {
       case 'live':
-        // Before `markLive`: its `change` shows the relay as fixed
-        if (!this.#connected) {
-          this.#connected = true
-          this.emit('change')
-        }
         this.table.markLive(m.id)
         break
       case 'stopped':
