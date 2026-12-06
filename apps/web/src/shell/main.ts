@@ -19,16 +19,16 @@ import { PublishPage } from '../publish/page'
 import { PublishService } from '../publish/service'
 import { WatchPage } from '../watch/page'
 import { Router } from './router'
-import { DEFAULT_RELAY, newSessionId, relayOf } from './session'
+import { newSessionId, watchRelay } from './session'
 
 const root = document.getElementById('page')
 const facts = document.getElementById('page-facts')
 if (!root || !facts) throw new Error('#page or #page-facts is missing from the page')
 
-// One publish session per page load: its streams outlive a change of tab
+// One publish session per page load: its streams outlive a change of tab. It publishes to the
+// default relay until the visitor edits the relay field, never to the URL's `?relay=`.
 const service = new PublishService({
   session: newSessionId(),
-  relayUrl: relayOf(location.search, DEFAULT_RELAY),
   worker: new Worker(new URL('../publish/worker.ts', import.meta.url), { type: 'module' }),
   capture: { camera: captureCamera, screen: captureScreen, frames: videoFrames },
   location,
@@ -40,7 +40,7 @@ new Router(
   {
     watch: () =>
       new WatchPage({
-        relayUrl: relayOf(location.search, DEFAULT_RELAY),
+        relayUrl: watchRelay(location.search, service.session, service.relayUrl),
         search: location.search,
         ownSession: service.session,
         liveChannels: () => service.liveChannels(),
