@@ -15,8 +15,12 @@
  */
 
 import { describe, expect, test, vi } from 'vitest'
+import { CHANNEL_HINTS } from '../shell/channels'
 import { MAX_STREAMS } from './config'
 import { StreamTable } from './streams'
+
+/** A `random` that always picks the first free hint. */
+const FIRST = () => 0
 
 function started(table: StreamTable, channel: string, kind: 'camera' | 'screen' | 'test' = 'test') {
   const card = table.add()!
@@ -193,5 +197,44 @@ describe('StreamTable', () => {
     expect(onChange).toHaveBeenCalledTimes(5)
     expect(table.remove(card.id)).toBe(true)
     expect(onChange).toHaveBeenCalledTimes(6)
+  })
+
+  test('each card gets a different hint', () => {
+    const table = new StreamTable()
+    Array.from({ length: MAX_STREAMS }).forEach(() => table.add())
+    const hints = table.cards.map((c) => c.hint)
+    expect(new Set(hints).size).toBe(MAX_STREAMS)
+    expect(hints.every((hint) => CHANNEL_HINTS.includes(hint))).toBe(true)
+  })
+
+  test('a hint is never a burnt name', () => {
+    const table = new StreamTable(FIRST)
+    const first = started(table, 'news')
+    expect(first.hint).toBe('news')
+    table.markStopped(first.id)
+    expect(table.remove(first.id)).toBe(true)
+    expect(table.add()!.hint).toBe('sports')
+  })
+
+  test('a card still gets a hint when every hint is burnt', () => {
+    const table = new StreamTable(FIRST)
+    CHANNEL_HINTS.forEach((name) => {
+      const card = started(table, name)
+      table.markStopped(card.id)
+      table.remove(card.id)
+    })
+    expect(table.burnt.size).toBe(CHANNEL_HINTS.length)
+    expect(table.add()!.hint).toBe(CHANNEL_HINTS[0])
+  })
+
+  test('a hint stays with its card', () => {
+    const table = new StreamTable(FIRST)
+    const card = table.add()!
+    const hint = card.hint
+    expect(hint).toBe(CHANNEL_HINTS[0])
+    table.edit(card.id, { channel: 'quiz' })
+    table.add()
+    table.add()
+    expect(table.cards[0]!.hint).toBe(hint)
   })
 })

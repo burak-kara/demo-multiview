@@ -27,7 +27,16 @@ const PATTERN_TICKS_MS = 500
 const NAMESPACE = 'multiview/3f9a1c02/news'
 
 function card(overrides: Partial<StreamCard> = {}): StreamCard {
-  return { id: 1, kind: 'test', deviceId: undefined, channel: 'news', state: 'draft', message: undefined, ...overrides }
+  return {
+    id: 1,
+    kind: 'test',
+    deviceId: undefined,
+    channel: 'news',
+    hint: 'news',
+    state: 'draft',
+    message: undefined,
+    ...overrides,
+  }
 }
 
 function rig(overrides: Partial<StreamCard> = {}) {
@@ -55,6 +64,13 @@ test('a draft card with a channel error has a disabled Go Live and shows the mes
   element.channelError = undefined
   expect(action.disabled).toBe(false)
   expect(element.querySelector<HTMLElement>('.error')?.hidden).toBe(true)
+})
+
+test("the channel placeholder is the card's hint", () => {
+  const { element, channel } = rig({ channel: '', hint: 'harbor' })
+  expect(channel.placeholder).toBe('harbor')
+  element.card = card({ channel: '', hint: 'garden' })
+  expect(channel.placeholder).toBe('garden')
 })
 
 test('a live card shows Stop and no remove button', () => {

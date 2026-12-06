@@ -15,6 +15,7 @@
  */
 
 import { Emitter } from 'moqtail/util'
+import { pickChannelHint } from '../shell/channels'
 import { CHANNEL_PATTERN, MAX_STREAMS, type SourceKind } from './config'
 
 export type StreamState = 'draft' | 'starting' | 'live' | 'stopped'
@@ -25,6 +26,8 @@ export interface StreamCard {
   kind: SourceKind
   deviceId: string | undefined
   channel: string
+  /** The example name the channel field shows; picked once, when the card is added. */
+  readonly hint: string
   state: StreamState
   message: string | undefined
 }
@@ -44,12 +47,21 @@ const KIND_LIMITS: Partial<Record<SourceKind, string>> = {
 /**
  * The streams of one page, their limits and the channel names used in this session. A name is
  * burnt once it was announced: the relay can still hold the old namespace, so the page never
- * announces it again. The table has no DOM and no network; the publish service drives it.
+ * announces it again. Each card gets a channel-name hint that, while a free hint is left, no other
+ * card shows or uses and that is not burnt. The table has no DOM and no network; the publish
+ * service drives it.
  */
 export class StreamTable extends Emitter<{ change: () => void }> {
   readonly #cards: StreamCard[] = []
   readonly #burnt = new Set<string>()
+  readonly #random: () => number
   #nextId = 1
+
+  /** `random` returns a number in [0, 1) and picks the hints (tests pass a fixed one). */
+  constructor(random: () => number = Math.random) {
+    super()
+    this.#random = random
+  }
 
   get cards(): readonly StreamCard[] {
     return this.#cards
@@ -59,14 +71,22 @@ export class StreamTable extends Emitter<{ change: () => void }> {
     return this.#burnt
   }
 
-  /** Adds a test-pattern draft with no channel name; `undefined` at `MAX_STREAMS`. */
+  /**
+   * Adds a test-pattern draft with no channel name. Its hint is not another card's hint or channel
+   * and not burnt, while such a hint is left. `undefined` at `MAX_STREAMS`.
+   */
   add(): StreamCard | undefined {
     if (this.#cards.length >= MAX_STREAMS) return undefined
+    const taken = new Set([
+      ...this.#burnt,
+      ...this.#cards.flatMap((other) => (other.channel === '' ? [other.hint] : [other.hint, other.channel])),
+    ])
     const card: StreamCard = {
       id: this.#nextId++,
       kind: 'test',
       deviceId: undefined,
       channel: '',
+      hint: pickChannelHint(taken, this.#random),
       state: 'draft',
       message: undefined,
     }
