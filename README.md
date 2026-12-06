@@ -69,12 +69,14 @@ npm run relay           # relay on 127.0.0.1:4433; stop with: npm run relay -- s
 Use `127.0.0.1` in URLs, not `localhost`: on macOS `localhost` resolves to `::1` first, and the
 relay listens on IPv4 only.
 
-Then start the two apps, each in its own terminal:
+Then start the app:
 
 ```sh
-npm run dev:publisher   # http://localhost:5173: name 1-5 sources (default cam-1 … cam-5), then Start
-npm run dev:viewer      # http://localhost:5174: the multi-view page
+npm run dev   # http://127.0.0.1:5173
 ```
+
+The multi-view page is at `/`. The publisher is at `/publisher.html`: name 1-5 sources (default
+cam-1 … cam-5), then Start.
 
 Viewer URL parameters: `?sources=cam-1,cam-2` names one to six published sources by id (the
 namespace suffix under `multiview`, such as `cam-1`), and `?relay=moqt://host:port` sets the relay
@@ -83,7 +85,7 @@ namespace suffix under `multiview`, such as `cam-1`), and `?relay=moqt://host:po
 
 ## Codec
 
-The publisher encodes H.264 in software by default (`apps/publisher/src/config.ts`). Measured on
+The publisher encodes H.264 in software by default (`apps/web/src/publish/config.ts`). Measured on
 an Apple M1 Pro with Chrome 158, publishing 5 cameras × (720p + 180p) at 30 fps for 60 s:
 
 | Encoder         | Dropped ticks (of ~9000) | Chrome CPU (sum of processes) |
