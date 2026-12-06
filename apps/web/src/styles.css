@@ -60,8 +60,8 @@ body {
   outline-offset: 2px;
 }
 
-/* Header: title · tabs · the page's facts (session · sessions · ALPN · relay host; Watch adds the
-   mode chips).
+/* Header: title · tabs · the bar that the shell renders once (session · sessions · ALPN · relay
+   host · the mode chips); each page sets its values.
    MOQtail apps/client-js Header.tsx (Apache-2.0, The MOQtail Authors): `h-12 px-5`, the title, the
    `·` and the status dot. */
 #header {
@@ -111,7 +111,7 @@ body {
   @apply border-b-blue-500 text-neutral-100;
 }
 
-/* The page's facts take part in the header's row. */
+/* The bar takes part in the header's row. */
 #page-facts {
   display: contents;
 }
@@ -162,7 +162,7 @@ body {
   background: var(--delay);
 }
 
-/* The session Watch shows, and the button that switches to the own one. */
+/* The session the page names, and (Watch) the button that switches to the own one. */
 .watched {
   display: flex;
   align-items: center;

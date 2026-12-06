@@ -15,20 +15,22 @@
  */
 
 import { logger } from 'moqtail/util'
+import type { HeaderFacts } from './facts'
 import { hrefFor, isRoute, type Route, routeOf } from './routes'
 
 const LOG = 'shell/router'
 
-/** One page of the app, shown in the page slot with its facts in the header. */
+/** One page of the app, shown in the page slot; it sets the values of the shell's header bar. */
 export interface Page {
-  mount(root: HTMLElement, facts: HTMLElement): void
-  /** Stops what the page started and empties both elements. */
+  /** Builds the page in `root` and sets every value of `header`. */
+  mount(root: HTMLElement, header: HeaderFacts): void
+  /** Stops what the page started and empties `root`; from its start, the page no longer writes to the header. */
   unmount(): Promise<void>
 }
 
 /**
  * Shows one page at a time and keeps it in step with the URL and the header tabs
- * (`a[data-route]`).
+ * (`a[data-route]`). Every page gets the same header bar, which the shell rendered once.
  *
  * - Page changes run one after the other: the old page's `unmount` settles before the next page is
  *   made and mounted. A failed unmount is logged and the next page still mounts.
@@ -43,7 +45,7 @@ export interface Page {
 export class Router {
   readonly #pages: Record<Route, () => Page>
   readonly #root: HTMLElement
-  readonly #facts: HTMLElement
+  readonly #header: HeaderFacts
   readonly #location: Location
   readonly #history: History
   #route: Route | undefined
@@ -54,13 +56,13 @@ export class Router {
   constructor(
     pages: Record<Route, () => Page>,
     root: HTMLElement,
-    facts: HTMLElement,
+    header: HeaderFacts,
     location: Location,
     history: History,
   ) {
     this.#pages = pages
     this.#root = root
-    this.#facts = facts
+    this.#header = header
     this.#location = location
     this.#history = history
   }
@@ -130,7 +132,7 @@ export class Router {
   #mount(route: Route): void {
     const page = this.#pages[route]()
     this.#page = page
-    page.mount(this.#root, this.#facts)
+    page.mount(this.#root, this.#header)
   }
 
   #markTabs(): void {

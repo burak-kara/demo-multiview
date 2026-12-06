@@ -18,12 +18,15 @@ import { captureCamera, captureScreen, videoFrames } from '../publish/capture'
 import { PublishPage } from '../publish/page'
 import { PublishService } from '../publish/service'
 import { WatchPage } from '../watch/page'
+import { renderFacts } from './facts'
 import { Router } from './router'
 import { mineSearch, newSessionId, watchRelay } from './session'
 
 const root = document.getElementById('page')
 const facts = document.getElementById('page-facts')
 if (!root || !facts) throw new Error('#page or #page-facts is missing from the page')
+// The shell renders the header bar once; each page sets its values
+const header = renderFacts(facts)
 
 // One publish session per page load: its streams outlive a change of tab. It publishes to the
 // default relay until the visitor edits the relay field, never to the URL's `?relay=`.
@@ -49,7 +52,7 @@ const router = new Router(
     publish: () => new PublishPage(service),
   },
   root,
-  facts,
+  header,
   location,
   history,
 )

@@ -17,7 +17,7 @@
 import { Tuple } from 'moqtail/model'
 import { formatMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
-import { renderFacts, type HeaderFacts } from '../shell/facts'
+import { type HeaderFacts, NO_SESSIONS } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { sessionPrefix, watchSession } from '../shell/session'
 import { EMPTY_TEXT, MultiviewApp } from './app'
@@ -32,13 +32,6 @@ import { TimelineModel } from './timeline_model'
 import { WireLog } from './wire_log'
 
 const LOG = 'watch/page'
-
-/** The switching-mode chips, shown in the header after the session facts. */
-const CHIPS = `
-  <ul class="chips" aria-label="Switching mode">
-    <li class="chip chip-on">SWITCH_FROM</li>
-    <li class="chip chip-off" title="later">SSTS (WIP)</li>
-  </ul>`
 
 /** The Watch page: the player on the left, the data timeline and the wire log on the right. */
 const STAGE = `
@@ -81,22 +74,25 @@ export interface WatchSettings {
 }
 
 /**
- * The multi-view viewer as a page. `mount` builds the stage, the panels and the header facts and
- * starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else the
- * page's own. The facts name that session (`Your session` or `Shared session`); on a shared
- * session, while the page has a live stream, `Watch mine` calls `watchMine`. The viewer discovers
+ * The multi-view viewer as a page. `mount` sets the header bar, builds the stage and the panels
+ * and starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else
+ * the page's own. The bar names that session (`Your session` or `Shared session`); on a shared
+ * session, while the page has a live stream, `Watch mine` calls `watchMine`. The session count
+ * is {@link NO_SESSIONS} until the app reports one ({@link sessionStatus}). The viewer discovers
  * sources only once a view plays (MOQtail finding #31), so on the own session without `?sources=`
  * it starts with the live channels, and while it shows no view it adds each channel that goes
  * live. On the own session it admits only the live channels: the relay can still announce a
  * channel that stopped (MOQtail finding #34), and a channel that goes live after its NAMESPACE
- * came is admitted then. `unmount` stops the app (its views' players leave the shared client,
- * which then closes the session) and empties both elements.
+ * came is admitted then. `unmount` stops writing to the bar, stops the app (its views' players
+ * leave the shared client, which then closes the session) and empties the page slot.
  */
 export class WatchPage implements Page {
   readonly #settings: WatchSettings
   #root: HTMLElement | undefined
-  #facts: HTMLElement | undefined
+  /** The header bar, from `mount` to the start of `unmount`. */
   #header: HeaderFacts | undefined
+  /** Removes the listeners the page added to the header bar. */
+  #listeners: AbortController | undefined
   #app: MultiviewApp | undefined
   /** Stops following the own live channels. */
   #unsubscribe: (() => void) | undefined
@@ -107,16 +103,16 @@ export class WatchPage implements Page {
     this.#settings = settings
   }
 
-  mount(root: HTMLElement, facts: HTMLElement): void {
+  mount(root: HTMLElement, header: HeaderFacts): void {
     this.#root = root
-    this.#facts = facts
+    this.#header = header
     const { relayUrl, search, ownSession } = this.#settings
     const session = watchSession(search, ownSession)
-    const header = renderFacts(facts, session, relayUrl)
-    this.#header = header
-    facts.append(fragment(CHIPS))
+    // Before the app starts: with sources, it reports a count at once
+    header.setSession(session, this.#watchMine(session))
+    header.setRelay(relayUrl)
+    header.setSessions(NO_SESSIONS)
     root.replaceChildren(fragment(STAGE))
-    this.#showWatchMine(header.watched, session)
 
     const player = required(root, 'mv-player')
     const timeline = required(root, 'mv-timeline')
@@ -162,25 +158,30 @@ export class WatchPage implements Page {
   }
 
   async unmount(): Promise<void> {
+    // The next page owns the bar from now on, also while the app stops
+    this.#header = undefined
+    this.#listeners?.abort()
+    this.#listeners = undefined
     this.#unsubscribe?.()
     this.#unsubscribe = undefined
     const app = this.#app
     this.#app = undefined
     await app?.stop()
     this.#root?.replaceChildren()
-    this.#facts?.replaceChildren()
-    this.#root = this.#facts = this.#header = undefined
+    this.#root = undefined
   }
 
-  /** Adds `Watch mine` to the session item on a shared session while the page has a live stream. */
-  #showWatchMine(item: HTMLElement, session: { own: boolean }): void {
-    if (session.own || !this.#settings.hasLiveStream()) return
+  /** The `Watch mine` button on a shared session while the page has a live stream; else none. */
+  #watchMine(session: { own: boolean }): HTMLButtonElement | undefined {
+    if (session.own || !this.#settings.hasLiveStream()) return undefined
+    const listeners = new AbortController()
+    this.#listeners = listeners
     const button = document.createElement('button')
     button.type = 'button'
     button.className = 'watch-mine'
     button.textContent = 'Watch mine'
-    button.addEventListener('click', () => this.#settings.watchMine())
-    item.append(button)
+    button.addEventListener('click', () => this.#settings.watchMine(), { signal: listeners.signal })
+    return button
   }
 
   /** The header's session count: one shared session is the expectation, anything else is a warning. */
@@ -188,8 +189,7 @@ export class WatchPage implements Page {
     const header = this.#header
     if (header === undefined) return
     this.#seenClient ||= count > 0
-    const { text, state } = sessionStatus(count, this.#seenClient)
-    header.setSessions(text, state)
+    header.setSessions(sessionStatus(count, this.#seenClient))
   }
 }
 
