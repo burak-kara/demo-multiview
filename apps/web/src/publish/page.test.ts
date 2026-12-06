@@ -15,8 +15,9 @@
  */
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { renderFacts } from '../shell/facts'
+import { NO_SESSIONS, renderFacts, sessionsText } from '../shell/facts'
 import { DEFAULT_RELAY } from '../shell/session'
+import { type WatchSettings, WatchPage } from '../watch/page'
 import { MAX_STREAMS } from './config'
 import { PublishPage } from './page'
 import type { FromWorker, ToWorker } from './protocol'
@@ -49,12 +50,14 @@ function rig() {
   const facts = document.createElement('div')
   const root = document.createElement('main')
   document.body.append(facts, root)
+  // The shell renders the bar once
+  const header = renderFacts(facts)
   const page = new PublishPage(service)
-  page.mount(root, facts)
+  page.mount(root, header)
   const cards = () => [...root.querySelectorAll('mv-stream-card')]
   const add = root.querySelector<HTMLButtonElement>('button.add-card')!
   const relay = root.querySelector<HTMLInputElement>('input.relay')!
-  return { worker, service, root, facts, page, cards, add, relay }
+  return { worker, service, root, facts, header, page, cards, add, relay }
 }
 
 /** Names the first card `news` and makes it live. */
@@ -81,8 +84,8 @@ test('the page renders one card at first', async () => {
   expect(cards()).toHaveLength(1)
   expect(root.querySelector('.stream-count')?.textContent).toBe('1 of 6')
   expect(root.querySelector('.session-id')?.textContent).toBe('3f9a1c02')
-  expect(root.textContent).toContain(
-    'Live cards show frames encoded per second, dropped frames and the encoder queue. High values mean the CPU cannot keep up; a slow network does not show here.',
+  expect(root.querySelector('.note')?.textContent).toBe(
+    "Live cards show frames encoded per second, dropped frames and the encoder queue. A frame rate below the source's, dropped frames or a growing queue mean the CPU cannot keep up; a slow network does not show here.",
   )
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
@@ -163,13 +166,16 @@ test('unmount leaves the streams running and stops following the service', async
   expect(worker.posted.filter((m) => m.type === 'stop')).toEqual([])
   service.table.add()
   expect(root.childNodes).toHaveLength(0)
-  expect(facts.childNodes).toHaveLength(0)
+  // The bar is the shell's: it stays
+  expect(facts.querySelector('ul.facts')).not.toBeNull()
 })
 
-test('the header shows the session, ALPN and relay', () => {
+test('the header shows the session, ALPN, relay and mode chips', () => {
   const { facts } = rig()
   expect(facts.textContent).toContain('Your session 3f9a1c02')
   expect(facts.textContent).toContain('moqt-22')
+  expect(facts.querySelector('.chip-on')?.textContent).toBe('SWITCH_FROM')
+  expect(facts.querySelector('.chip-off')?.textContent).toBe('SSTS (WIP)')
   expect(facts.querySelector('.relay-host')?.textContent).toBe(new URL(DEFAULT_RELAY).host)
   const sessions = facts.querySelector('.sessions')!
   expect(sessions.textContent).toBe('0 WebTransport sessions')
@@ -212,16 +218,79 @@ test('the header follows an accepted relay edit only', () => {
   expect(host()).toBe('other.example:4433')
 })
 
-test('after unmount, a service change does not write into the facts of the next page', async () => {
-  const { service, worker, facts, page } = rig()
+test('after unmount, a service change does not write into the bar', async () => {
+  const { service, worker, facts, header, page } = rig()
   await page.unmount()
-  expect(facts.childNodes).toHaveLength(0)
-  // The next page (Watch) renders its own facts into the same element
-  renderFacts(facts, { id: '7b20e4d1', own: false }, 'moqt://watch.example:4433')
+  // The next page (Watch) sets the bar
+  header.setSession({ id: '7b20e4d1', own: false })
+  header.setRelay('moqt://watch.example:4433')
+  header.setSessions(NO_SESSIONS)
   service.table.add()
   service.setRelay('moqt://other.example:4433')
   goLive(service, worker)
   expect(facts.querySelector('.relay-host')?.textContent).toBe('watch.example:4433')
-  expect(facts.querySelector('.sessions')?.textContent).toBe('WebTransport sessions: –')
+  expect(facts.querySelector('.sessions')?.textContent).toBe('0 WebTransport sessions')
   expect(facts.textContent).toContain('Shared session 7b20e4d1')
+})
+
+test('a new page on the same service shows the same channel hints', async () => {
+  const { service, root, header, page, add } = rig()
+  add.click()
+  add.click()
+  const hints = () => [...root.querySelectorAll<HTMLInputElement>('input.channel')].map((input) => input.placeholder)
+  const before = hints()
+  expect(before).toHaveLength(3)
+  expect(before.every((hint) => hint !== '')).toBe(true)
+  await page.unmount()
+
+  const next = new PublishPage(service)
+  next.mount(root, header)
+  expect(hints()).toEqual(before)
+  await next.unmount()
+})
+
+/** Watch settings on the shared session `7b20e4d1` while the page has a live stream: `Watch mine` shows. */
+const sharedWatch = (): WatchSettings => ({
+  relayUrl: 'moqt://watch.example:4433',
+  search: '?session=7b20e4d1',
+  ownSession: '3f9a1c02',
+  liveChannels: () => [],
+  hasLiveStream: () => true,
+  watchMine: () => {},
+  onLive: () => () => {},
+})
+
+/** The bar's items in order, by class, and whether it holds a button. */
+const bar = (facts: HTMLElement) => ({
+  items: [...facts.querySelectorAll('li')].map((item) => item.className),
+  button: facts.querySelector('button') !== null,
+})
+
+test('Watch, then Publish, then Watch: the same bar, and Watch mine only on Watch', async () => {
+  const { service, root, facts, header, page } = rig()
+  await page.unmount()
+  const watch = new WatchPage(sharedWatch())
+  watch.mount(root, header)
+  const onWatch = bar(facts)
+  expect(onWatch.button).toBe(true)
+  expect(facts.textContent).toContain('Shared session 7b20e4d1')
+  // A count Watch reported
+  header.setSessions({ text: sessionsText(2), state: 'warning' })
+  await watch.unmount()
+
+  const publish = new PublishPage(service)
+  publish.mount(root, header)
+  expect(bar(facts)).toEqual({ ...onWatch, button: false })
+  expect(facts.textContent).toContain('Your session 3f9a1c02')
+  expect(facts.querySelector('.relay-host')?.textContent).toBe(new URL(DEFAULT_RELAY).host)
+  const sessions = facts.querySelector('.sessions')!
+  expect(sessions.textContent).toBe('0 WebTransport sessions')
+  expect(sessions.className).toBe('sessions')
+  await publish.unmount()
+
+  const again = new WatchPage(sharedWatch())
+  again.mount(root, header)
+  expect(bar(facts)).toEqual(onWatch)
+  expect(facts.querySelectorAll('ul.chips')).toHaveLength(1)
+  await again.unmount()
 })
