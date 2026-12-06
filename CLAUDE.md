@@ -45,8 +45,8 @@ switching.
 - `npm run certs`: mkcert certificate in `relay/cert/` (once).
 - `npm run relay` / `npm run relay -- stop`: build and start the relay (`relay/relay.yaml`,
   `127.0.0.1:4433`, log in `relay/relay.log`, PID in `relay/relay.pid`), or stop it by that PID.
-- `npm run dev`: the one Vite app (`apps/web`, port 5173). Watch is at `/`; the old publisher is at
-  `/publisher.html` until the Publish page replaces it.
+- `npm run dev`: the one Vite app (`apps/web`, port 5173). Watch is at `/`; Publish is at
+  `/publish`.
 - Chrome needs `chrome://flags/#webtransport-developer-mode`. Dial `127.0.0.1`, not `localhost`.
 - Stop test servers by the PID recorded at start (`$!`), never by port. Run the port check as its
   own command; if anything already listens on the test ports, report it and stop.
