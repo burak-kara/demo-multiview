@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { DEFAULT_RELAY } from '../shell/session'
 import type { SourceKind } from './config'
 import type { FromWorker, ToWorker } from './protocol'
@@ -49,12 +49,8 @@ function stream(track: FakeTrack): MediaStream {
   return { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream
 }
 
-function setup(
-  capture: Partial<{ camera: () => Promise<MediaStream>; screen: () => Promise<MediaStream> }> = {},
-  href = 'http://localhost:5173/publish?session=3f9a1c02',
-) {
+function setup(capture: Partial<{ camera: () => Promise<MediaStream>; screen: () => Promise<MediaStream> }> = {}) {
   const worker = new FakeWorker()
-  const replaceState = vi.fn()
   const frames = vi.fn(() => new ReadableStream<VideoFrame>())
   const service = new PublishService({
     session: '3f9a1c02',
@@ -64,10 +60,8 @@ function setup(
       screen: capture.screen ?? (() => Promise.resolve(stream(new FakeTrack()))),
       frames,
     },
-    location: { href },
-    history: { replaceState },
   })
-  return { service, worker, replaceState, frames }
+  return { service, worker, frames }
 }
 
 function draft(service: PublishService, channel: string, kind: SourceKind = 'test') {
@@ -80,6 +74,8 @@ function draft(service: PublishService, channel: string, kind: SourceKind = 'tes
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('PublishService', () => {
+  afterEach(() => history.replaceState(null, '', '/'))
+
   test('capture is called before any await', () => {
     let returned = false
     let calledBeforeReturn = false
@@ -238,16 +234,6 @@ describe('PublishService', () => {
     expect(card.state).toBe('live')
   })
 
-  test('setRelay is refused while a card is starting', () => {
-    const { service, replaceState } = setup()
-    const card = draft(service, 'news')
-    service.start(card.id)
-    expect(card.state).toBe('starting')
-    expect(service.setRelay('moqt://x')).toBe(false)
-    expect(service.relayUrl).toBe(DEFAULT_RELAY)
-    expect(replaceState).not.toHaveBeenCalled()
-  })
-
   test('relay is editable again after the last stream stops', () => {
     const { service, worker } = setup()
     const cards = [draft(service, 'news'), draft(service, 'quiz')]
@@ -299,23 +285,23 @@ describe('PublishService', () => {
     expect(worker.posted).toHaveLength(1)
   })
 
-  test('setRelay writes the URL', () => {
-    const { service, replaceState } = setup()
+  test('setRelay leaves the URL unchanged', () => {
+    history.replaceState(null, '', '/publish?session=7b20e4d1&sources=a')
+    const before = location.href
+    const { service } = setup()
     expect(service.setRelay('moqt://x')).toBe(true)
     expect(service.relayUrl).toBe('moqt://x')
-    const url = replaceState.mock.calls[0]![2] as string
-    expect(url).toContain('relay=moqt%3A%2F%2Fx')
-    expect(url).toContain('session=3f9a1c02')
+    expect(location.href).toBe(before)
   })
 
-  test('setRelay refused once connected', () => {
-    const { service, worker, replaceState } = setup()
+  test('setRelay is refused while a card is starting or live', () => {
+    const { service, worker } = setup()
     const card = draft(service, 'news')
     service.start(card.id)
+    expect(service.setRelay('moqt://x')).toBe(false)
     worker.reply({ type: 'live', id: card.id })
     expect(service.setRelay('moqt://x')).toBe(false)
     expect(service.relayUrl).toBe(DEFAULT_RELAY)
-    expect(replaceState).not.toHaveBeenCalled()
   })
 
   test('liveChannels lists the live cards in card order', () => {
@@ -355,7 +341,8 @@ describe('PublishService', () => {
   })
 
   test('starts on the default relay, whatever ?relay= the page URL holds', () => {
-    const { service, worker } = setup({}, 'http://localhost:5173/publish?relay=moqt%3A%2F%2Fevil%3A4433')
+    history.replaceState(null, '', '/publish?relay=moqt%3A%2F%2Fevil%3A4433')
+    const { service, worker } = setup()
     expect(service.relayUrl).toBe(DEFAULT_RELAY)
     const card = draft(service, 'news')
     service.start(card.id)

@@ -31,8 +31,6 @@ const service = new PublishService({
   session: newSessionId(),
   worker: new Worker(new URL('../publish/worker.ts', import.meta.url), { type: 'module' }),
   capture: { camera: captureCamera, screen: captureScreen, frames: videoFrames },
-  location,
-  history,
 })
 
 // Each page reads the URL when it is made: the router pushes the tab URL first
