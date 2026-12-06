@@ -28,14 +28,20 @@ function rig() {
   return { facts, root }
 }
 
-/** Watch settings on the own session `3f9a1c02`, with no live channel; `fire` reports a channel going live. */
+/**
+ * Watch settings on the own session `3f9a1c02`, with no live channel; `fire` reports a channel
+ * going live, `watchMine` records its calls.
+ */
 function settings(overrides: Partial<WatchSettings> = {}) {
   const listeners = new Set<(channel: string) => void>()
+  const watchMine = vi.fn()
   const value: WatchSettings = {
     relayUrl: 'moqt://127.0.0.1:4433',
     search: '',
     ownSession: '3f9a1c02',
     liveChannels: () => [],
+    hasLiveStream: () => false,
+    watchMine,
     onLive: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -43,7 +49,7 @@ function settings(overrides: Partial<WatchSettings> = {}) {
     ...overrides,
   }
   const fire = (channel: string) => listeners.forEach((listener) => listener(channel))
-  return { value, listeners, fire }
+  return { value, listeners, fire, watchMine }
 }
 
 /** Lets the directory's subscription settle. */
@@ -100,6 +106,7 @@ test('the own session with no live channel shows the empty text, and unmount sti
   const page = new WatchPage(settings().value)
   page.mount(root, facts)
   expect(root.querySelector('mv-player')?.textContent).toContain(EMPTY_TEXT)
+  expect(EMPTY_TEXT).toBe('No stream in this session yet. Start one on the Publish tab, or open a share link.')
 
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
@@ -187,5 +194,40 @@ test('a shared session shows every discovered channel', async () => {
   client.announce('multiview/7b20e4d1', 'old')
   await settle()
   expect(labels(root)).toEqual(['news', 'old'])
+  await page.unmount()
+})
+
+/** The `Watch mine` button in the facts, if any. */
+const watchMineButton = (facts: HTMLElement) =>
+  [...facts.querySelectorAll('button')].find((button) => button.textContent === 'Watch mine')
+
+test('the own session shows "Your session <id>" and no Watch mine', async () => {
+  const { root, facts } = rig()
+  const page = new WatchPage(settings({ hasLiveStream: () => true }).value)
+  page.mount(root, facts)
+  expect(facts.textContent).toContain('Your session 3f9a1c02')
+  expect(watchMineButton(facts)).toBeUndefined()
+  await page.unmount()
+})
+
+test('a shared session with a live own stream shows "Shared session <id>" and Watch mine, which calls watchMine', async () => {
+  const { root, facts } = rig()
+  const { value, watchMine } = settings({ search: '?session=7b20e4d1', hasLiveStream: () => true })
+  const page = new WatchPage(value)
+  page.mount(root, facts)
+  expect(facts.textContent).toContain('Shared session 7b20e4d1')
+  const button = watchMineButton(facts)
+  expect(button).toBeDefined()
+  button!.click()
+  expect(watchMine).toHaveBeenCalledOnce()
+  await page.unmount()
+})
+
+test('a shared session without a live own stream shows no Watch mine', async () => {
+  const { root, facts } = rig()
+  const page = new WatchPage(settings({ search: '?session=7b20e4d1', hasLiveStream: () => false }).value)
+  page.mount(root, facts)
+  expect(facts.textContent).toContain('Shared session 7b20e4d1')
+  expect(watchMineButton(facts)).toBeUndefined()
   await page.unmount()
 })

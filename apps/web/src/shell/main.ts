@@ -19,7 +19,7 @@ import { PublishPage } from '../publish/page'
 import { PublishService } from '../publish/service'
 import { WatchPage } from '../watch/page'
 import { Router } from './router'
-import { newSessionId, watchRelay } from './session'
+import { mineSearch, newSessionId, watchRelay } from './session'
 
 const root = document.getElementById('page')
 const facts = document.getElementById('page-facts')
@@ -36,7 +36,7 @@ const service = new PublishService({
 })
 
 // Each page reads the URL when it is made: the router pushes the tab URL first
-new Router(
+const router = new Router(
   {
     watch: () =>
       new WatchPage({
@@ -45,6 +45,8 @@ new Router(
         ownSession: service.session,
         liveChannels: () => service.liveChannels(),
         onLive: (listener) => service.onLive(listener),
+        hasLiveStream: () => service.liveChannels().length > 0,
+        watchMine,
       }),
     publish: () => new PublishPage(service),
   },
@@ -52,4 +54,11 @@ new Router(
   facts,
   location,
   history,
-).start()
+)
+router.start()
+
+/** Watch the own session: the URL drops the shared link's session, sources and relay, and Watch is made again. */
+function watchMine(): void {
+  history.replaceState(history.state, '', `${location.pathname}${mineSearch(location.search)}${location.hash}`)
+  void router.reload()
+}

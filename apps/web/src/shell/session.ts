@@ -55,6 +55,14 @@ export function watchSession(search: string, own: string): { id: string; own: bo
   return { id, own: id === own }
 }
 
+/** The URL query of Watch on the own session: `search` without `session`, `sources` and `relay`. */
+export function mineSearch(search: string): string {
+  const params = new URLSearchParams(search)
+  for (const name of ['session', 'sources', 'relay']) params.delete(name)
+  const query = params.toString()
+  return query === '' ? '' : `?${query}`
+}
+
 /**
  * The relay Watch dials: on the own session, the relay the page publishes to (`publishRelay`);
  * on a shared session, `?relay=` or the default. Watch only receives, so a shared link may name
