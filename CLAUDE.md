@@ -27,7 +27,7 @@ switching.
   header (`Copyright 2026 The MOQtail Authors`); copy it from a neighbouring file, and keep it
   when rewriting a file.
 - Conventional commits (`type(scope): subject`), signed off (`git commit -s`), hooks on, never
-  `--no-verify`. The `Co-Authored-By: Claude …` trailer is kept in this repo.
+  `--no-verify`.
 - Branches are `<type>/<topic>` with a conventional commit type. No git worktrees: branch in this
   checkout (ask before switching its branch).
 - Stage by explicit path. Never `git add -A`, `git add .`, `git add -f`, `git commit -a`, `git stash` or
