@@ -14,14 +14,16 @@
  * limitations under the License.
  */
 
-import { CONNECTING, sessionsText, type SessionStatus } from '../shell/facts'
+import { CONNECTING, NO_SESSIONS, sessionsText, type SessionStatus } from '../shell/facts'
 
 /**
- * The header's session count on Watch. One shared session is the expectation (`ok`); any other
- * count is a `warning`, except 0 before a client was seen (`seenClient`): the viewer is then still
- * connecting.
+ * The header's session count on Watch, from the distinct `clients` of the shown `views`. With no
+ * view there is no connection ({@link NO_SESSIONS}). While views are shown, one shared session is
+ * the expectation (`ok`) and any other count is a `warning`, except 0 before a client was seen
+ * (`seenClient`): the viewer is then still connecting.
  */
-export function sessionStatus(count: number, seenClient: boolean): SessionStatus {
-  if (count === 0 && !seenClient) return { text: CONNECTING, state: 'connecting' }
-  return { text: sessionsText(count), state: count === 1 ? 'ok' : 'warning' }
+export function sessionStatus(clients: number, views: number, seenClient: boolean): SessionStatus {
+  if (views === 0) return NO_SESSIONS
+  if (clients === 0 && !seenClient) return { text: CONNECTING, state: 'connecting' }
+  return { text: sessionsText(clients), state: clients === 1 ? 'ok' : 'warning' }
 }

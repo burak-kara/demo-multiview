@@ -75,6 +75,39 @@ function connectable() {
   }
 }
 
+/**
+ * Views that never start, on one player whose `client` the app counts. `connect` sets that client
+ * (`undefined` closes it) and reports it as the player does.
+ */
+function clientPlayer() {
+  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
+  let client: FakeClient | undefined
+  const listeners: ((client: FakeClient) => void)[] = []
+  const player = {
+    get client() {
+      return client
+    },
+    on: (_event: string, listener: (client: FakeClient) => void) => listeners.push(listener),
+    off() {},
+  }
+  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue(player as unknown as MOQtailPlayer)
+  return (next: FakeClient | undefined) => {
+    client = next
+    listeners.forEach((listener) => listener(next ?? new FakeClient()))
+  }
+}
+
+/** Asks the player to close the view of `sourceId`, as its close button does. */
+const closeView = (root: HTMLElement, sourceId: string) =>
+  root.querySelector('mv-player')!.dispatchEvent(new CustomEvent('removerequest', { detail: { sourceId } }))
+
+/** `0 WebTransport sessions`, neither `ok` nor `warning`. */
+function expectNoSessions(sessions: Element) {
+  expect(sessions.textContent).toBe('0 WebTransport sessions')
+  expect(sessions.classList.contains('ok')).toBe(false)
+  expect(sessions.classList.contains('warning')).toBe(false)
+}
+
 beforeEach(() => {
   localStorage.clear()
   document.body.replaceChildren()
@@ -122,24 +155,10 @@ test('before any count, the bar shows 0 WebTransport sessions, not marked', asyn
 })
 
 test('a count reported once unmount started does not reach the bar', async () => {
-  // One view whose player hands out `client`, and an app whose stop waits for `release`
-  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
-  let client: FakeClient | undefined
-  const listeners: ((client: FakeClient) => void)[] = []
-  const player = {
-    get client() {
-      return client
-    },
-    on: (_event: string, listener: (client: FakeClient) => void) => listeners.push(listener),
-    off() {},
-  }
-  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue(player as unknown as MOQtailPlayer)
+  // One view whose player hands out a client, and an app whose stop waits for `release`
+  const connect = clientPlayer()
   let release!: () => void
   vi.spyOn(MultiviewApp.prototype, 'stop').mockReturnValue(new Promise<void>((resolve) => (release = resolve)))
-  const connect = (next: FakeClient | undefined) => {
-    client = next
-    listeners.forEach((listener) => listener(next ?? new FakeClient()))
-  }
   const { root, facts, header } = rig()
   const sessions = facts.querySelector('.sessions')!
   const page = new WatchPage(settings({ liveChannels: () => ['news'] }).value)
@@ -152,10 +171,53 @@ test('a count reported once unmount started does not reach the bar', async () =>
   // The next page sets the bar while the app still stops; then the client closes
   header.setSessions(NO_SESSIONS)
   connect(undefined)
-  expect(sessions.textContent).toBe('0 WebTransport sessions')
-  expect(sessions.classList.contains('warning')).toBe(false)
+  expectNoSessions(sessions)
   release()
   await unmounting
+})
+
+test('closing the last view leaves 0 WebTransport sessions, not marked', async () => {
+  const connect = clientPlayer()
+  const { root, facts, header } = rig()
+  const sessions = facts.querySelector('.sessions')!
+  const page = new WatchPage(settings({ liveChannels: () => ['news'] }).value)
+  page.mount(root, header)
+  connect(new FakeClient())
+  expect(sessions.textContent).toBe('1 WebTransport session')
+
+  closeView(root, 'news')
+  expectNoSessions(sessions)
+  await page.unmount()
+})
+
+test('closing views that never connected leaves 0 WebTransport sessions, not connecting', async () => {
+  clientPlayer()
+  const { root, facts, header } = rig()
+  const sessions = facts.querySelector('.sessions')!
+  const page = new WatchPage(settings({ search: '?session=7b20e4d1&sources=news' }).value)
+  page.mount(root, header)
+  expect(sessions.textContent).toBe('connecting…')
+
+  closeView(root, 'news')
+  expectNoSessions(sessions)
+  await page.unmount()
+})
+
+test('views that lose their session warn; on the next visit they are connecting again', async () => {
+  const connect = clientPlayer()
+  const { root, facts, header } = rig()
+  const sessions = facts.querySelector('.sessions')!
+  const page = new WatchPage(settings({ liveChannels: () => ['news'] }).value)
+  page.mount(root, header)
+  connect(new FakeClient())
+  connect(undefined)
+  expect(sessions.textContent).toBe('0 WebTransport sessions')
+  expect(sessions.classList.contains('warning')).toBe(true)
+  await page.unmount()
+
+  page.mount(root, header)
+  expect(sessions.textContent).toBe('connecting…')
+  await page.unmount()
 })
 
 test('the own session with no live channel shows the empty text, and unmount still empties root', async () => {

@@ -96,7 +96,10 @@ export class WatchPage implements Page {
   #app: MultiviewApp | undefined
   /** Stops following the own live channels. */
   #unsubscribe: (() => void) | undefined
-  /** True once any view's player held a client: from then on, no client is a warning. */
+  /**
+   * True once a view's player held a client since the page last showed no view: from then on, no
+   * client is a warning.
+   */
   #seenClient = false
 
   constructor(settings: WatchSettings) {
@@ -106,6 +109,7 @@ export class WatchPage implements Page {
   mount(root: HTMLElement, header: HeaderFacts): void {
     this.#root = root
     this.#header = header
+    this.#seenClient = false
     const { relayUrl, search, ownSession } = this.#settings
     const session = watchSession(search, ownSession)
     // Before the app starts: with sources, it reports a count at once
@@ -134,7 +138,7 @@ export class WatchPage implements Page {
         timeline,
         log,
         wireLog,
-        showSessions: (count) => this.#showSessions(count),
+        showSessions: (clients, views) => this.#showSessions(clients, views),
         storage: pageStorage(),
         createView: (sourceId) => {
           const namespace = Tuple.fromUtf8Path(`${prefix}/${sourceId}`)
@@ -184,12 +188,12 @@ export class WatchPage implements Page {
     return button
   }
 
-  /** The header's session count: one shared session is the expectation, anything else is a warning. */
-  #showSessions(count: number): void {
+  /** The header's session count ({@link sessionStatus}); a page with no view forgets the client it saw. */
+  #showSessions(clients: number, views: number): void {
     const header = this.#header
     if (header === undefined) return
-    this.#seenClient ||= count > 0
-    header.setSessions(sessionStatus(count, this.#seenClient))
+    this.#seenClient = views > 0 && (this.#seenClient || clients > 0)
+    header.setSessions(sessionStatus(clients, views, this.#seenClient))
   }
 }
 
