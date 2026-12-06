@@ -16,6 +16,7 @@
 
 import type { IconNode } from 'lucide'
 import { logger } from 'moqtail/util'
+import { pickChannelHint } from '../../shell/channels'
 import {
   type ArrowKey,
   COLUMNS,
@@ -340,11 +341,13 @@ export class MvPlayer extends HTMLElement {
 
     const form = element('form', 'source-form')
     this.#emptyField.type = 'text'
-    this.#emptyField.placeholder = 'cam-1'
-    this.#emptyField.setAttribute('aria-label', 'Source name')
+    this.#emptyField.placeholder = pickChannelHint(new Set())
+    // The label names the field, as the Publish card's Channel field.
+    const label = element('label', 'source-label')
+    label.append(element('span', 'source-label-text', 'Channel'), this.#emptyField)
     const open = element('button', 'source-open', 'Open')
     open.type = 'submit'
-    form.append(this.#emptyField, open)
+    form.append(label, open)
     form.addEventListener('submit', (event) => {
       event.preventDefault()
       const sourceId = this.#emptyField.value.trim()
