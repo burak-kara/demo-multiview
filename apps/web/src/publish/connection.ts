@@ -25,13 +25,14 @@ export type ConnectionClient = Pick<MOQtailClient, 'init' | 'disconnect' | 'on'>
 
 /**
  * One connect attempt to `url`; `up` once `init()` resolved and the attempt was still current.
- * `holders` are the ids of the streams that use it.
+ * `holders` are the ids of the streams that use it; `fail` rejects `ready`.
  */
 interface Attempt {
   url: string
   client: ConnectionClient
   holders: Set<number>
   ready: Promise<ConnectionClient>
+  fail: (e: Error) => void
   up: boolean
 }
 
@@ -76,17 +77,22 @@ export class PublishConnection {
     this.close().catch((e: unknown) => logger.error(LOG, 'disconnect failed', e))
   }
 
-  /** Disconnects the client, if any, without reporting a loss; the next `client()` connects anew. */
+  /**
+   * Disconnects the client, if any, without reporting a loss; the next `client()` connects anew.
+   * An attempt still connecting fails at once: its `init()` may never settle.
+   */
   async close(): Promise<void> {
     const attempt = this.#current
     this.#current = undefined
-    await attempt?.client.disconnect()
+    if (attempt === undefined) return
+    if (!attempt.up) attempt.fail(new Error('the publish connection was closed'))
+    await attempt.client.disconnect()
   }
 
   #open(url: string): Attempt {
     const client = this.#create(url)
     const { promise, resolve, reject } = Promise.withResolvers<ConnectionClient>()
-    const attempt: Attempt = { url, client, holders: new Set(), ready: promise, up: false }
+    const attempt: Attempt = { url, client, holders: new Set(), ready: promise, fail: reject, up: false }
     this.#current = attempt
 
     // A loss before `init()` resolves is a failed connect, reported by `ready` and not by `onLost`
@@ -111,8 +117,11 @@ export class PublishConnection {
         if (lostBeforeUp !== undefined) throw new Error(lostBeforeUp)
         if (this.#current !== attempt) throw new Error('the publish connection was closed')
       } catch (e) {
-        if (this.#current === attempt) this.#current = undefined
-        await client.disconnect().catch((d: unknown) => logger.error(LOG, 'disconnect failed', d))
+        // An attempt that is no longer current was closed, and `close()` disconnected it
+        if (this.#current === attempt) {
+          this.#current = undefined
+          await client.disconnect().catch((d: unknown) => logger.error(LOG, 'disconnect failed', d))
+        }
         throw e
       }
       attempt.up = true
