@@ -60,8 +60,9 @@ body {
   outline-offset: 2px;
 }
 
-/* Header: title · sessions · ALPN · relay host · mode chips. MOQtail apps/client-js Header.tsx
-   (Apache-2.0, The MOQtail Authors): `h-12 px-5`, the title, the `·` and the status dot. */
+/* Header: title · tabs · the page's facts (Watch: sessions · ALPN · relay host · mode chips).
+   MOQtail apps/client-js Header.tsx (Apache-2.0, The MOQtail Authors): `h-12 px-5`, the title, the
+   `·` and the status dot. */
 #header {
   display: flex;
   flex-wrap: wrap;
@@ -82,6 +83,36 @@ body {
   content: '·';
   margin-inline-start: 0.625rem;
   @apply font-normal text-neutral-700;
+}
+
+/* MOQtail apps/client-js Sidebar.tsx (Apache-2.0, The MOQtail Authors): the Watch | Publish tab
+   strip (`border-b-2 py-2.5 text-xs font-semibold`), the shown tab underlined in `blue-500`. The
+   tabs fill the header's height, so the underline sits on its bottom edge. */
+.tabs {
+  display: flex;
+  align-self: stretch;
+}
+
+.tabs a {
+  display: flex;
+  align-items: center;
+  padding-inline: 0.75rem;
+  border-block: 2px solid transparent;
+  text-decoration: none;
+  @apply text-xs font-semibold text-neutral-500 transition-colors;
+}
+
+.tabs a:hover {
+  @apply text-neutral-300;
+}
+
+.tabs a[aria-current='page'] {
+  @apply border-b-blue-500 text-neutral-100;
+}
+
+/* The page's facts take part in the header's row. */
+#page-facts {
+  display: contents;
 }
 
 .facts,
@@ -144,8 +175,22 @@ body {
   @apply border-dashed border-neutral-700 text-neutral-500;
 }
 
+/* The page slot: one page fills the row under the header. */
+#page {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-block-size: 0;
+}
+
+/* A page that is not there yet. */
+.placeholder {
+  margin: 0;
+  padding: var(--gap);
+  @apply text-neutral-500;
+}
+
 /* Layout B: the player on the left, the timeline and the wire log on the right. */
-#app {
+.watch {
   display: grid;
   grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
   gap: var(--gap);
@@ -855,7 +900,7 @@ mv-wire-log .row.highlighted {
     block-size: auto;
   }
 
-  #app {
+  .watch {
     grid-template-columns: minmax(0, 1fr);
   }
 

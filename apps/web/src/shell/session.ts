@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+/** The relay of the build (`VITE_RELAY_URL`), else the local one. */
+export const DEFAULT_RELAY: string = import.meta.env.VITE_RELAY_URL ?? 'moqt://127.0.0.1:4433'
+
 /** A session id: 8 lowercase hex digits. One publisher page start makes one session. */
 export const SESSION_PATTERN = /^[0-9a-f]{8}$/
 
@@ -38,4 +41,9 @@ export function sessionPrefix(session: string): string {
 /** The MOQT namespace of one stream, as a `/`-separated path: `multiview/<session>/<channel>`. */
 export function streamNamespace(session: string, channel: string): string {
   return `${sessionPrefix(session)}/${channel}`
+}
+
+/** The relay URL of `?relay=` when it is not empty, else `fallback`. */
+export function relayOf(search: string, fallback: string): string {
+  return new URLSearchParams(search).get('relay') || fallback
 }

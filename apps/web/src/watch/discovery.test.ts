@@ -117,3 +117,15 @@ test('a REQUEST_ERROR leaves the list empty without throwing', async () => {
   await expect(directory.attach(client)).resolves.toBeUndefined()
   expect(directory.sources).toEqual([])
 })
+
+test('a detach while a re-attach ends the old subscription leaves no subscription', async () => {
+  const directory = newDirectory()
+  const a = new FakeClient()
+  const b = new FakeClient()
+  await directory.attach(a)
+  const attaching = directory.attach(b)
+  await directory.detach()
+  await attaching
+  expect(a.cancelCount).toBe(1)
+  expect(b.cancelCount).toBe(b.namespacePrefixes.length)
+})

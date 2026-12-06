@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from 'vitest'
-import { newSessionId, SESSION_PATTERN, sessionPrefix, streamNamespace } from './session'
+import { newSessionId, relayOf, SESSION_PATTERN, sessionPrefix, streamNamespace } from './session'
 
 test('newSessionId: 4 random bytes as 8 lowercase hex digits', () => {
   expect(newSessionId(() => new Uint8Array([0x3f, 0x9a, 0x1c, 0x02]))).toBe('3f9a1c02')
@@ -34,4 +34,10 @@ test('SESSION_PATTERN rejects upper case and the wrong length', () => {
   expect(SESSION_PATTERN.test('3f9a1c02')).toBe(true)
   expect(SESSION_PATTERN.test('3F9A1C02')).toBe(false)
   expect(SESSION_PATTERN.test('3f9a1c0')).toBe(false)
+})
+
+test('relayOf: ?relay= when it is not empty, else the fallback', () => {
+  expect(relayOf('?relay=moqt://a', 'moqt://b')).toBe('moqt://a')
+  expect(relayOf('?relay=', 'moqt://b')).toBe('moqt://b')
+  expect(relayOf('', 'moqt://b')).toBe('moqt://b')
 })

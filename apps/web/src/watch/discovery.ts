@@ -64,12 +64,15 @@ export class SourceDirectory extends Emitter<{ change: (sources: readonly string
    */
   async attach(client: DirectoryClient): Promise<void> {
     if (client === this.#client) return
-    await this.detach()
+    // `client` is the attached one from here on, so a `detach` during the awaits below ends it
+    const previous = this.#release()
     this.#client = client
     client.on('peernamespace', this.#onNamespace)
     client.on('peernamespacedone', this.#onNamespaceDone)
     this.#found.clear()
     this.#emitChange()
+    if (previous) await this.#cancel(previous)
+    if (this.#client !== client) return
     const subscription = await client.subscribeNamespace(this.#prefix)
     if (this.#client !== client) {
       await this.#cancel(subscription)
@@ -84,13 +87,19 @@ export class SourceDirectory extends Emitter<{ change: (sources: readonly string
 
   /** Stops listening to the client and ends the namespace subscription. Never throws. */
   async detach(): Promise<void> {
+    const subscription = this.#release()
+    if (subscription) await this.#cancel(subscription)
+  }
+
+  /** Stops listening to the client at once; returns its subscription, for the caller to end. */
+  #release(): NamespaceSubscription | undefined {
     const client = this.#client
     const subscription = this.#subscription
     this.#client = undefined
     this.#subscription = undefined
     client?.off('peernamespace', this.#onNamespace)
     client?.off('peernamespacedone', this.#onNamespaceDone)
-    if (subscription) await this.#cancel(subscription)
+    return subscription
   }
 
   async #cancel(subscription: NamespaceSubscription): Promise<void> {
