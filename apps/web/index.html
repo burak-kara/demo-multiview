@@ -11,34 +11,13 @@
   <body>
     <header id="header">
       <h1>MOQtail multiview</h1>
-      <ul class="facts" aria-label="Session">
-        <li id="sessions" class="sessions">WebTransport sessions: –</li>
-        <li class="mono">moqt-22</li>
-        <li>relay <span id="relay-host" class="mono">–</span></li>
-      </ul>
-      <ul class="chips" aria-label="Switching mode">
-        <li class="chip chip-on">SWITCH_FROM</li>
-        <li class="chip chip-off" title="later">SSTS (WIP)</li>
-      </ul>
+      <nav class="tabs" aria-label="Pages">
+        <a href="/" data-route="watch">Watch</a>
+        <a href="/publish" data-route="publish">Publish</a>
+      </nav>
+      <div id="page-facts"></div>
     </header>
-    <main id="app">
-      <div class="stage">
-        <mv-player
-          role="group"
-          aria-label="Player: keys 1–6 select a view, arrows move it, Shift+arrows resize it"
-        ></mv-player>
-      </div>
-      <aside class="side">
-        <section class="panel" aria-labelledby="timeline-title">
-          <h2 id="timeline-title">Data timeline <span class="panel-note">last 20 s</span></h2>
-          <mv-timeline></mv-timeline>
-        </section>
-        <section class="panel" aria-labelledby="log-title">
-          <h2 id="log-title">Wire log <span class="panel-note">control messages</span></h2>
-          <mv-wire-log></mv-wire-log>
-        </section>
-      </aside>
-    </main>
-    <script type="module" src="/src/watch/main.ts"></script>
+    <main id="page"></main>
+    <script type="module" src="/src/shell/main.ts"></script>
   </body>
 </html>

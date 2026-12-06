@@ -44,6 +44,7 @@ export interface ClientSource {
   /** The shared client while the player holds it. */
   readonly client?: object | undefined
   on(event: 'client', listener: (client: DirectoryClient & FeedClient & WireLogClient) => void): void
+  off(event: 'client', listener: (client: DirectoryClient & FeedClient & WireLogClient) => void): void
 }
 
 /** What the app uses of a {@link SourceView}; tests give a fake. */
@@ -116,6 +117,7 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   the switch delay runs from the resize to the first `rendition` event of the new rendition.
  * - When every view is in `error`, the player shows the first error and a retry, which recreates
  *   the failed views in place.
+ * - `stop` ends it for good: no listener of the app runs and no view is made after it resolves.
  */
 export class MultiviewApp {
   readonly #config: AppConfig
@@ -137,6 +139,10 @@ export class MultiviewApp {
   #touched = false
   #errorShown = false
   #started = false
+  /** Removes every DOM listener the app added. */
+  readonly #listeners = new AbortController()
+  /** Set by the first `stop`; later calls return it. */
+  #stopping: Promise<void> | undefined
 
   constructor(config: AppConfig, deps: AppDeps) {
     this.#config = config
@@ -163,7 +169,7 @@ export class MultiviewApp {
 
   /** Shows the sources of the config and follows the player and the directory. Resolves once those views have started (or failed). */
   async start(): Promise<void> {
-    if (this.#started) return
+    if (this.#started || this.#stopping) return
     this.#started = true
     this.#listen()
     const ids = this.#config.sources
@@ -183,7 +189,7 @@ export class MultiviewApp {
    * shown source or at six views.
    */
   add(sourceId: string): void {
-    if (this.#views.has(sourceId) || this.#views.size >= MAX_VIEWS) return
+    if (this.#stopping || this.#views.has(sourceId) || this.#views.size >= MAX_VIEWS) return
     if (this.#views.size === 0 && !this.#touched) {
       void this.#show(sourceId)
       this.#place(preset([sourceId]))
@@ -245,39 +251,86 @@ export class MultiviewApp {
 
   /** Applies the preset to the shown views and saves it. */
   reset(): void {
+    if (this.#stopping) return
     this.#applyPreset()
     this.#save()
   }
 
+  /**
+   * Stops for good: removes every listener the app added, detaches the directory and both feeds,
+   * and destroys every view, also those still starting. Resolves once they are destroyed. Calls
+   * after the first return the same promise.
+   */
+  stop(): Promise<void> {
+    this.#stopping ??= this.#stop()
+    return this.#stopping
+  }
+
+  async #stop(): Promise<void> {
+    this.#listeners.abort()
+    const { directory } = this.#deps
+    directory.off('change', this.#onDirectory)
+    const views = [...this.#views.values()]
+    for (const view of views) view.player.off('client', this.#onClient)
+    this.#views.clear()
+    for (const view of views) this.#forget(view.sourceId)
+    this.#feed.detach()
+    this.#wireFeed.detach()
+    this.#client = undefined
+    // The pending `start` runs are not awaited: a view still starting may never settle
+    await Promise.all([directory.detach(), ...views.map((view) => view.destroy())])
+  }
+
   #listen(): void {
     const { player, directory } = this.#deps
-    player.addEventListener('layoutrequest', (event) => {
-      const { sourceId, rect } = detail<{ sourceId: string; rect: Rect }>(event)
-      this.request(sourceId, rect)
+    const { signal } = this.#listeners
+    player.addEventListener(
+      'layoutrequest',
+      (event) => {
+        const { sourceId, rect } = detail<{ sourceId: string; rect: Rect }>(event)
+        this.request(sourceId, rect)
+      },
+      { signal },
+    )
+    player.addEventListener('removerequest', (event) => this.remove(detail<{ sourceId: string }>(event).sourceId), {
+      signal,
     })
-    player.addEventListener('removerequest', (event) => this.remove(detail<{ sourceId: string }>(event).sourceId))
-    player.addEventListener('addrequest', (event) => this.add(detail<{ sourceId: string }>(event).sourceId))
-    player.addEventListener('resetrequest', () => this.reset())
-    player.addEventListener('retryrequest', () => this.#retry())
-    directory.on('change', (sources) => this.#onDirectory(sources))
+    player.addEventListener('addrequest', (event) => this.add(detail<{ sourceId: string }>(event).sourceId), {
+      signal,
+    })
+    player.addEventListener('resetrequest', () => this.reset(), { signal })
+    player.addEventListener('retryrequest', () => this.#retry(), { signal })
+    directory.on('change', this.#onDirectory)
 
     const { timeline, wireLog } = this.#deps
-    player.addEventListener('pointerover', (event) => this.#hover(this.#viewAt(event.target)))
-    player.addEventListener('pointerleave', () => this.#hover(undefined))
-    player.addEventListener('viewselect', () => {
-      wireLog.selected = player.selected
-      this.#link()
-    })
+    player.addEventListener('pointerover', (event) => this.#hover(this.#viewAt(event.target)), { signal })
+    player.addEventListener('pointerleave', () => this.#hover(undefined), { signal })
+    player.addEventListener(
+      'viewselect',
+      () => {
+        wireLog.selected = player.selected
+        this.#link()
+      },
+      { signal },
+    )
     for (const panel of [timeline, wireLog]) {
-      panel.addEventListener('hoversource', (event) => {
-        const { sourceId } = detail<{ sourceId: string | undefined }>(event)
-        this.#highlight(sourceId ?? player.selected)
-        for (const [id, view] of this.#views) view.element.highlighted = id === sourceId
-      })
+      panel.addEventListener(
+        'hoversource',
+        (event) => {
+          const { sourceId } = detail<{ sourceId: string | undefined }>(event)
+          this.#highlight(sourceId ?? player.selected)
+          for (const [id, view] of this.#views) view.element.highlighted = id === sourceId
+        },
+        { signal },
+      )
     }
-    wireLog.addEventListener('pausechange', (event) => {
-      timeline.paused = detail<{ paused: boolean }>(event).paused
-    })
+    wireLog.addEventListener(
+      'pausechange',
+      (event) => {
+        timeline.paused = detail<{ paused: boolean }>(event).paused
+      },
+      { signal },
+    )
   }
 
   /**
@@ -360,7 +413,7 @@ export class MultiviewApp {
       .catch((error: unknown) => logger.warn(LOG, 'SUBSCRIBE_NAMESPACE was not sent', error))
   }
 
-  #onDirectory(sources: readonly string[]): void {
+  readonly #onDirectory = (sources: readonly string[]): void => {
     const previous = new Set(this.#announced)
     this.#announced = [...new Set(sources)]
     for (const [sourceId, view] of this.#views) {
