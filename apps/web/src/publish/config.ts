@@ -54,11 +54,6 @@ export interface CameraSpec {
   name: string
 }
 
-/** The MOQT namespace of a camera, as a `/`-separated path: `multiview/sport`. */
-export function cameraNamespace(name: string): string {
-  return `multiview/${name}`
-}
-
 /** A valid source name: it becomes the last element of the namespace, so it holds no `/`. */
 export const SOURCE_NAME_PATTERN = /^[a-z0-9-]{1,32}$/
 

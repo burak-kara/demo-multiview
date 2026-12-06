@@ -22,8 +22,18 @@ test('sources come from ?sources=, trimmed, unique, at most six', () => {
   expect(parseViewerConfig('?sources=a,b,c,d,e,f,g,h').sources).toHaveLength(6)
 })
 
-test('no parameters: default relay, prefix multiview, no sources', () => {
-  expect(parseViewerConfig('')).toEqual({ relayUrl: 'moqt://127.0.0.1:4433', prefix: 'multiview', sources: [] })
+test('no parameters: default relay, no session, no prefix, no sources', () => {
+  expect(parseViewerConfig('')).toEqual({
+    relayUrl: 'moqt://127.0.0.1:4433',
+    session: undefined,
+    prefix: undefined,
+    sources: [],
+  })
+})
+
+test('?session= gives the session prefix; an invalid id gives none', () => {
+  expect(parseViewerConfig('?session=3f9a1c02')).toMatchObject({ session: '3f9a1c02', prefix: 'multiview/3f9a1c02' })
+  expect(parseViewerConfig('?session=bad')).toMatchObject({ session: undefined, prefix: undefined })
 })
 
 test('parseViewerConfig reads the relay URL, with a local default', () => {
