@@ -56,6 +56,15 @@ export function watchSession(search: string, own: string): { id: string; own: bo
 }
 
 /**
+ * The relay Watch dials: on the own session, the relay the page publishes to (`publishRelay`);
+ * on a shared session, `?relay=` or the default. Watch only receives, so a shared link may name
+ * its relay; publishing never follows `?relay=`.
+ */
+export function watchRelay(search: string, ownSession: string, publishRelay: string): string {
+  return watchSession(search, ownSession).own ? publishRelay : relayOf(search, DEFAULT_RELAY)
+}
+
+/**
  * The link that watches `channels` of `session`: `<origin>/?session=<id>&sources=<channels>`, and
  * `&relay=<relay>` when `relay` is not the default; `undefined` without a channel. The viewer
  * discovers further channels only once a view plays (MOQtail finding #31), so the link names the

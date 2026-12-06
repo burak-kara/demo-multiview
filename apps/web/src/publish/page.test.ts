@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { DEFAULT_RELAY } from '../shell/session'
 import { MAX_STREAMS } from './config'
 import { PublishPage } from './page'
 import type { FromWorker, ToWorker } from './protocol'
@@ -37,7 +38,6 @@ function rig() {
   const worker = new FakeWorker()
   const service = new PublishService({
     session: '3f9a1c02',
-    relayUrl: 'moqt://127.0.0.1:4433',
     worker,
     capture: {
       camera: () => Promise.reject(new Error('no camera in tests')),
@@ -115,7 +115,7 @@ test('the share row waits for a live stream; Copy writes the share link', async 
 test('a change on the relay input calls setRelay with its value', () => {
   const { service, relay } = rig()
   const setRelay = vi.spyOn(service, 'setRelay')
-  expect(relay.value).toBe('moqt://127.0.0.1:4433')
+  expect(relay.value).toBe(DEFAULT_RELAY)
   relay.value = 'moqt://relay.example:4433'
   relay.dispatchEvent(new Event('change'))
   expect(setRelay).toHaveBeenCalledWith('moqt://relay.example:4433')

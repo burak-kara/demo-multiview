@@ -15,6 +15,7 @@
  */
 
 import { describe, expect, test, vi } from 'vitest'
+import { DEFAULT_RELAY } from '../shell/session'
 import type { SourceKind } from './config'
 import type { FromWorker, ToWorker } from './protocol'
 import { PublishService } from './service'
@@ -48,20 +49,22 @@ function stream(track: FakeTrack): MediaStream {
   return { getTracks: () => [track], getVideoTracks: () => [track] } as unknown as MediaStream
 }
 
-function setup(capture: Partial<{ camera: () => Promise<MediaStream>; screen: () => Promise<MediaStream> }> = {}) {
+function setup(
+  capture: Partial<{ camera: () => Promise<MediaStream>; screen: () => Promise<MediaStream> }> = {},
+  href = 'http://localhost:5173/publish?session=3f9a1c02',
+) {
   const worker = new FakeWorker()
   const replaceState = vi.fn()
   const frames = vi.fn(() => new ReadableStream<VideoFrame>())
   const service = new PublishService({
     session: '3f9a1c02',
-    relayUrl: 'moqt://127.0.0.1:4433',
     worker,
     capture: {
       camera: capture.camera ?? (() => Promise.resolve(stream(new FakeTrack()))),
       screen: capture.screen ?? (() => Promise.resolve(stream(new FakeTrack()))),
       frames,
     },
-    location: { href: 'http://localhost:5173/publish?session=3f9a1c02' },
+    location: { href },
     history: { replaceState },
   })
   return { service, worker, replaceState, frames }
@@ -103,7 +106,7 @@ describe('PublishService', () => {
       {
         type: 'start',
         id: card.id,
-        relayUrl: 'moqt://127.0.0.1:4433',
+        relayUrl: DEFAULT_RELAY,
         namespace: 'multiview/3f9a1c02/cam',
         label: 'cam',
         index: card.id,
@@ -241,7 +244,7 @@ describe('PublishService', () => {
     service.start(card.id)
     expect(card.state).toBe('starting')
     expect(service.setRelay('moqt://x')).toBe(false)
-    expect(service.relayUrl).toBe('moqt://127.0.0.1:4433')
+    expect(service.relayUrl).toBe(DEFAULT_RELAY)
     expect(replaceState).not.toHaveBeenCalled()
   })
 
@@ -311,7 +314,7 @@ describe('PublishService', () => {
     service.start(card.id)
     worker.reply({ type: 'live', id: card.id })
     expect(service.setRelay('moqt://x')).toBe(false)
-    expect(service.relayUrl).toBe('moqt://127.0.0.1:4433')
+    expect(service.relayUrl).toBe(DEFAULT_RELAY)
     expect(replaceState).not.toHaveBeenCalled()
   })
 
@@ -349,5 +352,13 @@ describe('PublishService', () => {
     service.start(late.id)
     worker.reply({ type: 'live', id: late.id })
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  test('starts on the default relay, whatever ?relay= the page URL holds', () => {
+    const { service, worker } = setup({}, 'http://localhost:5173/publish?relay=moqt%3A%2F%2Fevil%3A4433')
+    expect(service.relayUrl).toBe(DEFAULT_RELAY)
+    const card = draft(service, 'news')
+    service.start(card.id)
+    expect(worker.posted).toMatchObject([{ type: 'start', relayUrl: DEFAULT_RELAY }])
   })
 })
