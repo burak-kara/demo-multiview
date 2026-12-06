@@ -81,8 +81,11 @@ class FakeView implements ViewHandle {
     this.#events.on(event, listener)
   }
 
+  /** What `start` returns; a test sets a pending promise for a view that is still starting. */
+  started: Promise<void> = Promise.resolve()
+
   start(): Promise<void> {
-    return Promise.resolve()
+    return this.started
   }
 
   apply(choice: Choice): Promise<void> {
@@ -115,13 +118,14 @@ class FakeView implements ViewHandle {
 }
 
 /** An app on a real player and directory, with fake views and a settable clock. */
-function rig(sources: string[]) {
+function rig(sources: string[], options: { pending?: boolean } = {}) {
   const player = document.createElement('mv-player')
   document.body.append(player)
   const directory = new SourceDirectory(Tuple.fromUtf8Path('multiview'))
   const created: FakeView[] = []
   const createView = vi.fn((sourceId: string) => {
     const view = new FakeView(sourceId)
+    if (options.pending) view.started = new Promise<void>(() => {})
     created.push(view)
     return view
   })
@@ -772,4 +776,73 @@ test('the header counts the distinct sessions of the shown views', async () => {
   expect(sessions.at(-1)).toBe(2)
   app.remove('cam-2')
   expect(sessions.at(-1)).toBe(1)
+})
+
+test('unmount during start destroys every view', async () => {
+  const { app, directory, created, createView } = rig(['cam-1', 'cam-2'], { pending: true })
+  void app.start()
+  await app.stop()
+  expect(created.map((view) => view.destroyed)).toEqual([true, true])
+
+  // A later directory change adds no view
+  const client = new FakeClient()
+  await directory.attach(client)
+  client.announce('multiview', 'cam-3')
+  await settle()
+  expect(createView).toHaveBeenCalledTimes(2)
+})
+
+test('after stop, a client or a player request does nothing', async () => {
+  const { app, player, view, createView, log } = rig(['cam-1'])
+  await app.start()
+  await app.stop()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  player.dispatchEvent(new CustomEvent('addrequest', { detail: { sourceId: 'cam-2' } }))
+  player.dispatchEvent(new CustomEvent('resetrequest'))
+  app.add('cam-3')
+  app.reset()
+  await settle()
+  expect(client.namespacePrefixes).toEqual([])
+  expect(createView).toHaveBeenCalledTimes(1)
+  expect(localStorage.getItem(KEY)).toBeNull()
+  expect(log.rows()).toEqual([])
+})
+
+test('stop detaches the directory and both feeds from the client', async () => {
+  const { app, view, log } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await settle()
+  const rows = log.rows().length
+  await app.stop()
+  expect(client.cancelCount).toBe(1)
+  client.subscribe(9n, 'high', cameraTuple(1))
+  expect(log.rows()).toHaveLength(rows)
+})
+
+test('stop in the tick of the first client leaves no namespace subscription', async () => {
+  const { app, view } = rig(['cam-1'])
+  await app.start()
+  const client = new FakeClient()
+  view('cam-1').player.emit('client', client)
+  await app.stop()
+  await settle()
+  expect(client.cancelCount).toBe(client.namespacePrefixes.length)
+})
+
+test('stop is idempotent, and start after stop does nothing', async () => {
+  const { app, createView } = rig(['cam-1'])
+  await app.start()
+  const stopping = app.stop()
+  expect(app.stop()).toBe(stopping)
+  await stopping
+  await app.start()
+  expect(createView).toHaveBeenCalledTimes(1)
+
+  const early = rig(['cam-2'])
+  await early.app.stop()
+  await early.app.start()
+  expect(early.createView).not.toHaveBeenCalled()
 })
