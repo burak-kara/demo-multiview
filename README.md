@@ -88,8 +88,9 @@ default). Streams run while you look at the Watch tab, so one tab can publish an
 
 Watch URL parameters: `?session=<id>` names the session to follow (default: this page's own
 session), `?sources=cam,slides` names one to six published channels of that session, and
-`?relay=moqt://host:port` sets the relay (default `moqt://127.0.0.1:4433`). Publish ignores
-`?relay=`: it uses the relay in its RELAY URL field, which cannot change while connected.
+`?relay=moqt://host:port` sets the relay of a shared session (default `moqt://127.0.0.1:4433`).
+Publishing and Watch on the page's own session ignore `?relay=`: they use the relay in the
+RELAY URL field, which cannot change while connected.
 
 ## Codec
 
@@ -167,9 +168,10 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   6 s says "Publisher left"; a frame that comes later brings it back. Watch on the own session
   shows and offers only the streams that this page has live.
 - **No SSTS yet.** The rendition follows the view's size, not the relay.
-- **Discovery needs one named source.** The players' shared client is not exported by moqtail-ts,
-  so the viewer reaches it only from a started player. At least one source must be named in
-  `?sources=`; the others are then found with SUBSCRIBE_NAMESPACE.
+- **Discovery of a shared session needs one named source.** The players' shared client is not
+  exported by moqtail-ts, so the viewer reaches it only from a started player. Watch of a shared
+  session needs at least one source named in `?sources=`; the others are then found with
+  SUBSCRIBE_NAMESPACE. Watch on the page's own session starts from its live channels.
 - **Replies are paired only when certain.** The client reports a reply without its request id.
   SUBSCRIBE_OK is matched through its track alias; REQUEST_OK and REQUEST_ERROR only while one
   request waits for such a reply. Other replies show no request id and no round-trip time.
