@@ -270,6 +270,11 @@ export class PublishService extends Emitter<{
         this.#release(m.id)
         this.table.markStopped(m.id)
         break
+      case 'cancelled':
+        // Nothing was announced: the card returns to draft and keeps its name
+        this.#release(m.id)
+        this.table.cancelStart(m.id)
+        break
       case 'failed':
         this.#release(m.id)
         this.table.markFailed(m.id, m.message, m.announced)

@@ -307,3 +307,33 @@ test('a failed stream that is still withdrawing does not drop the hold of a new 
   expect(made[0]!.disconnect).not.toHaveBeenCalled()
   expect(posted.at(-1)).toEqual({ type: 'live', id: 1 })
 })
+
+test('a stop while the relay does not set up the connection posts cancelled at once, not failed', async () => {
+  const { publisher, made, posted } = rig()
+  publisher.handle(START)
+  await vi.advanceTimersByTimeAsync(0)
+  publisher.handle({ type: 'stop', id: 1 })
+  await vi.advanceTimersByTimeAsync(0)
+  // Nothing was announced: the card may keep its name
+  expect(posted).toEqual([{ type: 'cancelled', id: 1 }])
+  expect(made[0]!.publishNamespace).not.toHaveBeenCalled()
+  expect(made[0]!.disconnect).toHaveBeenCalledTimes(1)
+  // The deadline timer was cleared
+  await vi.advanceTimersByTimeAsync(START_DEADLINE_MS)
+  expect(posted).toEqual([{ type: 'cancelled', id: 1 }])
+})
+
+test('a stop while the relay does not answer the announce posts stopped at once and withdraws', async () => {
+  const { publisher, made, posted } = rig()
+  publisher.handle(START)
+  made[0]!.connect()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(made[0]!.publishNamespace).toHaveBeenCalledTimes(1)
+  publisher.handle({ type: 'stop', id: 1 })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(posted).toEqual([{ type: 'stopped', id: 1 }])
+  expect(made[0]!.withdrawn()).toEqual([START.namespace])
+  expect(made[0]!.disconnect).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(START_DEADLINE_MS)
+  expect(posted).toEqual([{ type: 'stopped', id: 1 }])
+})

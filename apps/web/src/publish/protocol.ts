@@ -36,7 +36,8 @@ export type ToWorker =
   | { type: 'stop'; id: number }
 
 /**
- * Messages from the publisher worker to the page. `failed.announced` says that PUBLISH_NAMESPACE
+ * Messages from the publisher worker to the page. `cancelled` answers a `stop` of a starting
+ * stream that announced nothing: its name was never seen. `failed.announced` says that PUBLISH_NAMESPACE
  * was sent, so viewers may have seen the stream. A start that the relay does not answer within
  * `START_DEADLINE_MS` (10 s) fails. `stats` comes once a second per live stream, with `fps` the
  * frames encoded in the last second, `dropped` the ticks skipped since the start and `queue` the
@@ -46,6 +47,7 @@ export type ToWorker =
 export type FromWorker =
   | { type: 'live'; id: number }
   | { type: 'stopped'; id: number }
+  | { type: 'cancelled'; id: number }
   | { type: 'failed'; id: number; message: string; announced: boolean }
   | { type: 'stats'; id: number; fps: number; dropped: number; queue: number }
   | { type: 'connection-lost'; message: string }

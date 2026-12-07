@@ -53,7 +53,7 @@ export interface PublisherDeps {
  * A stream from its `start` until it ends. `hold` is its hold on the connection: a token of its
  * own, so that a late release cannot drop the hold of a new start with the same id.
  * While `starting`, `abort` cancels the start (on the deadline or a lost connection), and
- * `stopRequested` says that a `stop` came: the stream stops once its start has settled.
+ * `stopRequested` says that a `stop` came, which also aborts the start: it ends at once.
  */
 type Stream =
   | { phase: 'starting'; hold: number; abort: AbortController; stopRequested: boolean; broadcast?: StreamBroadcast }
@@ -61,7 +61,7 @@ type Stream =
 type Starting = Extract<Stream, { phase: 'starting' }>
 
 /** How a stream ended, as the page hears it. */
-type Outcome = { type: 'stopped' } | { type: 'failed'; message: string; announced: boolean }
+type Outcome = { type: 'stopped' } | { type: 'cancelled' } | { type: 'failed'; message: string; announced: boolean }
 
 /**
  * The publish worker's streams: it runs the page's `start` and `stop` messages over one
@@ -142,6 +142,9 @@ export class Publisher {
     this.#streams.set(m.id, stream)
     const dropped = () => this.#streams.get(m.id) !== stream
     const { signal } = stream.abort
+    const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    // Only the races read it
+    aborted.catch(() => undefined)
     // A start cancelled on the deadline or by a lost connection may never settle
     signal.addEventListener('abort', () => void release(m.frames), { once: true })
 
@@ -154,17 +157,24 @@ export class Publisher {
       this.#end(m.id, stream, failed(START_TIMEOUT, stream.broadcast?.announceSent ?? false))
     }, START_DEADLINE_MS)
     try {
-      const client = await this.#connection.client(m.relayUrl, stream.hold)
+      // Neither the connect nor the announce answer watches `signal`: a silent relay would hold the
+      // start until the deadline, so each wait is raced against the abort
+      const client = await Promise.race([this.#connection.client(m.relayUrl, stream.hold), aborted])
       signal.throwIfAborted()
-      if (!stream.stopRequested) {
-        stream.broadcast = new StreamBroadcast(client, m.namespace, m.label, LADDERS[m.kind])
-        await stream.broadcast.start(signal)
-      }
+      stream.broadcast = new StreamBroadcast(client, m.namespace, m.label, LADDERS[m.kind])
+      await Promise.race([stream.broadcast.start(signal), aborted])
     } catch (e) {
       clearTimeout(deadline)
       // Dropped: the deadline or the lost connection has posted for it
       if (dropped()) return
       void release(m.frames)
+      // A stop aborted the start: a name that was announced is withdrawn and stays burnt (`stopped`);
+      // else nothing was seen, and the card may start again (`cancelled`)
+      if (stream.stopRequested) {
+        const { broadcast } = stream
+        if (broadcast?.announceSent) return this.#endStopped(m.id, stream, broadcast.stop())
+        return this.#end(m.id, stream, { type: 'cancelled' })
+      }
       // Announced before the failure: withdraw it, so viewers see the stream end
       const { broadcast } = stream
       if (broadcast?.announceSent) this.#end(m.id, stream, failed(describe(e), true), broadcast.stop())
@@ -211,7 +221,9 @@ export class Publisher {
     const stream = this.#streams.get(id)
     if (stream === undefined) return
     if (stream.phase === 'starting') {
+      // Before the abort: the start's catch reads it
       stream.stopRequested = true
+      stream.abort.abort(new Error('stopped'))
       return
     }
     await this.#endStopped(id, stream, stream.pipeline.stop())
