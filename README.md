@@ -12,8 +12,9 @@ player on the left, and on the right the data timeline with the wire log under i
 selecting a view, a timeline lane or a log row highlights the same source in all three.
 
 - **One session for all views.** One to six views, each its own `MOQtailPlayer`, share one MOQT
-  session to the relay. The header counts the distinct sessions (one expected), and shows the
-  ALPN, the relay and the switching mode.
+  session to the relay. While no view is shown, the viewer holds a discovery session of its own
+  instead. The header counts the distinct sessions (one expected), and shows the ALPN, the relay
+  and the switching mode.
 - **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
   its bottom-right handle to resize it (the handle shows while the control bar shows, and on the
   bottom row it sits just above the bar); edges snap to cells, and a view glides to its new place.
@@ -33,11 +34,15 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   rendition) to 192 (lowest). When a move or resize ends, the viewer sends REQUEST_UPDATE for
   the priority, then a SUBSCRIBE with SWITCH_FROM for the new rendition; the relay hands over at
   the next group (every 2 s).
-- **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the prefix `multiview` on the shared
-  session. Sources that publish later (NAMESPACE) join the layout by themselves until you first
-  add, remove, move or resize a view; after that they go to the "Add view" (+) list. They leave the
-  list when they stop (NAMESPACE_DONE). A source that is already shown stays on screen, marked "publisher
-  left", until you remove its view.
+- **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the session's prefix,
+  `multiview/<session>`. While no view is shown, it does so on a discovery session of its own;
+  when the first view's player connects, discovery moves to the shared session and the discovery
+  session closes. A share link (`?session=` without `?sources=`) opens on an empty player that
+  counts the session's channels: each one is in the "Add view" (+) list, and none joins by itself.
+  Otherwise, sources that publish later (NAMESPACE) join the layout by themselves until you first
+  add, remove, move or resize a view; after that they go to the "Add view" (+) list. They leave
+  the list when they stop (NAMESPACE_DONE). A source that is already shown stays on screen, marked
+  "publisher left", until you remove its view.
 - **Data timeline.** One lane per subscribed track: a bar for each stream, a delay line for each
   object (arrival time minus LOC capture time, above the smallest delay seen), and markers for
   SUBSCRIBE, REQUEST_UPDATE and the end of a subscription. During a SWITCH_FROM handover the old
@@ -82,14 +87,16 @@ characters), a source and a Go Live button. A source is a test pattern, a camera
 share; a page can have at most 1 camera stream and 1 screen-share stream. A camera or screen
 share sends 720p and 180p at 30 fps; a test pattern sends 720p, 360p and 180p at 10 fps. Each
 stream goes to `multiview/<session>/<channel>`; the session is 8 hex digits, made at page load.
-A live card shows `<fps> fps · <dropped> dropped · queue <q>`. The page makes a share link,
-`<origin>/?session=<id>&sources=<live channels>` (plus `&relay=` for a relay other than the
-default). Streams run while you look at the Watch tab, so one tab can publish and view. Both tabs
+A live card shows `<fps> fps · <dropped> dropped · queue <q>`. Once a stream is live, the page
+makes a share link, `<origin>/?session=<id>` (plus `&relay=` for a relay other than the
+default). The link names no channel: the viewer finds the session's channels and offers them
+with "+". Streams run while you look at the Watch tab, so one tab can publish and view. Both tabs
 show the same header bar; its session count is the tab's own connection: the viewer's on Watch,
 the publisher's on Publish (`0 WebTransport sessions` when the tab has none).
 
 Watch URL parameters: `?session=<id>` names the session to follow (default: this page's own
-session), `?sources=cam,slides` names one to six published channels of that session, and
+session), `?sources=cam,slides` names one to six published channels of that session to show at
+once (optional; a share link has none), and
 `?relay=moqt://host:port` sets the relay of a shared session (default `moqt://127.0.0.1:4433`).
 Publishing and Watch on the page's own session ignore `?relay=`: they use the relay in the
 RELAY URL field, which cannot change while connected.
@@ -170,10 +177,14 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   6 s says "Publisher left"; a frame that comes later brings it back. Watch on the own session
   shows and offers only the streams that this page has live.
 - **No SSTS yet.** The rendition follows the view's size, not the relay.
-- **Discovery of a shared session needs one named source.** The players' shared client is not
-  exported by moqtail-ts, so the viewer reaches it only from a started player. Watch of a shared
-  session needs at least one source named in `?sources=`; the others are then found with
-  SUBSCRIBE_NAMESPACE. Watch on the page's own session starts from its live channels.
+- **Discovery uses a second session while no view is shown.** The players' shared client is not
+  exported by moqtail-ts, so the viewer reaches it only from a started player (finding #31).
+  Until a view's player connects, the viewer sends SUBSCRIBE_NAMESPACE on a session of its own;
+  for a moment at the handover both sessions are open. A discovery session that the relay closes
+  is not opened again until the last view is removed or the page is reloaded.
+- **A share link offers streams that stopped (finding #34).** On a shared session the viewer
+  cannot tell which announced channels are still live, so "+" can offer a channel that stopped;
+  its view says "Publisher left".
 - **Replies are paired only when certain.** The client reports a reply without its request id.
   SUBSCRIBE_OK is matched through its track alias; REQUEST_OK and REQUEST_ERROR only while one
   request waits for such a reply. Other replies show no request id and no round-trip time.

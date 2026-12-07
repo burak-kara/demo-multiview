@@ -73,18 +73,11 @@ export function watchRelay(search: string, ownSession: string, publishRelay: str
 }
 
 /**
- * The link that watches `channels` of `session`: `<origin>/?session=<id>&sources=<channels>`, and
- * `&relay=<relay>` when `relay` is not the default; `undefined` without a channel. The viewer
- * discovers further channels only once a view plays (MOQtail finding #31), so the link names the
- * live ones. Channel names hold only `a-z`, `0-9` and `-`, so they need no encoding.
+ * The link that watches `session`: `<origin>/?session=<id>`, and `&relay=<relay>` when `relay` is
+ * not the default. It names no channel: the viewer discovers the session's channels itself
+ * (SUBSCRIBE_NAMESPACE) and offers them by "+".
  */
-export function shareLink(
-  origin: string,
-  session: string,
-  channels: readonly string[],
-  relay?: string,
-): string | undefined {
-  if (channels.length === 0) return undefined
-  const link = `${origin}/?session=${session}&sources=${channels.join(',')}`
+export function shareLink(origin: string, session: string, relay?: string): string {
+  const link = `${origin}/?session=${session}`
   return relay === undefined || relay === DEFAULT_RELAY ? link : `${link}&relay=${encodeURIComponent(relay)}`
 }
