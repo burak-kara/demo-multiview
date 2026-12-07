@@ -23,7 +23,7 @@ import { listCameras } from './capture'
 import { MAX_STREAMS, type SourceKind } from './config'
 import './elements/multiview_stream_card'
 import type { CameraInfo, CardEdit, MultiviewStreamCard } from './elements/multiview_stream_card'
-import type { PublishService, StreamStats } from './service'
+import { cardsHoldRelay, type PublishService, type StreamStats } from './service'
 import type { StreamCard } from './streams'
 
 const LOG = 'publish/page'
@@ -85,9 +85,9 @@ interface Parts {
  * worker's. It is up (`ok`) while a card is live, on its way (`connecting`) while a card is
  * starting, and else {@link NO_SESSIONS}.
  */
-export function publishSessions(cards: readonly StreamCard[]): SessionStatus {
+export function publishSessions(cards: readonly Readonly<StreamCard>[]): SessionStatus {
   if (cards.some((card) => card.state === 'live')) return { text: sessionsText(1), state: 'ok' }
-  if (cards.some((card) => card.state === 'starting')) return { text: CONNECTING, state: 'connecting' }
+  if (cardsHoldRelay(cards)) return { text: CONNECTING, state: 'connecting' }
   return NO_SESSIONS
 }
 
@@ -111,6 +111,8 @@ export class PublishPage implements Page {
   #parts: Parts | undefined
   #cameras: readonly CameraInfo[] = []
   #listing = false
+  /** A listing was asked for during one: run it once more after it, so the list is current. */
+  #listAgain = false
   #link: string | undefined
   #copied: ReturnType<typeof setTimeout> | undefined
   /** Removes every DOM listener the page added. */
@@ -138,7 +140,7 @@ export class PublishPage implements Page {
     this.#listen(parts, listeners.signal)
     this.#service.on('change', this.#render)
     this.#service.on('stats', this.#onStats)
-    if (this.#service.table.cards.length === 0) this.#service.table.add()
+    this.#service.on('capturegranted', this.#onCaptureGranted)
     this.#render()
     void this.#listCameras()
   }
@@ -147,6 +149,7 @@ export class PublishPage implements Page {
     this.#header = undefined
     this.#service.off('change', this.#render)
     this.#service.off('stats', this.#onStats)
+    this.#service.off('capturegranted', this.#onCaptureGranted)
     this.#listeners?.abort()
     this.#listeners = undefined
     clearTimeout(this.#copied)
@@ -204,8 +207,8 @@ export class PublishPage implements Page {
     header.setSessions(publishSessions(table.cards))
 
     if (parts.relay !== document.activeElement) parts.relay.value = service.relayUrl
-    parts.relay.readOnly = service.connected
-    parts.relay.title = service.connected ? 'Stop every stream to change the relay.' : ''
+    parts.relay.readOnly = service.holdsRelay
+    parts.relay.title = service.holdsRelay ? 'Stop every stream to change the relay.' : ''
 
     // The link names the session only; it is given once a stream is live, so it never opens on an empty session
     this.#link =
@@ -229,23 +232,24 @@ export class PublishPage implements Page {
         this.#cards.set(card.id, element)
         parts.cards.insertBefore(element, parts.add)
       }
-      element.cameras = this.#cameras
-      element.blocked = Object.fromEntries(
-        LIMITED_KINDS.flatMap((kind) => {
-          const reason = table.kindBlocked(card.id, kind)
-          return reason === undefined ? [] : [[kind, reason]]
-        }),
-      )
-      element.channelError = table.channelError(card.id)
-      element.namespace = streamNamespace(service.session, card.channel)
-      element.preview = service.stream(card.id)
-      if (card.state !== 'live') element.stats = undefined
-      element.card = card
+      element.update({
+        card,
+        preview: service.stream(card.id),
+        cameras: this.#cameras,
+        blocked: Object.fromEntries(
+          LIMITED_KINDS.flatMap((kind) => {
+            const reason = table.kindBlocked(card.id, kind)
+            return reason === undefined ? [] : [[kind, reason]]
+          }),
+        ),
+        channelError: table.channelError(card.id),
+        namespace: streamNamespace(service.session, card.channel),
+      })
     }
-    // The camera labels and ids appear once the visitor allowed a camera
-    const granted = cards.some((card) => card.kind === 'camera' && service.stream(card.id) !== undefined)
-    if (granted && this.#cameras.some((camera) => camera.deviceId === '')) void this.#listCameras()
   }
+
+  /** The camera labels and ids appear once the visitor allowed a camera. */
+  readonly #onCaptureGranted = (): void => void this.#listCameras()
 
   readonly #onStats = (id: number, stats: StreamStats): void => {
     const element = this.#cards.get(id)
@@ -253,17 +257,27 @@ export class PublishPage implements Page {
   }
 
   async #listCameras(): Promise<void> {
-    if (this.#listing || !('mediaDevices' in navigator)) return
+    if (!('mediaDevices' in navigator)) return
+    if (this.#listing) {
+      this.#listAgain = true
+      return
+    }
     this.#listing = true
     try {
-      const cameras = await listCameras()
-      if (this.#parts === undefined) return
-      this.#cameras = cameras
-      this.#render()
-    } catch (error) {
-      logger.warn(LOG, 'the cameras could not be listed', error)
+      do {
+        this.#listAgain = false
+        try {
+          const cameras = await listCameras()
+          if (this.#parts === undefined) return
+          this.#cameras = cameras
+          this.#render()
+        } catch (error) {
+          logger.warn(LOG, 'the cameras could not be listed', error)
+        }
+      } while (this.#listAgain)
     } finally {
       this.#listing = false
+      this.#listAgain = false
     }
   }
 

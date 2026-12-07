@@ -114,7 +114,6 @@ const START: Extract<ToWorker, { type: 'start' }> = {
   relayUrl: 'moqt://127.0.0.1:4433',
   namespace: 'multiview/3f9a1c02/news',
   label: 'news',
-  index: 1,
   kind: 'test',
 }
 
@@ -123,7 +122,6 @@ const OTHER: Extract<ToWorker, { type: 'start' }> = {
   id: 2,
   namespace: 'multiview/3f9a1c02/quiz',
   label: 'quiz',
-  index: 2,
 }
 
 const TIMEOUT: FromWorker = {

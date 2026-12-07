@@ -34,6 +34,17 @@ export interface CardEdit {
   patch: StreamPatch
 }
 
+/** What a card shows, apart from the health that `stats` sets. */
+export interface StreamCardProps {
+  card: Readonly<StreamCard>
+  preview?: MediaStream | undefined
+  cameras: readonly CameraInfo[]
+  /** The reason per source kind that this card cannot use it. */
+  blocked: Partial<Record<SourceKind, string>>
+  channelError?: string | undefined
+  namespace: string
+}
+
 const KIND_ICONS: Record<SourceKind, IconNode> = { camera: Camera, screen: Monitor, test: Terminal }
 
 /** The test-pattern preview: a small canvas, drawn at the pattern's own frame rate until the card stops. */
@@ -50,11 +61,11 @@ const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r
  * `<multiview-stream-card>`: one stream of the Publish page, in light DOM. It shows the preview (a muted
  * `<video>` of the capture for a camera or a screen share, the drawn pattern for a test pattern),
  * the source select, the channel input with its namespace and error, the ladder, the health while
- * live, the state and one action button: Go Live (a draft without an error), Stop (live), disabled
- * while starting, none when stopped. A draft or stopped card has a remove button.
+ * live, the state and one action button: Go Live (a draft without an error), Stop (live), Cancel
+ * (starting), none when stopped. A draft or stopped card has a remove button.
  *
- * The owner sets `card`, `stats`, `preview`, `cameras`, `blocked` (the reason per source kind that
- * this card cannot use), `channelError` and `namespace`. The card changes nothing itself: it
+ * The owner calls `update` with the card and what goes with it ({@link StreamCardProps}), and sets
+ * `stats`, which changes only the health text. The card changes nothing itself: it
  * sends bubbling events with the card id, `cardedit {id, patch}`, `cardstart {id}`,
  * `cardstop {id}` and `cardremove {id}`, from within the click, so the owner keeps its user
  * activation.
@@ -75,7 +86,7 @@ export class MultiviewStreamCard extends HTMLElement {
   readonly #health = document.createElement('p')
   readonly #state = document.createElement('span')
   readonly #action = document.createElement('button')
-  #card: StreamCard | undefined
+  #card: Readonly<StreamCard> | undefined
   #stats: StreamStats | undefined
   #preview: MediaStream | undefined
   #cameras: readonly CameraInfo[] = []
@@ -83,7 +94,7 @@ export class MultiviewStreamCard extends HTMLElement {
   #channelError: string | undefined
   #namespace = ''
   /** The options the select was last built from, so an open select is not rebuilt for nothing. */
-  #optionsKey = ''
+  #options: readonly SourceOption[] = []
   #shownKind: SourceKind | undefined
   /** The video, the canvas or the placeholder, whichever the preview shows. */
   #shownPreview: HTMLElement | undefined
@@ -104,7 +115,7 @@ export class MultiviewStreamCard extends HTMLElement {
     this.#action.addEventListener('click', () => {
       const state = this.#card?.state
       if (state === 'draft') this.#send('cardstart')
-      else if (state === 'live') this.#send('cardstop')
+      else if (state === 'live' || state === 'starting') this.#send('cardstop')
     })
     this.#remove.addEventListener('click', () => this.#send('cardremove'))
   }
@@ -122,67 +133,21 @@ export class MultiviewStreamCard extends HTMLElement {
     this.#video.srcObject = null
   }
 
-  get card(): StreamCard | undefined {
-    return this.#card
-  }
-
-  set card(card: StreamCard | undefined) {
-    this.#card = card
+  /** Shows `props`, rendering once. */
+  update(props: StreamCardProps): void {
+    this.#card = props.card
+    this.#preview = props.preview
+    this.#cameras = props.cameras
+    this.#blocked = props.blocked
+    this.#channelError = props.channelError
+    this.#namespace = props.namespace
     this.#render()
   }
 
-  get stats(): StreamStats | undefined {
-    return this.#stats
-  }
-
+  /** The health of a live stream; the rest of the card is left as it is. */
   set stats(stats: StreamStats | undefined) {
     this.#stats = stats
-    this.#render()
-  }
-
-  get preview(): MediaStream | undefined {
-    return this.#preview
-  }
-
-  set preview(stream: MediaStream | undefined) {
-    this.#preview = stream
-    this.#render()
-  }
-
-  get cameras(): readonly CameraInfo[] {
-    return this.#cameras
-  }
-
-  set cameras(cameras: readonly CameraInfo[]) {
-    this.#cameras = cameras
-    this.#render()
-  }
-
-  get blocked(): Partial<Record<SourceKind, string>> {
-    return this.#blocked
-  }
-
-  set blocked(blocked: Partial<Record<SourceKind, string>>) {
-    this.#blocked = blocked
-    this.#render()
-  }
-
-  get channelError(): string | undefined {
-    return this.#channelError
-  }
-
-  set channelError(error: string | undefined) {
-    this.#channelError = error
-    this.#render()
-  }
-
-  get namespace(): string {
-    return this.#namespace
-  }
-
-  set namespace(namespace: string) {
-    this.#namespace = namespace
-    this.#render()
+    if (this.#card !== undefined) this.#renderHealth(this.#card)
   }
 
   #build(): void {
@@ -265,28 +230,32 @@ export class MultiviewStreamCard extends HTMLElement {
     this.#fps.textContent = `${LADDERS.test.framerate} fps`
     this.#fps.hidden = card.kind !== 'test'
 
-    const stats = card.state === 'live' ? this.#stats : undefined
-    this.#health.textContent =
-      stats === undefined ? '' : `${stats.fps} fps · ${stats.dropped} dropped · queue ${stats.queue}`
-    this.#health.hidden = stats === undefined
+    this.#renderHealth(card)
 
     this.#renderAction(card, error)
     this.#state.textContent = stateText(card)
     this.#state.hidden = this.#state.textContent === ''
   }
 
-  #renderAction(card: StreamCard, error: string | undefined): void {
+  #renderHealth(card: Readonly<StreamCard>): void {
+    const stats = card.state === 'live' ? this.#stats : undefined
+    this.#health.textContent =
+      stats === undefined ? '' : `${stats.fps} fps · ${stats.dropped} dropped · queue ${stats.queue}`
+    this.#health.hidden = stats === undefined
+  }
+
+  #renderAction(card: Readonly<StreamCard>, error: string | undefined): void {
     const live = card.state === 'live' || card.state === 'starting'
-    const label = card.state === 'live' ? 'Stop' : card.state === 'starting' ? 'Starting…' : 'Go Live'
+    const label = card.state === 'live' ? 'Stop' : card.state === 'starting' ? 'Cancel' : 'Go Live'
     this.#action.hidden = card.state === 'stopped'
-    this.#action.disabled = card.state === 'starting' || (card.state === 'draft' && error !== undefined)
+    this.#action.disabled = card.state === 'draft' && error !== undefined
     this.#action.classList.toggle('stop', live)
     this.#action.classList.toggle('go', !live)
     if (this.#action.textContent !== label) this.#action.replaceChildren(icon(live ? Square : Play), label)
   }
 
   /** The video of a granted capture, the drawn pattern of a test pattern, else the kind's icon. */
-  #renderPreview(card: StreamCard): void {
+  #renderPreview(card: Readonly<StreamCard>): void {
     const shown = card.kind === 'test' ? this.#canvas : this.#preview !== undefined ? this.#video : this.#placeholder
     if (shown !== this.#video) this.#video.srcObject = null
     else if (this.#video.srcObject !== this.#preview) this.#video.srcObject = this.#preview ?? null
@@ -302,25 +271,25 @@ export class MultiviewStreamCard extends HTMLElement {
   }
 
   /** Rebuilds the options only when the cameras or the blocks changed, then selects the card's source. */
-  #renderOptions(card: StreamCard): void {
+  #renderOptions(card: Readonly<StreamCard>): void {
     const value =
       card.kind === 'camera' ? CAMERA_PREFIX + (card.deviceId ?? this.#cameras[0]?.deviceId ?? '') : card.kind
-    const options: [value: string, text: string, blocked: string | undefined][] = [
-      ['test', 'Test pattern', this.#blocked.test],
-      ['screen', 'Screen share', this.#blocked.screen],
-      ...this.#cameras.map((camera, i): [string, string, string | undefined] => [
-        CAMERA_PREFIX + camera.deviceId,
-        `Camera — ${camera.label || `Camera ${i + 1}`}`,
-        this.#blocked.camera,
-      ]),
+    const options: SourceOption[] = [
+      { value: 'test', text: 'Test pattern', blocked: this.#blocked.test },
+      { value: 'screen', text: 'Screen share', blocked: this.#blocked.screen },
+      ...this.#cameras.map((camera, i) => ({
+        value: CAMERA_PREFIX + camera.deviceId,
+        text: `Camera — ${camera.label || `Camera ${i + 1}`}`,
+        blocked: this.#blocked.camera,
+      })),
     ]
     // A camera that is no longer listed stays shown
-    if (!options.some(([v]) => v === value)) options.push([value, 'Camera', this.#blocked.camera])
-    const key = JSON.stringify(options)
-    if (key !== this.#optionsKey) {
-      this.#optionsKey = key
+    if (!options.some((option) => option.value === value))
+      options.push({ value, text: 'Camera', blocked: this.#blocked.camera })
+    if (!sameOptions(options, this.#options)) {
+      this.#options = options
       this.#source.replaceChildren(
-        ...options.map(([v, text, blocked]) => {
+        ...options.map(({ value: v, text, blocked }) => {
           const option = document.createElement('option')
           option.value = v
           option.textContent = text
@@ -347,8 +316,7 @@ export class MultiviewStreamCard extends HTMLElement {
     if (context === null) return
     const draw = () => {
       const card = this.#card
-      if (card !== undefined)
-        drawFrame(context, { index: card.id, name: card.channel || '…' }, this.#frame++, Date.now())
+      if (card !== undefined) drawFrame(context, { id: card.id, name: card.channel || '…' }, this.#frame++, Date.now())
     }
     draw()
     this.#timer = setInterval(draw, PATTERN_INTERVAL_MS)
@@ -372,6 +340,20 @@ export class MultiviewStreamCard extends HTMLElement {
   }
 }
 
+/** An option of the source select; `blocked` is the reason it cannot be chosen. */
+interface SourceOption {
+  value: string
+  text: string
+  blocked: string | undefined
+}
+
+function sameOptions(a: readonly SourceOption[], b: readonly SourceOption[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((x, i) => x.value === b[i]?.value && x.text === b[i]?.text && x.blocked === b[i]?.blocked)
+  )
+}
+
 /** A labelled field: the uppercase label over its control. */
 function field(label: string, control: HTMLElement): HTMLLabelElement {
   const element = document.createElement('label')
@@ -384,7 +366,7 @@ function field(label: string, control: HTMLElement): HTMLLabelElement {
 }
 
 /** The state line: `LIVE`, `starting`, `stopped · <reason>`, or a draft's last failure. */
-function stateText(card: StreamCard): string {
+function stateText(card: Readonly<StreamCard>): string {
   switch (card.state) {
     case 'draft':
       return card.message ?? ''

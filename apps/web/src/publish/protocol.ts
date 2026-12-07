@@ -30,7 +30,6 @@ export type ToWorker =
       relayUrl: string
       namespace: string
       label: string
-      index: number
       kind: SourceKind
       frames?: ReadableStream<VideoFrame>
     }

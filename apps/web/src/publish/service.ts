@@ -55,6 +55,8 @@ interface Capture {
 export class PublishService extends Emitter<{
   change: () => void
   stats: (id: number, stats: StreamStats) => void
+  /** A camera or screen capture was granted: the device labels are now listed. */
+  capturegranted: () => void
 }> {
   readonly session: string
   readonly table = new StreamTable()
@@ -76,6 +78,7 @@ export class PublishService extends Emitter<{
     this.#createWorker = deps.createWorker
     this.#capture = deps.capture
     this.table.on('change', () => this.emit('change'))
+    this.table.add()
     this.#worker = this.#spawn()
   }
 
@@ -110,16 +113,16 @@ export class PublishService extends Emitter<{
    * True while a card is starting or live: the worker then holds a connection to `relayUrl`, so
    * the relay cannot change. False again once the last stream ended or the connection was lost.
    */
-  get connected(): boolean {
-    return this.table.cards.some((c) => c.state === 'starting' || c.state === 'live')
+  get holdsRelay(): boolean {
+    return cardsHoldRelay(this.table.cards)
   }
 
   /**
-   * Sets the relay; refused while `connected`. The page URL keeps its `?relay=`: that one names the
+   * Sets the relay; refused while `holdsRelay`. The page URL keeps its `?relay=`: that one names the
    * relay of a shared session, which Watch dials (`watchRelay`).
    */
   setRelay(url: string): boolean {
-    if (this.connected) return false
+    if (this.holdsRelay) return false
     this.#relayUrl = url
     this.emit('change')
     return true
@@ -172,7 +175,6 @@ export class PublishService extends Emitter<{
       relayUrl: this.#relayUrl,
       namespace: streamNamespace(this.session, card.channel),
       label: card.channel,
-      index: id,
       kind: card.kind,
     } as const satisfies ToWorker
     if (card.kind === 'test') {
@@ -196,7 +198,7 @@ export class PublishService extends Emitter<{
     if (capture !== undefined && capture.stream === undefined) {
       // The worker has no start for it yet, so nothing was announced: the card returns to draft
       this.#release(id)
-      this.table.markFailed(id, 'Stopped before the capture started.', false)
+      this.table.cancelStart(id)
       return
     }
     // No worker: it failed, and `#endAll` is ending the cards. A `change` listener can stop a card
@@ -243,6 +245,7 @@ export class PublishService extends Emitter<{
         if (this.#captures.get(id) === granted) this.stop(id)
       })
       this.emit('change')
+      this.emit('capturegranted')
     } catch (e) {
       if (stream !== undefined) stopTracks(stream)
       this.#captureFailed(id, pending, e)
@@ -301,6 +304,11 @@ export class PublishService extends Emitter<{
   #card(id: number): StreamCard | undefined {
     return this.table.cards.find((c) => c.id === id)
   }
+}
+
+/** True while a card is starting or live: the publish worker then holds a connection to the relay. */
+export function cardsHoldRelay(cards: readonly Readonly<StreamCard>[]): boolean {
+  return cards.some((card) => card.state === 'starting' || card.state === 'live')
 }
 
 function stopTracks(stream: MediaStream): void {

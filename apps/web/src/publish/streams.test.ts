@@ -46,6 +46,19 @@ describe('StreamTable', () => {
     expect(table.add()!.id).toBe(3)
   })
 
+  test('cancelStart returns a starting card to draft without a message, and ignores other states', () => {
+    const table = new StreamTable()
+    const card = started(table, 'news')
+    const change = vi.fn()
+    table.on('change', change)
+    table.cancelStart(card.id)
+    expect(card).toMatchObject({ state: 'draft', message: undefined })
+    expect(table.burnt.has('news')).toBe(false)
+    expect(change).toHaveBeenCalledTimes(1)
+    table.cancelStart(card.id)
+    expect(change).toHaveBeenCalledTimes(1)
+  })
+
   test('start twice sends one start', () => {
     const table = new StreamTable()
     const card = table.add()!
