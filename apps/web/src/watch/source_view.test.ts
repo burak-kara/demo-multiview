@@ -104,9 +104,15 @@ class FakePlayer {
 
   constructor(
     source: FakeSource,
-    readonly client: FakeClient,
+    public client: FakeClient,
   ) {
     this.mediaSources = [source]
+  }
+
+  /** The player reconnects: it holds `client` and emits it. */
+  connect(client: FakeClient): void {
+    this.client = client
+    this.emit('client', client)
   }
 
   on(event: string, listener: Listener): void {
@@ -326,20 +332,19 @@ test('markLeft sets state left and keeps the element', async () => {
 })
 
 /** A view started on a fake player under fake timers (the player hands out its client at once). */
-async function waiting() {
+async function waiting(client = new FakeClient(), index = 1) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const client = new FakeClient()
   const player = new FakePlayer(new FakeSource(client), client)
-  const view = new SourceView('cam-1', CATALOG_URL, NAMESPACE, () => player as unknown as MOQtailPlayer)
+  const view = new SourceView(`cam-${index}`, CATALOG_URL, cameraTuple(index), () => player as unknown as MOQtailPlayer)
   const states: SourceState[] = []
   view.on('state', (state) => states.push(state))
   await view.start()
   return { client, player, view, states }
 }
 
-/** An incoming stream of `track` opens on `client`: media data, unless the track is the catalog. */
-const data = (client: FakeClient, track: string, streamId = 1) =>
-  client.header({ streamId, at: 0, track: { namespace: NAMESPACE, name: track } })
+/** An incoming stream of `track` in `namespace` opens on `client`: media data, unless it is the catalog. */
+const data = (client: FakeClient, track: string, namespace = NAMESPACE, streamId = 1) =>
+  client.header({ streamId, at: 0, track: { namespace, name: track } })
 
 test('no playing within FIRST_FRAME_WAIT_MS of subscribing: the view says the publisher left', async () => {
   const { view, states } = await waiting()
@@ -417,7 +422,7 @@ test('a reconnect with no media marks the view left again', async () => {
   player.emit('playing')
   expect(view.state).toBe('playing')
 
-  player.emit('client', new FakeClient())
+  player.connect(new FakeClient())
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
 
   expect(view.state).toBe('left')
@@ -430,7 +435,7 @@ test('a playing after a reconnect does not stop the wait', async () => {
   player.emit('playing')
 
   // On `reconnected` the player emits the new client, then `playing` again as it resumes
-  player.emit('client', new FakeClient())
+  player.connect(new FakeClient())
   player.emit('playing')
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
 
@@ -443,7 +448,7 @@ test('media data of the new client keeps the view playing', async () => {
   player.emit('playing')
 
   const next = new FakeClient()
-  player.emit('client', next)
+  player.connect(next)
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS - 1)
   data(next, 'video')
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
@@ -469,7 +474,7 @@ test('markLeft is final', async () => {
   player.emit('playing')
   player.emit('error', new Error('relay gone'))
   data(client, 'video')
-  player.emit('client', new FakeClient())
+  player.connect(new FakeClient())
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
 
   expect(view.state).toBe('left')
@@ -481,7 +486,7 @@ test('the wait does not replace an error', async () => {
   const { player, view } = await waiting()
 
   player.emit('error', new Error('relay gone'))
-  player.emit('client', new FakeClient())
+  player.connect(new FakeClient())
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
 
   expect(view.state).toBe('error')
@@ -513,6 +518,57 @@ test('destroy stops the wait', async () => {
   await view.destroy()
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
 
+  expect(view.state).toBe('loading')
+  expect(states).toEqual([])
+})
+
+test("another source's media on the shared client does not stop a view's wait", async () => {
+  const shared = new FakeClient()
+  const a = await waiting(shared, 1)
+  const b = await waiting(shared, 2)
+
+  // Every publisher uses the same track names: only the namespace tells the sources apart
+  data(shared, 'low', cameraTuple(1))
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  expect(a.view.state).toBe('playing')
+  expect(b.view.state).toBe('left')
+  expect(b.view.element.message).toBe('Publisher left')
+})
+
+test('an error view stays in error after media data and playing', async () => {
+  const { client, player, view, states } = await waiting()
+  player.emit('error', new Error('relay gone'))
+
+  data(client, 'video')
+  player.emit('playing')
+
+  expect(view.state).toBe('error')
+  expect(view.element.message).toBe('relay gone')
+  expect(states).toEqual(['error'])
+})
+
+test('markLeft after the silent wait emits left once', async () => {
+  const { view, states } = await waiting()
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  view.markLeft()
+
+  expect(view.state).toBe('left')
+  expect(view.element.message).toBe('Publisher left')
+  expect(states).toEqual(['left'])
+})
+
+test('destroy stops following data', async () => {
+  const { client, player, view, states } = await waiting()
+  const following = player.listeners.get('client')?.length ?? 0
+
+  await view.destroy()
+  data(client, 'video')
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  // The data follower's `client` listener is gone; the view's own is kept and checks `destroyed`
+  expect(player.listeners.get('client')).toHaveLength(following - 1)
   expect(view.state).toBe('loading')
   expect(states).toEqual([])
 })
