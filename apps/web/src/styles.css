@@ -314,36 +314,34 @@ multiview-view[state='left'] .canvas {
   opacity: 0.35;
 }
 
+/* Top row of each view: label at the left, badge and × at the right. The control bar and the
+   resize handle cover only the bottom, so they never hide the row. The label gives way: it ends
+   with an ellipsis (the full id is in its title); the badge and × keep their size. */
+multiview-view .top {
+  position: absolute;
+  inset-block-start: var(--chrome-inset);
+  inset-inline: var(--chrome-inset);
+  display: flex;
+  align-items: center;
+  gap: var(--chrome-gap);
+}
+
 multiview-view .label,
 multiview-view .badge {
-  position: absolute;
   padding: 0.05rem 0.4rem;
   @apply rounded-md bg-neutral-950/75 font-mono text-xs text-neutral-100;
   white-space: nowrap;
 }
 
-/* Top row of each view: label at the left, badge at the right next to ×. The control bar and the
-   resize handle cover only the bottom, so they never hide either. The label gives way: it ends
-   with an ellipsis (the full id is in its title); the badge never truncates. */
 multiview-view .label {
-  inset-block-start: 0.35rem;
-  inset-inline-start: 0.35rem;
+  flex: 1;
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* The view less: the label's start, a gap, a badge of up to 10 characters, and × with its gaps
-     (ch is the label's own 0.45rem monospace character). */
-  max-inline-size: max(calc(100% - 10ch - 3.65rem), 0px);
-}
-
-multiview-view:has(> .badge:empty) .label,
-multiview-view:not([state='playing']) .label,
-multiview-player[badges-hidden] multiview-view .label {
-  max-inline-size: calc(100% - 2.85rem);
 }
 
 multiview-view .badge {
-  inset-block-start: 0.35rem;
-  inset-inline-end: 2.25rem;
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
@@ -354,22 +352,25 @@ multiview-player[badges-hidden] multiview-view .badge {
   display: none;
 }
 
-/* A narrow view (the 2-column minimum is about 115 px at 1280 px): the label keeps the first row
-   up to ×, the badge takes a row of its own below × (never beside it), left-aligned; all stay
-   inside the view. One row needs W >= label start and padding (0.35rem + 0.8rem) + 8 label
-   characters + a badge of 10 characters (+ 0.8rem padding) + the badge's offset and × (2.25rem
-   + gap): 18ch + 4.45rem = 12.55rem with a 0.45rem monospace character (`text-xs` is 0.75rem,
-   a monospace character 0.6 of it). 15rem keeps a margin. */
+/* A narrow view (the 2-column minimum is about 115 px at 1280 px): the label and × keep the first
+   row, the badge wraps to a row of its own below × (never beside it), left-aligned, and ends with
+   an ellipsis when it is wider than the view. The label's basis fills the row up to × and the gap,
+   so the badge never fits beside them. One row needs W >= the row's inset and gaps + 8 label
+   characters + a badge of 10 characters (+ 0.8rem padding each) + ×: about 12.5rem with a 0.45rem
+   monospace character (`text-xs` is 0.75rem, a monospace character 0.6 of it). 15rem keeps a
+   margin. */
 @container (inline-size < 15rem) {
+  multiview-view .top {
+    flex-wrap: wrap;
+  }
+
   multiview-view .label {
-    max-inline-size: calc(100% - 2.85rem);
+    flex-basis: calc(100% - var(--remove-size) - var(--chrome-gap));
   }
 
   multiview-view .badge {
-    inset-block-start: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
-    inset-inline-start: 0.35rem;
-    inset-inline-end: auto;
-    max-inline-size: calc(100% - 0.7rem);
+    order: 1;
+    max-inline-size: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -384,7 +385,7 @@ multiview-player[badges-hidden] multiview-view .badge {
     );
   }
 
-  multiview-view:has(> .badge:empty) .status,
+  multiview-view:has(.badge:empty) .status,
   multiview-view:not([state='playing']) .status,
   multiview-player[badges-hidden] multiview-view .status {
     --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
@@ -427,9 +428,7 @@ multiview-view[state='left'] .status {
 }
 
 multiview-view .remove {
-  position: absolute;
-  inset-block-start: var(--chrome-inset);
-  inset-inline-end: var(--chrome-inset);
+  flex: none;
   inline-size: var(--remove-size);
   block-size: var(--remove-size);
   display: grid;
