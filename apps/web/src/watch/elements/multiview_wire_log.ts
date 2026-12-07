@@ -54,6 +54,8 @@ export class MultiviewWireLog extends HTMLElement {
   readonly #shown = new Map<LogRow, Shown>()
   /** The rows that `change` named since the last draw. */
   readonly #changed = new Set<LogRow>()
+  /** Set when more rows changed than the log keeps (no frame ran): every shown row is redrawn instead. */
+  #allDirty = false
   #rendered: readonly LogRow[] = []
   #log: WireLog | undefined
   #filter: string | undefined
@@ -138,6 +140,12 @@ export class MultiviewWireLog extends HTMLElement {
     return this.#log?.paused ?? false
   }
 
+  /** Shows the pause state of the log: the button follows `log.paused`, and rows it released are drawn. The owner sets `log.paused`. */
+  set paused(_paused: boolean) {
+    this.#updateButtons()
+    if (this.isConnected) this.#render()
+  }
+
   /** Shows only the rows of `sourceId`; `undefined` shows all rows. */
   filter(sourceId: string | undefined): void {
     this.#filter = sourceId
@@ -155,6 +163,10 @@ export class MultiviewWireLog extends HTMLElement {
   /** A row was added or changed: draws it in the next animation frame, once for a burst. */
   readonly #onChange = (row: LogRow): void => {
     this.#changed.add(row)
+    if (this.#changed.size > (this.#log?.limit ?? 0)) {
+      this.#changed.clear()
+      this.#allDirty = true
+    }
     if (this.#frame) return
     this.#frame = requestAnimationFrame(() => {
       this.#frame = 0
@@ -225,8 +237,9 @@ export class MultiviewWireLog extends HTMLElement {
    * Then the changed rows are redrawn.
    */
   #render(): void {
-    const changed = [...this.#changed]
+    const changed = this.#allDirty ? [...this.#shown.keys()] : [...this.#changed]
     this.#changed.clear()
+    this.#allDirty = false
     if (!this.#log) return
     const rows = this.#log.rows(this.#filter)
     const present = new Set(rows)

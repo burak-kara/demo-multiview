@@ -388,6 +388,7 @@ export class MultiviewApp {
         const { paused } = detail<{ paused: boolean }>(event)
         if (wireLog.log) wireLog.log.paused = paused
         timeline.paused = paused
+        wireLog.paused = paused
       },
       { signal },
     )

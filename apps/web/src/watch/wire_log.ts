@@ -178,6 +178,11 @@ export class WireLog extends Emitter<{ change: (row: LogRow) => void }> {
     this.#limit = limit
   }
 
+  /** How many rows the log keeps. */
+  get limit(): number {
+    return this.#limit
+  }
+
   /** While paused, {@link rows} keeps showing the rows of the moment of the pause; added rows are kept. */
   get paused(): boolean {
     return this.#frozen !== undefined
