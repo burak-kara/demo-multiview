@@ -1,4 +1,18 @@
 {
   "extends": "../../tsconfig.common.json",
-  "include": ["src", "vite.config.ts"]
+  "compilerOptions": { "lib": ["es2024", "dom", "dom.iterable"] },
+  "include": ["src", "vite.config.ts"],
+  "exclude": [
+    "src/publish/worker.ts",
+    "src/publish/publisher.ts",
+    "src/publish/publisher.test.ts",
+    "src/publish/connection.ts",
+    "src/publish/connection.test.ts",
+    "src/publish/broadcast.ts",
+    "src/publish/broadcast.test.ts",
+    "src/publish/pipeline.ts",
+    "src/publish/pipeline.test.ts",
+    "src/publish/encoder.ts",
+    "src/publish/encoder.test.ts"
+  ]
 }

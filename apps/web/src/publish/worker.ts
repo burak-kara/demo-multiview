@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-/// <reference lib="webworker" />
 import { MOQtailClient } from 'moqtail/client'
 import type { FromWorker, ToWorker } from './protocol'
 import { Publisher } from './publisher'

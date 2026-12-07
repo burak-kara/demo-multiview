@@ -20,9 +20,14 @@ import { LADDERS } from './config'
 export type MediaStreamVideoTrack = MediaStreamTrack
 
 declare global {
-  /** The TypeScript library lacks the required `track` member (mediacapture-transform). */
-  interface MediaStreamTrackProcessorInit {
-    track: MediaStreamVideoTrack
+  /**
+   * The mediacapture-transform processor, which a page can use in Chrome. The TypeScript DOM
+   * library does not have it; its worker library has it, but without the required `track` member
+   * and with `readable` typed as `ReadableStream<any>`.
+   */
+  class MediaStreamTrackProcessor {
+    constructor(init: { track: MediaStreamVideoTrack })
+    readonly readable: ReadableStream<VideoFrame>
   }
 }
 
@@ -62,8 +67,7 @@ export function captureScreen(): Promise<MediaStream> {
  * the page's `MediaStreamTrackProcessor.readable` be transferred, but not the track itself.
  */
 export function videoFrames(track: MediaStreamVideoTrack): ReadableStream<VideoFrame> {
-  // The TypeScript library types `readable` as `ReadableStream<any>`
-  return new MediaStreamTrackProcessor({ track }).readable as ReadableStream<VideoFrame>
+  return new MediaStreamTrackProcessor({ track }).readable
 }
 
 /** The cameras of this device. Their labels are empty until the visitor allowed a camera once. */
