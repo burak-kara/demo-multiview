@@ -274,7 +274,7 @@ export class MultiviewPlayer extends HTMLElement {
   }
 
   #onKey(event: KeyboardEvent): void {
-    // Only the focused player acts, not a control or field inside it, nor a key the bar took (Escape)
+    // Only the focused player acts, not a control or field inside it, nor a key another handler took
     if (event.defaultPrevented || event.target !== this || event.ctrlKey || event.metaKey || event.altKey) return
     const { key } = event
     if (isHandledKey(key)) this.#controls.wake()

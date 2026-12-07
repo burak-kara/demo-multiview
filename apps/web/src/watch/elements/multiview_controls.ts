@@ -23,12 +23,20 @@ const LOG = 'MultiviewControls'
 /** Time, in ms, the control bar stays shown after the last pointer, key or delay activity. */
 const CONTROLS_IDLE_MS = 3000
 
+/** Counts the control bars, so that each bar's + button and menu get their own ids. */
+let barCount = 0
+
 /**
  * `<multiview-controls>`: the player's control bar, in light DOM and unstyled; it carries the
  * `controls` class. Children, by class: `live`, `delay`, `badges`, `reset`, `add`, `add-menu` and
  * `fullscreen`. Events (bubbling `CustomEvent`s): `addrequest {sourceId}` (a source chosen in the
  * "+ view" menu) and `resetrequest`. The badges button toggles `badges-hidden` on the enclosing
  * `<multiview-player>` (the host); the fullscreen button toggles fullscreen of `fullscreenTarget`.
+ *
+ * The "+ view" menu is a popover menu, as in the Modern Web Guidance `menu` guide: the + button
+ * opens it with `command="toggle-popover"`, and the browser closes it on Escape and on a press
+ * outside. Its `add-items` list has `focusgroup="menu nomemory"`; where the browser has no
+ * focusgroup, the bar sets the menu roles and moves focus with the arrow keys itself.
  *
  * Attribute: `controls-idle`, while the bar is hidden: 3 s without activity, or the pointer left
  * the host; and no keyboard focus in the bar, and no open menu. Activity is a pointer, focus or Tab
@@ -44,16 +52,29 @@ export class MultiviewControls extends HTMLElement {
   #idleTimer: ReturnType<typeof setTimeout> | undefined
   /** Aborts the host and document listeners of the current connection. */
   #connection: AbortController | undefined
+  /** No native focusgroup: the bar sets the menu roles and handles ArrowUp and ArrowDown. */
+  #focusgroupFallback = false
+  /** The last press on the + button was a pointer's: the open it gives keeps focus on the button. */
+  #pointerPress = false
+  /** The next open came from the keyboard: focus enters the menu. */
+  #enterOnOpen = false
 
   readonly #delay = element('span', 'delay')
   readonly #badges = iconButton('badges', 'Badges', Tag)
   readonly #fullscreen = iconButton('fullscreen', 'Fullscreen', FullscreenEnter)
   readonly #add = iconButton('add', 'Add view', Plus)
+  /** The popover. */
   readonly #menu = element('div', 'add-menu')
+  /** The menu list in the popover; out of it while no source is announced. */
+  readonly #items = element('div', 'add-items')
 
   /** The player the bar belongs to: its pointer, focus and keys are the bar's activity. */
   get #host(): HTMLElement {
     return this.closest('multiview-player') ?? this
+  }
+
+  get #menuOpen(): boolean {
+    return this.#menu.matches(':popover-open')
   }
 
   // Esc and the browser UI leave fullscreen without a click: the label follows the document
@@ -79,8 +100,10 @@ export class MultiviewControls extends HTMLElement {
     host.addEventListener('pointerleave', (event) => this.#onPointerLeave(event), { signal })
     host.addEventListener('focusin', (event) => this.#onFocusIn(event.target), { signal })
     host.addEventListener('focusout', () => this.#setFocusInBar(false), { signal })
-    // In the capture phase: an Escape that closes the menu is the bar's, before the host sees it
+    // In the capture phase: Tab shows the bar before the focus moves
     host.addEventListener('keydown', (event) => this.#onKey(event), { capture: true, signal })
+    // Focus outside the menu and its button closes the menu
+    document.addEventListener('focusin', (event) => this.#onDocumentFocus(event.target), { signal })
     document.addEventListener('fullscreenchange', this.#onFullscreenChange, { signal })
     this.#onFullscreenChange()
     // The bar starts shown, so the user sees it
@@ -91,7 +114,8 @@ export class MultiviewControls extends HTMLElement {
     // The listeners are on the host and the document: do not leave them behind
     this.#connection?.abort()
     this.#connection = undefined
-    this.#closeMenu()
+    // Removal hid the popover without a toggle event: the button and the idle state follow here
+    this.#syncMenu()
     // Removing a focused element may fire no focusout
     this.#focusInBar = false
     clearTimeout(this.#idleTimer)
@@ -104,7 +128,7 @@ export class MultiviewControls extends HTMLElement {
   setAvailable(ids: readonly string[], full: boolean): void {
     this.#available = [...ids]
     this.#add.toggleAttribute('hidden', full)
-    if (full) this.#closeMenu()
+    if (full) this.#hideMenu()
     this.#renderMenu()
   }
 
@@ -143,11 +167,7 @@ export class MultiviewControls extends HTMLElement {
     const reset = iconButton('reset', 'Reset layout', RotateCcw)
     reset.addEventListener('click', () => this.#dispatch('resetrequest'))
 
-    this.#add.setAttribute('aria-haspopup', 'true')
-    this.#add.setAttribute('aria-expanded', 'false')
-    this.#add.addEventListener('click', () => (this.#menu.hidden ? this.#openMenu() : this.#closeMenu()))
-    this.#menu.hidden = true
-    this.#renderMenu()
+    this.#buildMenu()
 
     this.#fullscreen.addEventListener('click', () => {
       const target = this.fullscreenTarget
@@ -158,28 +178,39 @@ export class MultiviewControls extends HTMLElement {
       }
     })
 
+    // The menu right after its button: browsers then add no implicit aria-details
     this.append(live, this.#delay, this.#badges, reset, this.#add, this.#menu, this.#fullscreen)
   }
 
-  #openMenu(): void {
-    this.#menu.hidden = false
-    this.#add.setAttribute('aria-expanded', 'true')
-    document.addEventListener('pointerdown', this.#onOutsidePress)
-    this.#syncIdle()
-  }
-
-  #closeMenu(): void {
-    this.#menu.hidden = true
+  /** The + button and its popover menu. The browser opens and closes the menu; the bar moves focus. */
+  #buildMenu(): void {
+    barCount += 1
+    this.#add.id = `mv-add-${barCount}`
+    this.#menu.id = `mv-add-menu-${barCount}`
+    this.#add.setAttribute('commandfor', this.#menu.id)
+    this.#add.setAttribute('command', 'toggle-popover')
+    this.#add.setAttribute('aria-haspopup', 'menu')
     this.#add.setAttribute('aria-expanded', 'false')
-    document.removeEventListener('pointerdown', this.#onOutsidePress)
-    this.#syncIdle()
-  }
+    this.#add.addEventListener('pointerdown', () => {
+      this.#pointerPress = true
+    })
+    // The browser toggles the menu on the click; the bar only records how the menu opens
+    this.#add.addEventListener('click', () => {
+      this.#enterOnOpen = !this.#pointerPress
+      this.#pointerPress = false
+    })
+    this.#add.addEventListener('keydown', (event) => this.#onAddKey(event))
 
-  /** Closes the open menu on a press outside the menu and its button. */
-  readonly #onOutsidePress = (event: PointerEvent): void => {
-    const { target } = event
-    if (target instanceof Node && (this.#menu.contains(target) || this.#add.contains(target))) return
-    this.#closeMenu()
+    this.#menu.setAttribute('popover', 'auto')
+    this.#menu.addEventListener('toggle', () => this.#onToggle())
+
+    this.#focusgroupFallback = !('focusGroup' in HTMLElement.prototype)
+    this.#items.setAttribute('focusgroup', 'menu nomemory')
+    this.#items.setAttribute('aria-labelledby', this.#add.id)
+    if (this.#focusgroupFallback) this.#items.setAttribute('role', 'menu')
+    this.#items.addEventListener('keydown', (event) => this.#onMenuKey(event), { capture: true })
+    this.#items.addEventListener('pointermove', (event) => this.#onItemPointer(event.target))
+    this.#renderMenu()
   }
 
   #renderMenu(): void {
@@ -187,34 +218,102 @@ export class MultiviewControls extends HTMLElement {
       this.#menu.replaceChildren(element('p', 'add-note', 'No other source is announced'))
       return
     }
-    this.#menu.replaceChildren(
+    this.#items.replaceChildren(
       ...this.#available.map((sourceId) => {
         const option = element('button', 'add-option', sourceId)
         option.type = 'button'
+        if (this.#focusgroupFallback) option.setAttribute('role', 'menuitem')
         // A long name ends with an ellipsis in the menu: the title keeps the whole name
         option.title = sourceId
         option.addEventListener('click', () => {
-          this.#closeMenu()
+          this.#hideMenu()
           this.#dispatch('addrequest', { sourceId })
         })
         return option
       }),
     )
+    this.#menu.replaceChildren(this.#items)
+  }
+
+  #options(): HTMLButtonElement[] {
+    return [...this.#items.querySelectorAll<HTMLButtonElement>('.add-option')]
+  }
+
+  /** Closes the menu, with the focus back on the + button. */
+  #hideMenu(): void {
+    if (!this.#menuOpen) return
+    this.#add.focus()
+    this.#menu.hidePopover()
   }
 
   /**
-   * Tab shows the bar: a hidden bar is out of the tab order, so it shows before the focus moves
-   * into it. Escape closes the open menu, whichever control has the focus; the bar takes the key
-   * (`preventDefault`), so the player does not also clear its selection.
+   * The menu opened or closed. A keyboard open moves focus to the first item; a pointer open keeps
+   * it on the + button, so that ArrowDown still enters the menu.
    */
+  #onToggle(): void {
+    this.#syncMenu()
+    if (!this.#menuOpen) return
+    const enter = this.#enterOnOpen
+    this.#enterOnOpen = false
+    const first = enter ? this.#options()[0] : undefined
+    ;(first ?? this.#add).focus()
+  }
+
+  /** `aria-expanded` and the idle state follow the menu. */
+  #syncMenu(): void {
+    this.#add.setAttribute('aria-expanded', String(this.#menuOpen))
+    this.#syncIdle()
+  }
+
+  /** ArrowDown on the + button opens the menu (with a click, as Enter does) and focuses its first item. */
+  #onAddKey(event: KeyboardEvent): void {
+    this.#pointerPress = false
+    if (event.key !== 'ArrowDown') return
+    event.preventDefault()
+    if (this.#menuOpen) this.#options()[0]?.focus()
+    else this.#add.click()
+  }
+
+  /**
+   * Keys in the menu: Home and End go to the first and last item; without native focusgroup,
+   * ArrowUp and ArrowDown go to the previous and next item, wrapping. Tab closes the menu and goes
+   * on from the + button. Escape is the browser's: it closes the menu and puts focus back.
+   */
+  #onMenuKey(event: KeyboardEvent): void {
+    const { key } = event
+    if (key === 'Tab') {
+      this.#hideMenu()
+      return
+    }
+    const items = this.#options()
+    const current = items.findIndex((item) => item === document.activeElement)
+    if (current < 0) return
+    let next: number
+    if (key === 'Home') next = 0
+    else if (key === 'End') next = items.length - 1
+    else if (this.#focusgroupFallback && (key === 'ArrowDown' || key === 'ArrowUp'))
+      next = (current + (key === 'ArrowUp' ? -1 : 1) + items.length) % items.length
+    else return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    items[next]?.focus({ preventScroll: true })
+  }
+
+  /** Hover follows focus: the item under the pointer takes the focus (the browser shows no ring). */
+  #onItemPointer(target: EventTarget | null): void {
+    const item = target instanceof Element ? target.closest('.add-option') : null
+    if (item instanceof HTMLElement && item !== document.activeElement) item.focus({ preventScroll: true })
+  }
+
+  /** Focus left the menu and its button (Tab, a click elsewhere, a script): the menu closes. */
+  #onDocumentFocus(target: EventTarget | null): void {
+    if (!(target instanceof Node) || this.#menu.contains(target) || this.#add.contains(target)) return
+    if (this.#menuOpen) this.#menu.hidePopover()
+  }
+
+  /** Tab shows the bar: a hidden bar is out of the tab order, so it shows before the focus moves into it. */
   #onKey(event: KeyboardEvent): void {
     if (event.key === 'Tab') this.wake()
-    if (event.key === 'Escape' && !this.#menu.hidden) {
-      event.preventDefault()
-      this.wake()
-      this.#closeMenu()
-      this.#add.focus()
-    }
   }
 
   /**
@@ -246,7 +345,7 @@ export class MultiviewControls extends HTMLElement {
 
   /** The bar is hidden when nothing holds it: recent activity, focus inside it, an open menu. */
   #syncIdle(): void {
-    this.toggleAttribute('controls-idle', !(this.#awake || this.#focusInBar || !this.#menu.hidden))
+    this.toggleAttribute('controls-idle', !(this.#awake || this.#focusInBar || this.#menuOpen))
   }
 
   #dispatch(type: string, detail?: object): void {
