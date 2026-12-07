@@ -15,7 +15,7 @@
  */
 import type { MOQtailClient } from 'moqtail/client'
 import type { KeyValuePair } from 'moqtail/model'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { objectProperties, StreamBroadcast } from './broadcast'
 import { LADDERS } from './config'
 import type { EncodedFrame } from './encoder'
@@ -61,6 +61,7 @@ function fakeClient() {
     publish: async () => ({ kind: 'publishOk', requestId: 1n }),
     publishDone: async () => {},
     unpublishNamespace: async () => {},
+    removeTrack: () => {},
   }
   return { client: client as unknown as MOQtailClient, live }
 }
@@ -81,4 +82,93 @@ test('StreamBroadcast.push: a test-ladder frame 20 lands in group 1, object 0', 
   const source = [...live.entries()].find(([name]) => name.endsWith(HIGH_HEX))?.[1]
   expect(source?.largestLocation).toMatchObject({ group: 1n, object: 0n })
   await broadcast.stop()
+})
+
+const ladder = LADDERS.test
+/** Catalog plus each rendition. */
+const TRACK_COUNT = 1 + ladder.renditions.length
+
+/** The fake client with spies on what a broadcast sends, and the stream of each track by name. */
+function spied() {
+  const { client } = fakeClient()
+  const c = client as unknown as {
+    publishNamespace: () => Promise<unknown>
+    publishDone: () => Promise<void>
+    unpublishNamespace: () => Promise<void>
+    removeTrack: () => void
+    addOrUpdateTrack: (t: { fullTrackName: { toString(): string }; trackSource: { live: unknown } }) => void
+    trackSources: Map<string, { trackAlias: bigint }>
+  }
+  const streams = new Map<string, ReadableStream>()
+  const add = c.addOrUpdateTrack
+  c.addOrUpdateTrack = (t) => {
+    streams.set(t.fullTrackName.toString(), (t.trackSource.live as { stream: ReadableStream }).stream)
+    add(t as never)
+  }
+  const spies = {
+    publishNamespace: vi.spyOn(c, 'publishNamespace'),
+    publishDone: vi.spyOn(c, 'publishDone'),
+    unpublishNamespace: vi.spyOn(c, 'unpublishNamespace'),
+    removeTrack: vi.spyOn(c, 'removeTrack'),
+  }
+  return { client, c, streams, spies }
+}
+
+const highFrame: EncodedFrame = { rendition: 'high', frameIndex: 0, key: true, timestampUs: 1, data: new Uint8Array(1) }
+
+test('stop closes, removes and withdraws every track even when one PUBLISH_DONE throws', async () => {
+  const { client, streams, spies } = spied()
+  const failure = new Error('PUBLISH_DONE failed')
+  spies.publishDone.mockRejectedValueOnce(failure)
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await broadcast.start()
+  await expect(broadcast.stop()).rejects.toBe(failure)
+  expect(spies.removeTrack).toHaveBeenCalledTimes(TRACK_COUNT)
+  expect(spies.publishDone).toHaveBeenCalledTimes(TRACK_COUNT)
+  expect(spies.unpublishNamespace).toHaveBeenCalledTimes(1)
+  // every controller is closed: a stream drains its queued objects, then ends
+  await new Promise((r) => setTimeout(r, 0))
+  const high = [...streams.entries()].find(([name]) => name.endsWith(HIGH_HEX))![1]
+  broadcast.push(highFrame)
+  expect((await high.getReader().read()).done).toBe(true)
+})
+
+test('abandon closes the controllers and sends nothing', async () => {
+  const { client, streams, spies } = spied()
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await broadcast.start()
+  broadcast.abandon()
+  expect(spies.publishDone).not.toHaveBeenCalled()
+  expect(spies.unpublishNamespace).not.toHaveBeenCalled()
+  expect(spies.removeTrack).not.toHaveBeenCalled()
+  // the track source reads its stream until it ends, then releases it
+  await new Promise((r) => setTimeout(r, 0))
+  const high = [...streams.entries()].find(([name]) => name.endsWith(HIGH_HEX))![1]
+  expect((await high.getReader().read()).done).toBe(true)
+})
+
+test('start that is aborted after PUBLISH_NAMESPACE withdraws the namespace and rejects', async () => {
+  const { client, c, spies } = spied()
+  let resolve!: (v: unknown) => void
+  c['publishNamespace'] = () => new Promise((r) => (resolve = r))
+  const abort = new AbortController()
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  const started = broadcast.start(abort.signal)
+  const reason = new Error('cancelled')
+  abort.abort(reason)
+  resolve({ kind: 'requestOk' })
+  await expect(started).rejects.toBe(reason)
+  expect(spies.unpublishNamespace).toHaveBeenCalledTimes(1)
+  expect(broadcast.announceSent).toBe(true)
+})
+
+test('start that is aborted before PUBLISH_NAMESPACE sends nothing', async () => {
+  const { client, spies } = spied()
+  const abort = new AbortController()
+  const reason = new Error('cancelled')
+  abort.abort(reason)
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await expect(broadcast.start(abort.signal)).rejects.toBe(reason)
+  expect(spies.publishNamespace).not.toHaveBeenCalled()
+  expect(broadcast.announceSent).toBe(false)
 })

@@ -108,7 +108,7 @@ export class Publisher {
       if (dropped()) return
       broadcast?.abandon()
       void release(m.frames)
-      this.#post({ type: 'failed', id: m.id, message: START_TIMEOUT, announced: broadcast?.announced ?? false })
+      this.#post({ type: 'failed', id: m.id, message: START_TIMEOUT, announced: broadcast?.announceSent ?? false })
     }, START_DEADLINE_MS)
     try {
       const client = await this.#connection.client(m.relayUrl, m.id)
@@ -121,8 +121,8 @@ export class Publisher {
       void release(m.frames)
       if (dropped()) return broadcast?.abandon()
       // Announced before the failure: withdraw it, so viewers see the stream end
-      const announced = broadcast?.announced === true
-      if (broadcast?.announced) await withdraw(m.label, broadcast)
+      const announced = broadcast?.announceSent === true
+      if (broadcast?.announceSent) await withdraw(m.label, broadcast)
       this.#post({ type: 'failed', id: m.id, message: describe(e), announced })
       return
     }

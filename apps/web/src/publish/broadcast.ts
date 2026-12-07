@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { LiveTrackSource, type MOQtailClient } from 'moqtail/client'
+import { LiveTrackSource, type MOQtailClient, type Track } from 'moqtail/client'
 import {
   DefaultPublisherPriorityProperty,
   FullTrackName,
@@ -49,11 +49,19 @@ export function objectProperties(frame: EncodedFrame): KeyValuePair[] {
 /** What a broadcast needs of the client: announce, publish and withdraw. */
 export type BroadcastClient = Pick<
   MOQtailClient,
-  'publishNamespace' | 'addOrUpdateTrack' | 'trackSources' | 'publish' | 'publishDone' | 'unpublishNamespace'
+  | 'publishNamespace'
+  | 'addOrUpdateTrack'
+  | 'removeTrack'
+  | 'trackSources'
+  | 'publish'
+  | 'publishDone'
+  | 'unpublishNamespace'
 >
 
 interface Publication {
   fullTrackName: FullTrackName
+  /** The track as registered with the client: `removeTrack` takes this object. */
+  track: Track
   controller: ReadableStreamDefaultController<MoqtObject>
   priority: number
   requestId?: bigint
@@ -68,7 +76,7 @@ export class StreamBroadcast {
   readonly #tracks = new Map<string, Publication>()
   #catalogGroup = 0n
   #catalogTimer: ReturnType<typeof setInterval> | undefined
-  #announced = false
+  #announceSent = false
 
   /** `namespace` is the stream's full path, `multiview/<session>/<channel>`. */
   constructor(client: BroadcastClient, namespace: string, label: string, ladder: Ladder) {
@@ -78,22 +86,27 @@ export class StreamBroadcast {
     this.#namespace = Tuple.fromUtf8Path(namespace)
   }
 
-  /** Announces the namespace, publishes the catalog and rendition tracks, and starts the catalog timer. */
-  async start(): Promise<void> {
+  /**
+   * Announces the namespace, publishes the catalog and rendition tracks, and starts the catalog timer.
+   * When `signal` aborts, the start withdraws what it has announced and rejects with `signal.reason`.
+   */
+  async start(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted()
+    this.#announceSent = true
     const announced = await this.#client.publishNamespace(this.#namespace)
+    await this.#unlessAborted(signal)
     if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${this.#namespace.toUtf8Path()} rejected`)
-    this.#announced = true
 
-    await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY)
-    for (const r of this.#ladder.renditions) await this.#publish(r.name, MEDIA_PRIORITY)
+    await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY, signal)
+    for (const r of this.#ladder.renditions) await this.#publish(r.name, MEDIA_PRIORITY, signal)
 
     this.#sendCatalog()
     this.#catalogTimer = setInterval(() => this.#sendCatalog(), CATALOG_INTERVAL_MS)
   }
 
-  /** The relay accepted PUBLISH_NAMESPACE: viewers may have seen the stream. */
-  get announced(): boolean {
-    return this.#announced
+  /** PUBLISH_NAMESPACE has been sent: the relay may have accepted it, and viewers may have seen the stream. */
+  get announceSent(): boolean {
+    return this.#announceSent
   }
 
   /** Queues one encoded frame as a MOQT object on its rendition's track. */
@@ -114,32 +127,73 @@ export class StreamBroadcast {
     )
   }
 
-  /** Ends every publication and withdraws the namespace. */
+  /**
+   * Ends every publication and withdraws the namespace. Every step runs even when one fails; the
+   * first error is thrown at the end.
+   */
   async stop(): Promise<void> {
     clearInterval(this.#catalogTimer)
-    for (const track of this.#tracks.values()) {
-      track.controller.close()
-      if (track.requestId !== undefined) await this.#client.publishDone(track.requestId)
-    }
+    const tracks = [...this.#tracks.values()]
     this.#tracks.clear()
-    await this.#client.unpublishNamespace(this.#namespace)
+    const errors: unknown[] = []
+    const attempt = async (step: () => unknown): Promise<void> => {
+      try {
+        await step()
+      } catch (e) {
+        errors.push(e)
+      }
+    }
+    for (const t of tracks) {
+      await attempt(() => t.controller.close())
+      await attempt(() => this.#client.removeTrack(t.track))
+    }
+    for (const t of tracks) {
+      if (t.requestId !== undefined) await attempt(() => this.#client.publishDone(t.requestId!))
+    }
+    if (this.#announceSent) await attempt(() => this.#client.unpublishNamespace(this.#namespace))
+    if (errors.length > 0) throw errors[0]
   }
 
-  /** Stops sending without a message to the relay: the session is gone, and the relay ends the namespace. */
+  /**
+   * Stops sending without a message to the relay: the session is gone, and the relay ends the
+   * namespace. It does not call `removeTrack`, which throws on an inactive session.
+   */
   abandon(): void {
     clearInterval(this.#catalogTimer)
+    for (const t of this.#tracks.values()) {
+      try {
+        t.controller.close()
+      } catch (e) {
+        logger.warn(LOG, 'close failed', e)
+      }
+    }
     this.#tracks.clear()
   }
 
-  async #publish(name: string, priority: number): Promise<void> {
+  /** After an await: when `signal` has aborted, withdraws what the start sent and rejects with its reason. */
+  async #unlessAborted(signal: AbortSignal | undefined): Promise<void> {
+    if (!signal?.aborted) return
+    try {
+      await this.stop()
+    } catch (e) {
+      logger.warn(LOG, 'withdraw after abort failed', e)
+    }
+    throw signal.reason
+  }
+
+  async #publish(name: string, priority: number, signal?: AbortSignal): Promise<void> {
     const fullTrackName = FullTrackName.tryNew(this.#namespace, name)
     let controller!: ReadableStreamDefaultController<MoqtObject>
     const stream = new ReadableStream<MoqtObject>({ start: (c) => (controller = c) })
-    this.#client.addOrUpdateTrack({
+    const track: Track = {
       fullTrackName,
       trackSource: { live: new LiveTrackSource(stream) },
       publisherPriority: priority,
-    })
+    }
+    this.#client.addOrUpdateTrack(track)
+    // Held from here on, so that a stop during the PUBLISH round trip also removes and closes it
+    const publication: Publication = { fullTrackName, track, controller, priority }
+    this.#tracks.set(name, publication)
     const alias = this.#client.trackSources.get(fullTrackName.toString())?.trackAlias
     if (alias === undefined) throw new Error(`no track alias for ${fullTrackName.toString()}`)
 
@@ -147,8 +201,9 @@ export class StreamBroadcast {
     const published = await this.#client.publish(fullTrackName, true, alias, undefined, [
       new DefaultPublisherPriorityProperty(priority),
     ])
+    if (!isRequestError(published)) publication.requestId = published.requestId
+    await this.#unlessAborted(signal)
     if (isRequestError(published)) throw new Error(`PUBLISH ${fullTrackName.toString()} rejected`)
-    this.#tracks.set(name, { fullTrackName, controller, priority, requestId: published.requestId })
     logger.log(LOG, 'published', fullTrackName.toString())
   }
 
