@@ -29,9 +29,13 @@ export interface StreamStats {
   queue: number
 }
 
+/** The part of a `Worker` that the service uses. */
+export type WorkerPort = Pick<Worker, 'postMessage' | 'addEventListener' | 'removeEventListener' | 'terminate'>
+
 export interface PublishServiceDeps {
   session: string
-  worker: Pick<Worker, 'postMessage' | 'addEventListener'>
+  /** Makes the publish worker; called again after a worker failed. */
+  createWorker: () => WorkerPort
   capture: { camera: typeof captureCamera; screen: typeof captureScreen; frames: typeof videoFrames }
 }
 
@@ -54,7 +58,8 @@ export class PublishService extends Emitter<{
 }> {
   readonly session: string
   readonly table = new StreamTable()
-  readonly #worker: PublishServiceDeps['worker']
+  readonly #createWorker: PublishServiceDeps['createWorker']
+  #worker: WorkerPort
   readonly #capture: PublishServiceDeps['capture']
   /** The captures of starting and live camera and screen cards, by card id. */
   readonly #captures = new Map<number, Capture>()
@@ -67,17 +72,31 @@ export class PublishService extends Emitter<{
   constructor(deps: PublishServiceDeps) {
     super()
     this.session = deps.session
-    this.#worker = deps.worker
+    this.#createWorker = deps.createWorker
     this.#capture = deps.capture
     this.table.on('change', () => this.emit('change'))
-    this.#worker.addEventListener('message', (event) => this.#onMessage((event as MessageEvent<FromWorker>).data))
-    // The worker's messages for these streams may never come: they end as on a lost connection
+    this.#worker = this.#spawn()
+  }
+
+  /** Makes a worker and listens to it; the returned worker is the current one. */
+  #spawn(): WorkerPort {
+    const worker = this.#createWorker()
+    const onMessage = (event: Event) => this.#onMessage((event as MessageEvent<FromWorker>).data)
+    // The worker's messages for these streams may never come, and its state differs from the
+    // page's: the streams end as on a lost connection, and a new worker replaces it
     const failed = (event: Event) => {
       logger.error(LOG, 'publish worker', event.type, event)
+      worker.removeEventListener('message', onMessage)
+      worker.removeEventListener('error', failed)
+      worker.removeEventListener('messageerror', failed)
+      worker.terminate()
       this.#endAll('The publish worker failed.')
+      this.#worker = this.#spawn()
     }
-    this.#worker.addEventListener('error', failed)
-    this.#worker.addEventListener('messageerror', failed)
+    worker.addEventListener('message', onMessage)
+    worker.addEventListener('error', failed)
+    worker.addEventListener('messageerror', failed)
+    return worker
   }
 
   get relayUrl(): string {
