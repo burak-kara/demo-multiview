@@ -790,7 +790,7 @@ multiview-player .add-note {
   @apply px-3 py-2.5 text-xs text-neutral-500;
 }
 
-/* Right column: the data timeline, then the wire log (Tasks 9 and 11 define their elements). */
+/* Right column: the data timeline, then the wire log. */
 .side {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -886,18 +886,6 @@ multiview-timeline .tip {
   color: var(--text);
   pointer-events: none;
   @apply rounded-md text-xs;
-}
-
-multiview-timeline .tip[hidden] {
-  display: none;
-}
-
-multiview-timeline:not(:defined)::before,
-multiview-wire-log:not(:defined)::before {
-  content: 'Not available yet';
-  display: block;
-  padding: 0.6rem;
-  color: var(--muted);
 }
 
 /* Wire log: a toolbar, then the rows (the list scrolls, newest at the bottom). */
