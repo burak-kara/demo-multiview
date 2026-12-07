@@ -52,7 +52,6 @@ function settings(overrides: Partial<WatchSettings> = {}) {
     search: '',
     ownSession: '3f9a1c02',
     liveChannels: () => [],
-    hasLiveStream: () => false,
     watchMine,
     onLive: (listener) => {
       listeners.add(listener)
@@ -352,7 +351,7 @@ const watchMineButton = (facts: HTMLElement) =>
 
 test('the own session shows "Your session <id>" and no Watch mine', async () => {
   const { root, facts, header } = rig()
-  const page = new WatchPage(settings({ hasLiveStream: () => true }).value)
+  const page = new WatchPage(settings({ liveChannels: () => ['news'] }).value)
   page.mount(root, header)
   expect(facts.textContent).toContain('Your session 3f9a1c02')
   expect(watchMineButton(facts)).toBeUndefined()
@@ -361,7 +360,7 @@ test('the own session shows "Your session <id>" and no Watch mine', async () => 
 
 test('a shared session with a live own stream shows "Shared session <id>" and Watch mine, which calls watchMine', async () => {
   const { root, facts, header } = rig()
-  const { value, watchMine } = settings({ search: '?session=7b20e4d1', hasLiveStream: () => true })
+  const { value, watchMine } = settings({ search: '?session=7b20e4d1', liveChannels: () => ['news'] })
   const page = new WatchPage(value)
   page.mount(root, header)
   expect(facts.textContent).toContain('Shared session 7b20e4d1')
@@ -374,7 +373,7 @@ test('a shared session with a live own stream shows "Shared session <id>" and Wa
 
 test('a shared session without a live own stream shows no Watch mine', async () => {
   const { root, facts, header } = rig()
-  const page = new WatchPage(settings({ search: '?session=7b20e4d1', hasLiveStream: () => false }).value)
+  const page = new WatchPage(settings({ search: '?session=7b20e4d1', liveChannels: () => [] }).value)
   page.mount(root, header)
   expect(facts.textContent).toContain('Shared session 7b20e4d1')
   expect(watchMineButton(facts)).toBeUndefined()
@@ -383,7 +382,7 @@ test('a shared session without a live own stream shows no Watch mine', async () 
 
 test('once unmount started, Watch mine does nothing', async () => {
   const { root, facts, header } = rig()
-  const { value, watchMine } = settings({ search: '?session=7b20e4d1', hasLiveStream: () => true })
+  const { value, watchMine } = settings({ search: '?session=7b20e4d1', liveChannels: () => ['news'] })
   const page = new WatchPage(value)
   page.mount(root, header)
   const button = watchMineButton(facts)!

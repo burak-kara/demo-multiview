@@ -78,9 +78,9 @@ export function renderFacts(facts: HTMLElement): HeaderFacts {
 
   const chips = element('ul', 'chips')
   chips.setAttribute('aria-label', 'Switching mode')
-  const later = element('li', 'chip chip-off', 'SSTS (WIP)')
-  later.title = 'later'
-  chips.append(element('li', 'chip chip-on', 'SWITCH_FROM'), later)
+  const ssts = element('li', 'chip chip-off', 'SSTS (WIP)')
+  ssts.title = 'Not in this demo yet'
+  chips.append(element('li', 'chip chip-on', 'SWITCH_FROM'), ssts)
 
   const header: HeaderFacts = {
     setSession({ id, own }, action) {

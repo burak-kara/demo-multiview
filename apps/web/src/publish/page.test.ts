@@ -259,8 +259,7 @@ const sharedWatch = (): WatchSettings => ({
   relayUrl: 'moqt://watch.example:4433',
   search: '?session=7b20e4d1',
   ownSession: '3f9a1c02',
-  liveChannels: () => [],
-  hasLiveStream: () => true,
+  liveChannels: () => ['news'],
   watchMine: () => {},
   onLive: () => () => {},
   // No relay in tests: the discovery session never opens

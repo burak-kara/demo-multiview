@@ -47,7 +47,6 @@ const router = new Router(
         ownSession: service.session,
         liveChannels: () => service.liveChannels(),
         onLive: (listener) => service.onLive(listener),
-        hasLiveStream: () => service.liveChannels().length > 0,
         watchMine,
         openDiscovery,
       }),
