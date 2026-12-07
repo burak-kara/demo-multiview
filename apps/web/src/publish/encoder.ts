@@ -30,16 +30,21 @@ export interface EncodedFrame {
 /** Encodes one rendition with WebCodecs: a key frame on every GoP boundary or on request. */
 export class RenditionEncoder {
   readonly #encoder: VideoEncoder
-  readonly #rendition: Rendition
   readonly #gopFrames: number
-  readonly #pending: number[] = []
+  /** Frame index by timestamp (unique within one encoder); the encoder may drop a frame. */
+  readonly #pending = new Map<number, number>()
   #description: Uint8Array | undefined
 
   constructor(rendition: Rendition, ladder: Ladder, onFrame: (f: EncodedFrame) => void, onError: (e: Error) => void) {
-    this.#rendition = rendition
     this.#gopFrames = ladder.gopFrames
     this.#encoder = new VideoEncoder({
       output: (chunk, meta) => {
+        const frameIndex = this.#pending.get(chunk.timestamp)
+        if (frameIndex === undefined) {
+          onError(new Error(`encoder output for an unknown frame: ${chunk.timestamp}`))
+          return
+        }
+        this.#pending.delete(chunk.timestamp)
         const description = meta?.decoderConfig?.description
         if (description) this.#description = toBytes(description)
         const data = new Uint8Array(chunk.byteLength)
@@ -47,7 +52,7 @@ export class RenditionEncoder {
         const key = chunk.type === 'key'
         onFrame({
           rendition: rendition.name,
-          frameIndex: this.#pending.shift() ?? -1,
+          frameIndex,
           key,
           timestampUs: chunk.timestamp,
           data,
@@ -65,21 +70,17 @@ export class RenditionEncoder {
       latencyMode: 'realtime',
       hardwareAcceleration: ENCODER_ACCELERATION,
       avc: { format: 'avc' },
-    } as VideoEncoderConfig)
+    })
   }
 
   /** Encodes `frame` (sized to this rendition); a key frame on a GoP boundary or when `forceKey`. */
   encode(frame: VideoFrame, frameIndex: number, forceKey = false): void {
-    this.#pending.push(frameIndex)
+    this.#pending.set(frame.timestamp, frameIndex)
     this.#encoder.encode(frame, { keyFrame: forceKey || frameIndex % this.#gopFrames === 0 })
   }
 
   get queueSize(): number {
     return this.#encoder.encodeQueueSize
-  }
-
-  get rendition(): Rendition {
-    return this.#rendition
   }
 
   close(): void {
