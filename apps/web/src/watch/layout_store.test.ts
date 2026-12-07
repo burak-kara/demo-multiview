@@ -195,3 +195,16 @@ test('savedRect gives the valid rect of one id, else undefined', () => {
   expect(savedRect(storage, KEY, 'cam-3')).toBeUndefined()
   expect(savedRect(stored('not json'), KEY, 'cam-1')).toBeUndefined()
 })
+
+test('a storage that throws gives undefined', () => {
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+  const denied = {
+    getItem: () => {
+      throw new DOMException('denied', 'SecurityError')
+    },
+  } as unknown as Storage
+  expect(restoreLayout(denied, KEY, IDS)).toBeUndefined()
+  expect(savedRect(denied, KEY, 'cam-1')).toBeUndefined()
+  expect(warn).toHaveBeenCalledTimes(2)
+  warn.mockRestore()
+})

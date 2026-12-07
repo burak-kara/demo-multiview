@@ -154,6 +154,30 @@ test('PUBLISH_DONE puts a marker and ends the lane', () => {
   expect(lane?.endedAt).toBeDefined()
 })
 
+test('endLane marks a lane once', () => {
+  const { model, feed, client } = setup()
+  client.subscribe(1n, 'high', cameraTuple(1))
+  const at = now()
+  feed.endLane('cam-1', 'high', at)
+  feed.endLane('cam-1', 'high', at + 5)
+  const lane = model.lanes(now())[0]
+  expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'ENDED'])
+  expect(lane?.endedAt).toBe(at)
+})
+
+test('endLane leaves a lane that PUBLISH_DONE ended, and a lane that does not exist', () => {
+  const { model, feed, client } = setup()
+  client.subscribe(1n, 'high', cameraTuple(1))
+  client.emit('peerpublishdone', { kind: 'publishDone', statusCode: 0, streamCount: 0n, errorReason: '' } as never, 1n)
+  const done = model.lanes(now())[0]?.endedAt
+  feed.endLane('cam-1', 'high', now() + 5)
+  feed.endLane('cam-9', 'high', now())
+  const lanes = model.lanes(now())
+  expect(lanes.map((lane) => lane.key)).toEqual(['cam-1/high'])
+  expect(lanes[0]?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'PUBLISH_DONE'])
+  expect(lanes[0]?.endedAt).toBe(done)
+})
+
 test('attach replaces the earlier client', () => {
   const { model, feed, client: old } = setup()
   const next = new FakeClient()

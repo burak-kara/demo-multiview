@@ -20,7 +20,7 @@ import { logger } from 'moqtail/util'
 import { type HeaderFacts, NO_SESSIONS } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { sessionPrefix, watchSession } from '../shell/session'
-import { EMPTY_TEXT, MultiviewApp, type ViewHandle } from './app'
+import { MultiviewApp, type ViewHandle } from './app'
 import { parseViewerConfig } from './config'
 import { type DiscoveryClient, SourceDirectory } from './discovery'
 import './elements/multiview_player'
@@ -162,16 +162,12 @@ export class WatchPage implements Page {
         ...(session.own && { admit: (sourceId: string) => this.#settings.liveChannels().includes(sourceId) }),
       },
     )
-    // The player is on the page and defined by now, so the empty state is not reset by its first connection
-    if (sources.length === 0) player.setEmpty(EMPTY_TEXT)
     this.#app = app
     if (session.own) {
       // Once a view plays, discovery reports new channels (NAMESPACE), maybe before they are live here
-      this.#unsubscribe = this.#settings.onLive((channel) => {
-        if (app.layout.size === 0) app.add(channel)
-        else app.recheck()
-      })
+      this.#unsubscribe = this.#settings.onLive((channel) => app.onLive(channel))
     }
+    // The player is on the page and defined by now, so its first connection does not reset the empty text that start shows
     void start(app)
   }
 

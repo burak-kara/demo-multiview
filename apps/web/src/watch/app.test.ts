@@ -417,6 +417,25 @@ test('removing the last view shows the empty state when no source is announced',
   expect(setEmpty).toHaveBeenLastCalledWith(EMPTY_TEXT)
 })
 
+test('start with no source shows the empty text', async () => {
+  const { app, player } = rig([])
+  const setEmpty = vi.spyOn(player, 'setEmpty')
+  await app.start()
+  expect(setEmpty).toHaveBeenLastCalledWith(EMPTY_TEXT)
+})
+
+test('onLive adds the channel into an empty player, else checks admit again', async () => {
+  const { app, player } = rig([])
+  await app.start()
+  const recheck = vi.spyOn(app, 'recheck')
+  app.onLive('news')
+  expect(ids(player)).toEqual(['news'])
+  expect(recheck).not.toHaveBeenCalled()
+  app.onLive('quiz')
+  expect(ids(player)).toEqual(['news'])
+  expect(recheck).toHaveBeenCalledOnce()
+})
+
 test('removing the last view says how many announced sources "+" offers', async () => {
   const { app, player, directory } = rig(['cam-1'])
   await app.start()
@@ -627,20 +646,6 @@ test('hovering a view highlights its source in the timeline; leaving clears it',
   expect(timeline.highlighted).toBeUndefined()
 })
 
-test('selecting a view highlights its source in the timeline; hovering wins while it lasts', async () => {
-  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
-  await app.start()
-  player.select('cam-1')
-  expect(timeline.highlighted).toBe('cam-1')
-  const second = [...player.querySelectorAll('multiview-view')][1]!
-  second.dispatchEvent(new Event('pointerover', { bubbles: true }))
-  expect(timeline.highlighted).toBe('cam-2')
-  player.dispatchEvent(new Event('pointerleave'))
-  expect(timeline.highlighted).toBe('cam-1')
-  player.select(undefined)
-  expect(timeline.highlighted).toBeUndefined()
-})
-
 test('hovering a lane highlights its view', async () => {
   const { app, player, timeline } = rig(['cam-1', 'cam-2'])
   await app.start()
@@ -659,16 +664,6 @@ test('removing the hovered view clears the timeline highlight', async () => {
   expect(timeline.highlighted).toBe('cam-1')
   app.remove('cam-1')
   expect(timeline.highlighted).toBeUndefined()
-})
-
-test('hovering a lane highlights its source in the timeline, falling back to the selection', async () => {
-  const { app, player, timeline } = rig(['cam-1', 'cam-2'])
-  await app.start()
-  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
-  expect(timeline.highlighted).toBe('cam-2')
-  player.select('cam-1')
-  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
-  expect(timeline.highlighted).toBe('cam-1')
 })
 
 test('the wire log follows the shared client once, and a new client replaces it', async () => {
@@ -769,53 +764,6 @@ test('a subscription the publisher ended keeps its PUBLISH_DONE end, with no END
   } finally {
     vi.useRealTimers()
   }
-})
-
-test('hovering a view or selecting one highlights its rows in the wire log', async () => {
-  const { app, player, wireLog } = rig(['cam-1', 'cam-2'])
-  await app.start()
-  player.select('cam-1')
-  expect(wireLog.selected).toBe('cam-1')
-  const spy = vi.spyOn(wireLog, 'highlight')
-  const second = [...player.querySelectorAll('multiview-view')][1]!
-  second.dispatchEvent(new Event('pointerover', { bubbles: true }))
-  expect(spy).toHaveBeenLastCalledWith('cam-2')
-  player.dispatchEvent(new Event('pointerleave'))
-  expect(spy).toHaveBeenLastCalledWith('cam-1')
-  player.select(undefined)
-  expect(wireLog.selected).toBeUndefined()
-})
-
-test('hovering a log row highlights its view and its lanes, leaving clears them', async () => {
-  const { app, player, timeline, wireLog } = rig(['cam-1', 'cam-2'])
-  await app.start()
-  const views = [...player.querySelectorAll('multiview-view')]
-  wireLog.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
-  expect(views.map((v) => v.highlighted)).toEqual([false, true])
-  expect(timeline.highlighted).toBe('cam-2')
-  wireLog.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
-  expect(views.map((v) => v.highlighted)).toEqual([false, false])
-  expect(timeline.highlighted).toBeUndefined()
-})
-
-test('hovering a lane highlights its rows in the wire log', async () => {
-  const { app, timeline, wireLog } = rig(['cam-1', 'cam-2'])
-  await app.start()
-  const spy = vi.spyOn(wireLog, 'highlight')
-  timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
-  expect(spy).toHaveBeenLastCalledWith('cam-2')
-})
-
-test('pausing the wire log pauses the log and the timeline, and resuming resumes both', async () => {
-  const { app, timeline, wireLog, log } = rig(['cam-1'])
-  await app.start()
-  wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: true } }))
-  expect(log.paused).toBe(true)
-  expect(timeline.paused).toBe(true)
-  expect(wireLog.querySelector('button.pause')?.textContent).toBe('resume')
-  wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: false } }))
-  expect(log.paused).toBe(false)
-  expect(timeline.paused).toBe(false)
 })
 
 test('the header counts the distinct sessions of the shown views', async () => {

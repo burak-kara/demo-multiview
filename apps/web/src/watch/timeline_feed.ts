@@ -136,6 +136,14 @@ export class TimelineFeed {
     if (track) this.#mark(track, performance.now(), `REQUEST_UPDATE ${priority}`, priority)
   }
 
+  /**
+   * The subscription of a lane ended at `at` with no PUBLISH_DONE (the viewer saw its request end):
+   * puts an ENDED marker on the lane, unless the lane has ended already or does not exist.
+   */
+  endLane(sourceId: string, track: string, at: number): void {
+    if (this.#model.ended(sourceId, track, at)) this.#model.marker(sourceId, track, at, 'ENDED')
+  }
+
   readonly #onPublishDone = (_message: PublishDone, requestId: bigint): void => {
     const track = this.#requestTrack(requestId)
     if (!track) return
