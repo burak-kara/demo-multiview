@@ -93,7 +93,7 @@ export interface AppDeps {
   admit?: (sourceId: string) => boolean
   /**
    * Opens a session of the app's own on the relay, for SUBSCRIBE_NAMESPACE while no view holds the
-   * players' shared client (MOQtail finding #31). Without it, the app discovers sources only once
+   * players' shared client (moqtail-ts does not export it). Without it, the app discovers sources only once
    * a view plays.
    */
   connect?: () => Promise<DiscoveryClient>

@@ -26,8 +26,8 @@ interface Attempt {
 }
 
 /**
- * The viewer's own session for discovery, while no view's player holds the shared client (MOQtail
- * finding #31). At most one is opening or open.
+ * The viewer's own session for discovery, while no view's player holds the shared client. At most
+ * one is opening or open.
  *
  * - `open` connects; once set up, the session's client goes to `onClient`.
  * - A session that ends by itself (`sessionterminated`) is dropped, not closed, and `onChange` is

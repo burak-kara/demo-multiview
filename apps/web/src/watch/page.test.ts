@@ -318,7 +318,7 @@ test('own session: a discovered channel that is not live is not shown; one that 
   const page = new WatchPage(value)
   page.mount(root, header)
   const client = await connect()
-  // `old` stopped earlier: the relay still announces it (MOQtail finding #34)
+  // `old` stopped earlier: the relay still announces it
   client.announce('multiview/3f9a1c02', 'news')
   client.announce('multiview/3f9a1c02', 'old')
   // `quiz` is announced before the page learns that it is live

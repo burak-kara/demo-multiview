@@ -235,7 +235,7 @@ test('a source that admit refuses does not join; recheck lets it join once admit
   await settle()
   const setAvailable = vi.spyOn(player, 'setAvailable')
   client.announce('multiview', 'cam-1')
-  // Withdrawn but still announced by the relay (finding #34), or announced before it is known live
+  // Withdrawn but still announced by the relay, or announced before it is known live
   client.announce('multiview', 'cam-2')
   await settle()
   expect(ids(player)).toEqual(['cam-1'])

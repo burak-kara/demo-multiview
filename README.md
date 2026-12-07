@@ -14,7 +14,7 @@ selecting a view, a timeline lane or a log row highlights the same source in all
 - **One session for all views.** One to six views, each its own `MOQtailPlayer`, share one MOQT
   session to the relay. On a shared session, while no view is shown, the viewer holds a discovery
   session of its own instead. The header counts the distinct sessions (one expected), and shows
-  the ALPN, the relay and the switching mode.
+  the ALPN (`moqt-22`), the relay and the switching-mode chips (`SWITCH_FROM` on, `SSTS (WIP)` off).
 - **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
   its bottom-right handle to resize it (the handle shows while the control bar shows, and on the
   bottom row it sits just above the bar); edges snap to cells, and a view glides to its new place.
@@ -53,10 +53,12 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   certain. Filter by view, pause, copy as text. A SUBSCRIPTION ENDED note says who ended a
   subscription: PUBLISH_DONE from the publisher, or STOP_SENDING by this subscriber.
 
-Each source is a namespace `multiview/<name>`; the name is also the catalog label and the text on
-the frame. A name has 1 to 32 characters from `a-z`, `0-9` and `-`, and each name is unique. Each
-source has an MSF catalog (`catalog`) and two LOC video tracks, `high` (1280×720, 2 Mbps) and
-`low` (320×180, 250 kbps), at 30 fps with a 2 s GoP.
+Each source is a namespace `multiview/<session>/<channel>`, where `<session>` is 8 hex digits
+and `<channel>` is 1 to 32 characters from `a-z`, `0-9` and `-` (also the catalog label and the
+text on the frame). Each source has an MSF catalog (`catalog`) and LOC video tracks with a 2 s
+GoP: camera and screen share send `high` (1280×720, 2 Mbps) and `low` (320×180, 250 kbps) at
+30 fps; test pattern sends `high` (1280×720, 1 Mbps), `mid` (640×360, 350 kbps) and `low`
+(320×180, 125 kbps) at 10 fps.
 
 ## Run
 
@@ -161,39 +163,40 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
 - **Old rendition overlaps the new one.** On a rendition switch, the old rendition stops only
   after the new one plays (the relay ends it with PUBLISH_DONE). There is a short overlap: the
   old rendition ends at a group boundary after the new one starts, so the view receives both.
-- **Restart the relay after the publisher.** When the publisher restarts on a running relay,
-  new viewers get no data from the returning tracks (finding #28). Stop and start the relay
-  (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again. The
-  Publish page avoids the case: each page load makes a new session, so a returning publisher has
+- **Restart the relay after an external publisher.** When a publisher restarts on the same
+  namespaces on a running relay, new viewers get no data from the returning tracks. Stop and start
+  the relay (`npm run relay -- stop`, then `npm run relay`) before you start the publisher again.
+  The Publish page avoids the case: each page load makes a new session, so a returning publisher has
   new namespaces.
 - **One session for each page load.** Reload Publish and the session id changes: the old share
   links name streams that have stopped. A stopped channel name cannot be used again in the same
   session (the page keeps the name burnt, because the relay can still announce the old
   namespace); give the new stream another name.
-- **The relay has 10 s to answer a start (finding #35).** moqtail sets no time limit on connect,
+- **The relay has 10 s to answer a start.** moqtail sets no time limit on connect,
   PUBLISH_NAMESPACE or PUBLISH. The Publish page fails a start after 10 s. A reply that arrives
   later is withdrawn while another stream keeps the session up; otherwise the page closes the
   session at the deadline.
 - **Publish ignores `?relay=`.** A crafted link cannot send your camera to another relay. Set the
   relay in the RELAY URL field, before the first Go Live.
-- **The relay announces streams that stopped (finding #34).** After a stream with a viewer
+- **The relay announces streams that stopped.** After a stream with a viewer
   stops, the relay still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its
   tracks gets SUBSCRIBE_OK and no media (the catalog can still arrive). A view that receives no
   media data within 6 s of each connection says "Publisher left"; media that comes later brings
   it back. Watch on the own session shows and offers only the streams that this page has live.
-- **No SSTS yet.** The rendition follows the view's size, not the relay.
+- **SSTS is not implemented yet.** The rendition follows the view's size, not the relay; the
+  header shows `SSTS (WIP)` as inactive.
 - **Discovery uses a second session while no view is shown.** The players' shared client is not
-  exported by moqtail-ts, so the viewer reaches it only from a started player (finding #31).
+  exported by moqtail-ts, so the viewer reaches it only from a started player.
   Until a view's player connects, the viewer sends SUBSCRIBE_NAMESPACE on a session of its own;
   for a moment at the handover both sessions are open. A discovery session that the relay closes
   is not opened again until the last view is removed or the page is reloaded.
-- **A share link offers streams that stopped (finding #34).** On a shared session the viewer
+- **A share link offers streams that stopped.** On a shared session the viewer
   cannot tell which announced channels are still live, so "+" can offer a channel that stopped;
   its view says "Publisher left".
 - **Replies are paired only when certain.** The client reports a reply without its request id.
   SUBSCRIBE_OK, and a REQUEST_ERROR to a SUBSCRIBE, are matched through the request. REQUEST_OK
   and the other REQUEST_ERRORs are matched only while one request waits for such a reply. Other
   replies show no request id and no round-trip time.
-- **A view whose publisher left keeps retrying.** Its player retries its subscriptions until
-  you remove the view: a player cannot stop one source's requests without `destroy()`, which
-  also releases the shared session.
+- **A view whose publisher left keeps retrying.** When a publisher leaves, its view stays on
+  screen and the player keeps retrying its subscriptions until you remove the view (a player cannot
+  stop one source's requests without `destroy()`, which also releases the shared session).
