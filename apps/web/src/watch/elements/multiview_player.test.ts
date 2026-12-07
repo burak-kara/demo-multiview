@@ -559,6 +559,46 @@ test('raising a covered view runs one reveal and clears the mask after it', () =
   expect(mask(a)).toEqual(NO_MASK)
 })
 
+/** Sets `--glide` and `--ease-out` on `:root` for one test; `undefined` removes one. */
+function setMotionTokens(glide: string | undefined, easeOut: string | undefined): void {
+  const root = document.documentElement.style
+  const before = [root.getPropertyValue('--glide'), root.getPropertyValue('--ease-out')]
+  const apply = (name: string, value: string | undefined): void => {
+    if (value === undefined) root.removeProperty(name)
+    else root.setProperty(name, value)
+  }
+  apply('--glide', glide)
+  apply('--ease-out', easeOut)
+  onTestFinished(() => {
+    apply('--glide', before[0])
+    apply('--ease-out', before[1])
+  })
+}
+
+test('the reveal uses the --glide duration and the --ease-out curve', () => {
+  setMotionTokens('0.25s', 'ease-in')
+  const { a } = covered()
+  pointer(a, 'pointerdown', 10, 10)
+  expect(animations.map((animation) => animation.options)).toEqual([{ duration: 250, easing: 'ease-in' }])
+})
+
+test('the player reads the motion tokens once, when it connects', () => {
+  setMotionTokens('0.25s', 'ease-in')
+  const { a } = covered()
+  setMotionTokens('0.5s', 'linear')
+  pointer(a, 'pointerdown', 10, 10)
+  expect(animations.map((animation) => animation.options)).toEqual([{ duration: 250, easing: 'ease-in' }])
+})
+
+test('the player fails to connect when --glide or --ease-out is missing or invalid', () => {
+  setMotionTokens(undefined, 'ease-in')
+  expect(() => player()).toThrow(/CSS time/)
+  setMotionTokens('180', 'ease-in')
+  expect(() => player()).toThrow(/CSS time/)
+  setMotionTokens('0.18s', undefined)
+  expect(() => player()).toThrow(/--ease-out/)
+})
+
 test('raising an uncovered view runs no reveal', () => {
   const { a, b } = twoViews()
   pointer(a, 'pointerdown', 10, 10)

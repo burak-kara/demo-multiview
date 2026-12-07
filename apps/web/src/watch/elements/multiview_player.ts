@@ -15,6 +15,7 @@
  */
 
 import { acceptHintOnTab, pickChannelHint } from '../../shell/channels'
+import { cssTime } from '../../shell/css_time'
 import {
   type ArrowKey,
   COLUMNS,
@@ -47,8 +48,13 @@ const isRemoveKey = (key: string): boolean => key === 'Delete' || key === 'Backs
 /** The keys the player handles; each one shows the control bar (Tab does too, see `MultiviewControls`). */
 const isHandledKey = (key: string): boolean => isSelectKey(key) || isRemoveKey(key) || key === 'Escape' || isArrow(key)
 
-/** The raise reveal: the motion of the view glide (styles.css). */
-const REVEAL_TIMING: KeyframeAnimationOptions = { duration: 180, easing: 'cubic-bezier(0, 0, 0.2, 1)' }
+/** The raise reveal: the motion of the view glide, the `--glide` and `--ease-out` tokens of styles.css. */
+function revealTiming(element: Element): KeyframeAnimationOptions {
+  const style = getComputedStyle(element)
+  const easing = style.getPropertyValue('--ease-out').trim()
+  if (!easing) throw new Error('The custom property --ease-out is not set')
+  return { duration: cssTime(style.getPropertyValue('--glide')), easing }
+}
 
 const MASK_PROPERTIES = ['mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-composite'] as const
 
@@ -90,6 +96,8 @@ export class MultiviewPlayer extends HTMLElement {
   readonly #reveals = new Map<string, Animation>()
   #selected: string | undefined
   #built = false
+  /** Read once, in `connectedCallback`. */
+  #revealTiming: KeyframeAnimationOptions = {}
 
   /** The views' own isolated layer: the overlays that follow it stack above the views by DOM order. */
   readonly #viewsLayer = element('div', 'views')
@@ -125,6 +133,7 @@ export class MultiviewPlayer extends HTMLElement {
     this.style.setProperty('--columns', String(COLUMNS))
     this.style.setProperty('--rows', String(ROWS))
     if (!this.#built) {
+      this.#revealTiming = revealTiming(this)
       this.#built = true
       this.setAttribute('tabindex', '0')
       this.#build()
@@ -324,7 +333,7 @@ export class MultiviewPlayer extends HTMLElement {
     view.style.setProperty('mask-position', mask.position)
     view.style.setProperty('mask-repeat', 'no-repeat')
     view.style.setProperty('mask-composite', mask.composite)
-    const animation = view.animate([{ '--reveal': 0 }, { '--reveal': 1 }], REVEAL_TIMING)
+    const animation = view.animate([{ '--reveal': 0 }, { '--reveal': 1 }], this.#revealTiming)
     this.#reveals.set(sourceId, animation)
     // The events come after the call that caused them: by then a new reveal may own the mask
     const end = (): void => {

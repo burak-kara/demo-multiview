@@ -21,5 +21,5 @@ export default defineConfig({
   plugins: [tailwindcss()],
   server: { port: 5173, strictPort: true },
   worker: { format: 'es' },
-  test: { name: 'web', environment: 'happy-dom' },
+  test: { name: 'web', environment: 'happy-dom', setupFiles: ['./src/test_setup.ts'] },
 })
