@@ -15,7 +15,7 @@
  */
 
 import { PublishDoneStatusCode, Tuple, type PublishDone } from 'moqtail/model'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { SubscriberPriority } from './subscriber_priority'
 import { cameraTuple, FakeClient } from './testing'
 
@@ -95,21 +95,27 @@ test('detach stops tracking the client', () => {
   expect(client.updates).toEqual([])
 })
 
-test('sends the update once SUBSCRIBE_OK is handled, without waiting for data', async () => {
-  client.subscribe(4n, 'high', NAMESPACE)
+test('SUBSCRIBE_OK alone sends no update; the first data header does', () => {
+  vi.useFakeTimers()
+  try {
+    client.subscribe(4n, 'high', NAMESPACE)
 
-  client.emit('messagereceived', {
-    kind: 'subscribeOk',
-    trackAlias: 104n,
-    parameters: {},
-    trackProperties: [],
-  } as never)
-  // The client records the alias while it handles the message, after the event
-  client.recordAlias(4n, 104n)
-  expect(client.updates).toEqual([])
+    client.emit('messagereceived', {
+      kind: 'subscribeOk',
+      trackAlias: 104n,
+      parameters: {},
+      trackProperties: [],
+    } as never)
+    // The client records the alias while it handles the message, after the event
+    client.recordAlias(4n, 104n)
+    vi.runAllTimers()
+    expect(client.updates).toEqual([])
 
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
+    client.dataHeader()
+    expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('skips subscriptions that are ending: cancelled, or done at the publisher', () => {

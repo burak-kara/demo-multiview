@@ -148,9 +148,10 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   large and small views play the same. A bandwidth limit between the relay and the viewer
   is needed to see an effect; that test is not done yet.
 - **The player subscribes at a fixed priority.** The viewer changes each subscription's priority
-  with REQUEST_UPDATE right after the relay accepts it. The relay applies a new priority to the
-  streams it opens after that, so the first stream of a subscription can still go out at the
-  default priority (128).
+  with REQUEST_UPDATE once the first data stream of the subscription opens (the library gives no
+  earlier signal that the subscription is accepted). The relay applies a new priority to the
+  streams it opens after that, so the first stream of a subscription goes out at the default
+  priority (128).
 - **A priority update can close the session in a narrow window.** The library's
   `subscribeUpdate` closes the session when the request's stream is already closed. The viewer
   skips cancelled and finished subscriptions, but a subscription that the player is cancelling
