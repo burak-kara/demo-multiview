@@ -905,6 +905,7 @@ test('pausing the wire log pauses the log and the timeline, and resuming resumes
   wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: true } }))
   expect(log.paused).toBe(true)
   expect(timeline.paused).toBe(true)
+  expect(wireLog.querySelector('button.pause')?.textContent).toBe('resume')
   wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: false } }))
   expect(log.paused).toBe(false)
   expect(timeline.paused).toBe(false)

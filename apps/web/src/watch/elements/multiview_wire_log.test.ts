@@ -248,3 +248,34 @@ test('new rows do not scroll a list the user scrolled up', async () => {
   await frame()
   expect(top).toBe(1000)
 })
+
+test('the paused setter shows the log state without a click and does not write it', () => {
+  const { element, log } = rig()
+  log.paused = true
+  element.paused = false
+  expect(button(element, 'pause').textContent).toBe('resume')
+  expect(log.paused).toBe(true)
+  log.paused = false
+  element.paused = true
+  expect(button(element, 'pause').textContent).toBe('pause')
+  expect(log.paused).toBe(false)
+})
+
+test('more changes than the log keeps, with no frame, still draw the right rows', async () => {
+  const log = new WireLog(3)
+  const element = document.createElement('multiview-wire-log')
+  element.log = log
+  document.body.append(element)
+  // A hidden tab runs no frame: hold the callback back while the rows arrive.
+  const held: FrameRequestCallback[] = []
+  const requestFrame = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+    held.push(callback)
+    return held.length
+  })
+  for (let n = 1; n <= 10; n++) log.add({ at: n, direction: 'out', type: 'FETCH', text: `row ${n}` })
+  requestFrame.mockRestore()
+  expect(held).toHaveLength(1)
+  held[0]!(0)
+  const details = [...element.querySelectorAll('li .detail')].map((detail) => detail.textContent)
+  expect(details).toEqual(['row 8', 'row 9', 'row 10'])
+})
