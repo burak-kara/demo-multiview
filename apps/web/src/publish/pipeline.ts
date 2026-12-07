@@ -27,6 +27,8 @@ const LOG = 'publisher/pipeline'
 const MAX_ENCODE_QUEUE = 2
 const STATS_INTERVAL_MS = 1000
 
+type StatsMessage = Extract<FromWorker, { type: 'stats' }>
+
 /** One stream as the worker starts it; `frames` carries camera or screen frames, else it draws the test pattern. */
 export interface PipelineSpec {
   id: number
@@ -51,7 +53,8 @@ interface Rung {
 export class StreamPipeline {
   readonly #spec: PipelineSpec
   readonly #broadcast: StreamBroadcast
-  readonly #post: (m: FromWorker) => void
+  readonly #post: (m: StatsMessage) => void
+  readonly #onFailed: (message: string) => void
   readonly #ladder: Ladder
   readonly #rungs: Rung[]
   #reader: ReadableStreamDefaultReader<VideoFrame> | undefined
@@ -68,10 +71,17 @@ export class StreamPipeline {
   #halted = false
   #stopping: Promise<void> | undefined
 
-  constructor(spec: PipelineSpec, broadcast: StreamBroadcast, post: (m: FromWorker) => void) {
+  /** `post` sends the stats; `onFailed` hears of a failure while live, once, after capture and encoding stopped. */
+  constructor(
+    spec: PipelineSpec,
+    broadcast: StreamBroadcast,
+    post: (m: StatsMessage) => void,
+    onFailed: (message: string) => void,
+  ) {
     this.#spec = spec
     this.#broadcast = broadcast
     this.#post = post
+    this.#onFailed = onFailed
     this.#ladder = LADDERS[spec.kind]
     this.#rungs = []
     try {
@@ -194,12 +204,12 @@ export class StreamPipeline {
     this.#encodedSinceStats = 0
   }
 
-  /** A failure while live: report it, then stop and withdraw this stream only. */
+  /** A failure while live: stops capture and encoding, and reports it; the owner withdraws the stream. */
   #fail(message: string): void {
     if (this.#halted) return
     logger.error(LOG, this.#spec.label, message)
-    this.#post({ type: 'failed', id: this.#spec.id, message, announced: true })
-    this.stop().catch((e: unknown) => logger.error(LOG, this.#spec.label, 'stop after failure:', e))
+    this.#halt()
+    this.#onFailed(message)
   }
 
   /** Stops the tick and the stats, releases the frames (a held frame stalls capture) and closes the encoders. */
