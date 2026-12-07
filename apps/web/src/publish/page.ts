@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import { CONNECTING, type HeaderFacts, NO_SESSIONS, sessionsText, type SessionStatus } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { shareLink, streamNamespace } from '../shell/session'
@@ -111,8 +112,8 @@ export class PublishPage implements Page {
   #parts: Parts | undefined
   #cameras: readonly CameraInfo[] = []
   #listing = false
-  /** A listing was asked for during one: run it once more after it, so the list is current. */
-  #listAgain = false
+  /** Counts the listings asked for: one asked for during a listing makes it run once more, so the list is current. */
+  #listRequests = 0
   #link: string | undefined
   #copied: ReturnType<typeof setTimeout> | undefined
   /** Removes every DOM listener the page added. */
@@ -142,10 +143,10 @@ export class PublishPage implements Page {
     this.#service.on('stats', this.#onStats)
     this.#service.on('capturegranted', this.#onCaptureGranted)
     this.#render()
-    void this.#listCameras()
+    background(LOG, this.#listCameras())
   }
 
-  async unmount(): Promise<void> {
+  unmount(): Promise<void> {
     this.#header = undefined
     this.#service.off('change', this.#render)
     this.#service.off('stats', this.#onStats)
@@ -156,6 +157,7 @@ export class PublishPage implements Page {
     this.#cards.clear()
     this.#root?.replaceChildren()
     this.#root = this.#parts = undefined
+    return Promise.resolve()
   }
 
   #listen(parts: Parts, signal: AbortSignal): void {
@@ -193,7 +195,13 @@ export class PublishPage implements Page {
       signal,
     })
     if ('mediaDevices' in navigator)
-      navigator.mediaDevices.addEventListener('devicechange', () => void this.#listCameras(), { signal })
+      navigator.mediaDevices.addEventListener(
+        'devicechange',
+        () => {
+          background(LOG, this.#listCameras())
+        },
+        { signal },
+      )
   }
 
   readonly #render = (): void => {
@@ -249,7 +257,9 @@ export class PublishPage implements Page {
   }
 
   /** The camera labels and ids appear once the visitor allowed a camera. */
-  readonly #onCaptureGranted = (): void => void this.#listCameras()
+  readonly #onCaptureGranted = (): void => {
+    background(LOG, this.#listCameras())
+  }
 
   readonly #onStats = (id: number, stats: StreamStats): void => {
     const element = this.#cards.get(id)
@@ -259,13 +269,14 @@ export class PublishPage implements Page {
   async #listCameras(): Promise<void> {
     if (!('mediaDevices' in navigator)) return
     if (this.#listing) {
-      this.#listAgain = true
+      this.#listRequests++
       return
     }
     this.#listing = true
     try {
+      let seen: number
       do {
-        this.#listAgain = false
+        seen = this.#listRequests
         try {
           const cameras = await listCameras()
           if (this.#parts === undefined) return
@@ -274,10 +285,9 @@ export class PublishPage implements Page {
         } catch (error) {
           logger.warn(LOG, 'the cameras could not be listed', error)
         }
-      } while (this.#listAgain)
+      } while (this.#listRequests !== seen)
     } finally {
       this.#listing = false
-      this.#listAgain = false
     }
   }
 
@@ -312,20 +322,20 @@ function fragment(html: string): DocumentFragment {
 }
 
 function partsOf(root: HTMLElement): Parts {
-  const part = <T extends HTMLElement>(selector: string): T => {
-    const element = root.querySelector<T>(selector)
-    if (!element) throw new Error(`${selector} is missing from the Publish page`)
+  const part = <T extends HTMLElement>(selector: string, type: new () => T): T => {
+    const element = root.querySelector(selector)
+    if (!(element instanceof type)) throw new Error(`${selector} is missing from the Publish page`)
     return element
   }
   return {
-    relay: part('input.relay'),
-    sessionId: part('.session-id'),
-    shareUrl: part('.share-url'),
-    copy: part('button.copy'),
-    copyText: part('.copy-text'),
-    open: part('button.open'),
-    count: part('.stream-count'),
-    cards: part('.cards'),
-    add: part('button.add-card'),
+    relay: part('input.relay', HTMLInputElement),
+    sessionId: part('.session-id', HTMLElement),
+    shareUrl: part('.share-url', HTMLElement),
+    copy: part('button.copy', HTMLButtonElement),
+    copyText: part('.copy-text', HTMLElement),
+    open: part('button.open', HTMLButtonElement),
+    count: part('.stream-count', HTMLElement),
+    cards: part('.cards', HTMLElement),
+    add: part('button.add-card', HTMLButtonElement),
   }
 }

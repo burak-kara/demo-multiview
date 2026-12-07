@@ -23,8 +23,8 @@ const LOG = 'viewer/discovery'
 
 /** What {@link SourceDirectory} uses of a `MOQtailClient`. */
 export interface DirectoryClient {
-  on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
-  off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
+  on<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
+  off<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
   subscribeNamespace: Pick<MOQtailClient, 'subscribeNamespace'>['subscribeNamespace']
 }
 

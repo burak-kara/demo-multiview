@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import { errorMessage } from '../shell/errors'
 import type { StreamBroadcast } from './broadcast'
 import { LADDERS, type Ladder, type Rendition, type SourceKind } from './config'
@@ -96,7 +97,7 @@ export class StreamPipeline {
   start(): void {
     if (this.#spec.frames) {
       this.#reader = this.#spec.frames.getReader()
-      void this.#read(this.#reader)
+      background(LOG, this.#read(this.#reader))
     }
     const frameMs = 1000 / this.#ladder.framerate
     const startedAt = performance.now()

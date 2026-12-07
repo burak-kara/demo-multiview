@@ -16,14 +16,13 @@
 
 import { MOQtailClient } from 'moqtail/client'
 import { Tuple } from 'moqtail/model'
-import { expect, test, vi } from 'vitest'
+import { expect, expectTypeOf, test, vi } from 'vitest'
 import { TimelineFeed, type FeedClient } from './timeline_feed'
 import { TimelineModel } from './timeline_model'
 import { cameraTuple, FakeClient } from './testing'
 
 /** Typecheck: the real client satisfies the structural subset. */
-const _realClient = (client: MOQtailClient): FeedClient => client
-void _realClient
+expectTypeOf<MOQtailClient>().toExtend<FeedClient>()
 
 const setup = () => {
   const model = new TimelineModel({ timeOrigin: 0 })

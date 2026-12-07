@@ -104,7 +104,7 @@ test('Add stops at 6', () => {
   expect(root.querySelector('.stream-count')?.textContent).toBe('6 of 6')
 })
 
-test('the share row waits for a live stream; Copy writes the share link', async () => {
+test('the share row waits for a live stream; Copy writes the share link', () => {
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
   const { service, worker, root } = rig()
   const copy = root.querySelector<HTMLButtonElement>('button.copy')!

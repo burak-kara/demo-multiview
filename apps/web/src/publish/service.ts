@@ -15,6 +15,7 @@
  */
 
 import { Emitter, logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import { errorMessage } from '../shell/errors'
 import { DEFAULT_RELAY, streamNamespace } from '../shell/session'
 import type { captureCamera, captureScreen, videoFrames } from './capture'
@@ -188,7 +189,7 @@ export class PublishService extends Emitter<{
     const capturing = new Promise<MediaStream>((resolve) =>
       resolve(card.kind === 'camera' ? this.#capture.camera(card.deviceId) : this.#capture.screen()),
     )
-    void this.#publishCapture(worker, pending, capturing, message)
+    background(LOG, this.#publishCapture(worker, pending, capturing, message))
   }
 
   /** Stops a starting or live card and its capture. */

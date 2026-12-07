@@ -15,7 +15,7 @@
  */
 
 import { expect, test } from 'vitest'
-import { FullTrackName, Tuple, type Message } from 'moqtail/model'
+import { FullTrackName, RequestErrorCode, Tuple, type Message } from 'moqtail/model'
 import { describe as describeMessage, formatRow, messageType, WireLog, type LogRow } from './wire_log'
 
 const row = (n: number, sourceId?: string): LogRow => ({
@@ -73,7 +73,12 @@ test('describe shows track, priority and SWITCH_FROM of a SUBSCRIBE', () => {
 test('describe shows alias, error code and reason, and nothing for absent fields', () => {
   expect(describeMessage({ kind: 'subscribeOk', trackAlias: 7n, parameters: {}, trackProperties: [] })).toBe('alias 7')
   expect(describeMessage({ kind: 'requestOk', parameters: {}, trackProperties: [] })).toBe('')
-  const error = describeMessage({ kind: 'requestError', errorCode: 1, retryInterval: 0n, reasonPhrase: 'no token' })
+  const error = describeMessage({
+    kind: 'requestError',
+    errorCode: RequestErrorCode.Unauthorized,
+    retryInterval: 0n,
+    reasonPhrase: 'no token',
+  })
   expect(error).toBe('Unauthorized no token')
 })
 

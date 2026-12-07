@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import type { DiscoveryClient } from './discovery'
 
 const LOG = 'viewer/discovery-session'
@@ -59,7 +60,7 @@ export class DiscoverySession {
     if (this.#current) return
     const attempt: Attempt = {}
     this.#current = attempt
-    void this.#open(attempt)
+    background(LOG, this.#open(attempt))
   }
 
   /**

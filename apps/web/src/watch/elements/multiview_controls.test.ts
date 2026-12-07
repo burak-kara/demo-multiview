@@ -328,11 +328,9 @@ test('the fullscreen button fullscreens the parent of the player, not the player
   expect(onPlayer).not.toHaveBeenCalled()
 })
 
-const exitFullscreen = document.exitFullscreen
-
 afterEach(() => {
   Reflect.deleteProperty(document, 'fullscreenElement')
-  document.exitFullscreen = exitFullscreen
+  Reflect.deleteProperty(document, 'exitFullscreen')
 })
 
 test('in fullscreen, the fullscreen button exits it', () => {

@@ -79,7 +79,7 @@ export class MultiviewView extends HTMLElement {
 
   /** The source's name; it also names the remove button and is the label's title. */
   get label(): string {
-    return this.#label.textContent ?? ''
+    return this.#label.textContent
   }
 
   set label(label: string) {
@@ -91,7 +91,7 @@ export class MultiviewView extends HTMLElement {
 
   /** Short rendition and priority text, such as `720p · 64`. */
   get badge(): string {
-    return this.#badge.textContent ?? ''
+    return this.#badge.textContent
   }
 
   set badge(badge: string) {
@@ -100,7 +100,7 @@ export class MultiviewView extends HTMLElement {
 
   /** Text over the video, such as the error message; empty while it plays. */
   get message(): string {
-    return this.#status.textContent ?? ''
+    return this.#status.textContent
   }
 
   set message(message: string) {

@@ -18,7 +18,7 @@
 export const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/
 
 /** Example channel names that a channel field shows as its placeholder; each is a valid channel name. */
-export const CHANNEL_HINTS: readonly string[] = [
+export const CHANNEL_HINTS: readonly [string, ...string[]] = [
   'news',
   'sports',
   'weather',
@@ -42,7 +42,7 @@ export const CHANNEL_HINTS: readonly string[] = [
 export function pickChannelHint(taken: ReadonlySet<string>, random: () => number = Math.random): string {
   const free = CHANNEL_HINTS.filter((hint) => !taken.has(hint))
   const pool = free.length > 0 ? free : CHANNEL_HINTS
-  return pool[Math.floor(random() * pool.length)]!
+  return pool[Math.floor(random() * pool.length)] ?? CHANNEL_HINTS[0]
 }
 
 /**

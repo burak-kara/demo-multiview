@@ -290,7 +290,7 @@ describe('PublishService', () => {
     expect(service.table.cards).toMatchObject([{ state: 'draft', kind: 'test', channel: '' }])
   })
 
-  test('a stop before the capture starts returns the card to draft without an error', async () => {
+  test('a stop before the capture starts returns the card to draft without an error', () => {
     const { promise } = Promise.withResolvers<MediaStream>()
     const { service } = setup({ camera: () => promise })
     const card = draft(service, 'cam', 'camera')

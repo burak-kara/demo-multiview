@@ -17,6 +17,7 @@
 import { Tuple } from 'moqtail/model'
 import { formatMsfUrl, parseMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import { type HeaderFacts, NO_SESSIONS } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { sessionPrefix, watchSession } from '../shell/session'
@@ -173,7 +174,7 @@ export class WatchPage implements Page {
       this.#unsubscribe = this.#settings.onLive((channel) => app.onLive(channel))
     }
     // The player is on the page and defined by now, so its first connection does not reset the empty text that start shows
-    void start(app)
+    background(LOG, start(app))
   }
 
   async unmount(): Promise<void> {

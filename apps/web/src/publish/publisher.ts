@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import { errorMessage } from '../shell/errors'
 import { StreamBroadcast } from './broadcast'
 import { LADDERS } from './config'
@@ -99,8 +100,7 @@ export class Publisher {
   }
 
   handle(message: ToWorker): void {
-    if (message.type === 'start') void this.#start(message)
-    else void this.#stop(message.id)
+    background(LOG, message.type === 'start' ? this.#start(message) : this.#stop(message.id))
   }
 
   /**
@@ -111,10 +111,16 @@ export class Publisher {
   #end(id: number, stream: Stream, outcome: Outcome, withdrawal?: Promise<void>): void {
     if (this.#streams.get(id) === stream) this.#streams.delete(id)
     this.#post({ ...outcome, id })
-    if (withdrawal === undefined) return this.#connection.release(stream.hold)
-    void withdrawal
-      .catch((e: unknown) => logger.error(LOG, 'withdraw failed:', e))
-      .finally(() => this.#connection.release(stream.hold))
+    if (withdrawal === undefined) {
+      this.#connection.release(stream.hold)
+      return
+    }
+    background(
+      LOG,
+      withdrawal
+        .catch((e: unknown) => logger.error(LOG, 'withdraw failed:', e))
+        .finally(() => this.#connection.release(stream.hold)),
+    )
   }
 
   /** Ends a stream that a `stop` asked for: `stopped` once it is withdrawn, else `failed`. */
@@ -131,7 +137,7 @@ export class Publisher {
   async #start(m: StartMessage): Promise<void> {
     if (this.#streams.has(m.id)) {
       logger.warn(LOG, 'start for a stream that exists:', m.id)
-      void release(m.frames)
+      release(m.frames)
       return
     }
     const stream: Starting = {
@@ -143,11 +149,19 @@ export class Publisher {
     this.#streams.set(m.id, stream)
     const dropped = () => this.#streams.get(m.id) !== stream
     const { signal } = stream.abort
-    const aborted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    const aborted = new Promise<never>((_, reject) =>
+      signal.addEventListener('abort', () => reject(new Error(errorMessage(signal.reason)))),
+    )
     // Only the races read it
     aborted.catch(() => undefined)
     // A start cancelled on the deadline or by a lost connection may never settle
-    signal.addEventListener('abort', () => void release(m.frames), { once: true })
+    signal.addEventListener(
+      'abort',
+      () => {
+        release(m.frames)
+      },
+      { once: true },
+    )
 
     // A PUBLISH_NAMESPACE that was sent may have been seen, so the name stays burnt. The aborted
     // start withdraws whatever the relay answers later, while the session is up.
@@ -168,13 +182,14 @@ export class Publisher {
       clearTimeout(deadline)
       // Dropped: the deadline or the lost connection has posted for it
       if (dropped()) return
-      void release(m.frames)
+      release(m.frames)
       // A stop aborted the start: a name that was announced is withdrawn and stays burnt (`stopped`);
       // else nothing was seen, and the card may start again (`cancelled`)
       if (stream.stopRequested) {
         const { broadcast } = stream
         if (broadcast?.announceSent) return this.#endStopped(m.id, stream, broadcast.stop())
-        return this.#end(m.id, stream, { type: 'cancelled' })
+        this.#end(m.id, stream, { type: 'cancelled' })
+        return
       }
       // Announced before the failure: withdraw it, so viewers see the stream end
       const { broadcast } = stream
@@ -186,10 +201,13 @@ export class Publisher {
 
     const { broadcast } = stream
     // Only a lost connection can drop the stream after its start has resolved
-    if (dropped()) return broadcast?.abandon()
-    if (stream.stopRequested || broadcast === undefined) {
-      void release(m.frames)
-      return this.#endStopped(m.id, stream, broadcast?.stop() ?? Promise.resolve())
+    if (dropped()) {
+      broadcast.abandon()
+      return
+    }
+    if (stream.stopRequested) {
+      release(m.frames)
+      return this.#endStopped(m.id, stream, broadcast.stop())
     }
 
     const spec: PipelineSpec = {
@@ -208,7 +226,7 @@ export class Publisher {
     try {
       pipeline = this.#createPipeline(spec, broadcast, onFailed)
     } catch (e) {
-      void release(m.frames)
+      release(m.frames)
       this.#end(m.id, stream, failed(errorMessage(e), true), broadcast.stop())
       return
     }
@@ -236,10 +254,6 @@ function failed(message: string, announced: boolean): Outcome {
 }
 
 /** Releases camera or screen frames that no pipeline reads: unread frames stall capture. */
-async function release(frames: ReadableStream<VideoFrame> | undefined): Promise<void> {
-  try {
-    await frames?.cancel()
-  } catch (e) {
-    logger.warn(LOG, 'frames cancel:', e)
-  }
+function release(frames: ReadableStream<VideoFrame> | undefined): void {
+  if (frames) background(`${LOG} frames cancel:`, frames.cancel())
 }

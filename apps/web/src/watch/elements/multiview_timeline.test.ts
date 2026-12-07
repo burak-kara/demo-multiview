@@ -49,7 +49,7 @@ test('delayScale counts only the delays inside the window up to now, and has a f
 
 test('delayScale copes with more points than a call can spread', () => {
   const delays = Array.from({ length: 200_000 }, (_, i) => ({ at: NOW - 1_000, delay: i }))
-  expect(delayScale([{ delays } as never], NOW, TIMELINE_WINDOW_MS)).toBe(199_999)
+  expect(delayScale([{ delays }], NOW, TIMELINE_WINDOW_MS)).toBe(199_999)
 })
 
 test('delayToY clamps into the line area and copes with no maximum', () => {
@@ -310,21 +310,24 @@ function recordingContext(): { ctx: CanvasRenderingContext2D; fills: Fill[] } {
     fillRect: () => void fills.push({ ...props }),
     measureText: () => ({ width: 0 }),
   }
-  const ctx = new Proxy({} as Record<string, unknown>, {
-    get: (store, name: string) =>
-      methods[name] ?? (name in props ? props[name as keyof Fill] : (store[name] ?? (() => undefined))),
-    set: (store, name: string, value) => {
-      if (name in props) props[name as keyof Fill] = value
-      else store[name] = value
-      return true
+  const ctx = new Proxy<Record<string, unknown>>(
+    {},
+    {
+      get: (store, name: string) =>
+        methods[name] ?? (name in props ? props[name as keyof Fill] : (store[name] ?? (() => undefined))),
+      set: (store, name: string, value) => {
+        if (name in props) props[name as keyof Fill] = value
+        else store[name] = value
+        return true
+      },
     },
-  })
+  )
   return { ctx: ctx as unknown as CanvasRenderingContext2D, fills }
 }
 
 test('the highlight wash is the highlight token at 16 % alpha, then full alpha again', async () => {
   const { ctx, fills } = recordingContext()
-  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never)
+  const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx)
   const element = timeline()
   const model = new TimelineModel({ timeOrigin: 0 })
   model.marker('cam-1', 'high', performance.now(), 'SUBSCRIBE')

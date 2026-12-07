@@ -23,10 +23,12 @@ import { PublishConnection, type ConnectionClient } from './connection'
  */
 class FakeClient {
   readonly #listeners = new Map<string, ((...args: unknown[]) => void)[]>()
-  readonly disconnect = vi.fn(async () => {
-    if (this.#ended) return
-    this.#ended = true
-    this.emit('sessionterminated', 'disconnect')
+  readonly disconnect = vi.fn(() => {
+    if (!this.#ended) {
+      this.#ended = true
+      this.emit('sessionterminated', 'disconnect')
+    }
+    return Promise.resolve()
   })
   #ended = false
   connect!: () => void

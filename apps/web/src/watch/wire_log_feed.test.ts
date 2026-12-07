@@ -17,6 +17,8 @@
 import { MOQtailClient, SubscribeRequest } from 'moqtail/client'
 import {
   FullTrackName,
+  PublishDoneStatusCode,
+  RequestErrorCode,
   Tuple,
   type Message,
   type PublishDone,
@@ -24,14 +26,13 @@ import {
   type Setup,
   type SubscribeOk,
 } from 'moqtail/model'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, expectTypeOf, test, vi } from 'vitest'
 import { WireLog } from './wire_log'
 import { WireLogFeed, type WireLogClient } from './wire_log_feed'
 import { cameraTuple, FakeClient } from './testing'
 
 /** Typecheck: the real client satisfies the structural subset. */
-const _realClient = (client: MOQtailClient): WireLogClient => client
-void _realClient
+expectTypeOf<MOQtailClient>().toExtend<WireLogClient>()
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -45,9 +46,19 @@ const setup = (onEnded?: (sourceId: string, track: string) => void) => {
   return { log, feed, client }
 }
 const okMessage: Message = { kind: 'requestOk', parameters: {}, trackProperties: [] }
-const errorMessage: RequestError = { kind: 'requestError', errorCode: 1, retryInterval: 0n, reasonPhrase: 'no' }
+const errorMessage: RequestError = {
+  kind: 'requestError',
+  errorCode: RequestErrorCode.Unauthorized,
+  retryInterval: 0n,
+  reasonPhrase: 'no',
+}
 const okReply = (): SubscribeOk => ({ kind: 'subscribeOk', trackAlias: 77n, parameters: {}, trackProperties: [] })
-const publishDone: PublishDone = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: '' }
+const publishDone: PublishDone = {
+  kind: 'publishDone',
+  statusCode: PublishDoneStatusCode.TrackEnded,
+  streamCount: 1n,
+  errorReason: '',
+}
 /** The relay answers SUBSCRIBE `requestId`: the client emits the reply, then settles the request with it. */
 const answer = (client: FakeClient, requestId: bigint, reply: SubscribeOk | RequestError): void => {
   client.emit('messagereceived', reply)
@@ -193,12 +204,22 @@ test('interleaved PUBLISH_DONE rows each get their own subscription', () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
   client.subscribe(15n, 'high', cameraTuple(3))
-  const first = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'a' } as const
-  const second = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'b' } as const
-  client.emit('messagereceived', first as never)
-  client.emit('messagereceived', second as never)
-  client.emit('peerpublishdone', first as never, 14n)
-  client.emit('peerpublishdone', second as never, 15n)
+  const first = {
+    kind: 'publishDone',
+    statusCode: PublishDoneStatusCode.TrackEnded,
+    streamCount: 1n,
+    errorReason: 'a',
+  } as const
+  const second = {
+    kind: 'publishDone',
+    statusCode: PublishDoneStatusCode.TrackEnded,
+    streamCount: 1n,
+    errorReason: 'b',
+  } as const
+  client.emit('messagereceived', first)
+  client.emit('messagereceived', second)
+  client.emit('peerpublishdone', first, 14n)
+  client.emit('peerpublishdone', second, 15n)
   const rows = log.rows().filter((row) => row.type === 'PUBLISH_DONE')
   expect(rows.map((row) => [row.requestId, row.sourceId])).toEqual([
     [14n, 'cam-2'],
@@ -257,9 +278,14 @@ test('a SUBSCRIBE whose PUBLISH_DONE arrived and whose request then ended names 
   client.subscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
-  const done = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'switched' } as const
-  client.emit('messagereceived', done as never)
-  client.emit('peerpublishdone', done as never, 14n)
+  const done = {
+    kind: 'publishDone',
+    statusCode: PublishDoneStatusCode.TrackEnded,
+    streamCount: 1n,
+    errorReason: 'switched',
+  } as const
+  client.emit('messagereceived', done)
+  client.emit('peerpublishdone', done, 14n)
   client.request(14n).finish()
   await settle()
   expect(log.rows().at(-1)?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
@@ -346,15 +372,20 @@ test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', async 
 test('a PUBLISH_DONE row gets the source and track of its subscription', () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
-  const done = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'switched' } as const
-  client.emit('messagereceived', done as never)
-  client.emit('peerpublishdone', done as never, 14n)
+  const done = {
+    kind: 'publishDone',
+    statusCode: PublishDoneStatusCode.TrackEnded,
+    streamCount: 1n,
+    errorReason: 'switched',
+  } as const
+  client.emit('messagereceived', done)
+  client.emit('peerpublishdone', done, 14n)
   const row = log.rows().at(-1)
   expect(row).toMatchObject({ type: 'PUBLISH_DONE', sourceId: 'cam-2' })
   expect(row?.text).toContain('cam-2/low')
   // A PUBLISH_DONE of an unknown request stays without a source
-  client.emit('messagereceived', done as never)
-  client.emit('peerpublishdone', done as never, 99n)
+  client.emit('messagereceived', done)
+  client.emit('peerpublishdone', done, 99n)
   expect(log.rows().at(-1)?.sourceId).toBeUndefined()
 })
 

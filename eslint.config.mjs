@@ -20,5 +20,28 @@ import tseslint from 'typescript-eslint'
 export default tseslint.config(
   { ignores: ['vendor/', 'docs/', '**/node_modules/', '**/dist/', '.superpowers/', '.remember/'] },
   js.configs.recommended,
-  ...tseslint.configs.recommended,
+  ...tseslint.configs.strictTypeChecked,
+  {
+    languageOptions: {
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      // Numbers and booleans print the same in a template as with String(); other types stay errors.
+      '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true, allowBoolean: true }],
+      // An arrow that returns a void call in shorthand form is clear; other void uses stay errors.
+      '@typescript-eslint/no-confusing-void-expression': ['error', { ignoreArrowShorthand: true }],
+      // `void promise` hides a rejection; use await, background() or .then(ok, fail).
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: false }],
+    },
+  },
+  {
+    // Tests and test helpers assert that a value exists after setup; `!` keeps that short.
+    files: ['**/*.test.ts', '**/testing.ts'],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+  },
+  {
+    // Plain scripts are outside the tsconfig projects, so they get no type-aware rules.
+    files: ['**/*.mjs', 'scripts/**'],
+    ...tseslint.configs.disableTypeChecked,
+  },
 )

@@ -62,7 +62,8 @@ export function captureScreen(): Promise<MediaStream> {
  * the page's `MediaStreamTrackProcessor.readable` be transferred, but not the track itself.
  */
 export function videoFrames(track: MediaStreamVideoTrack): ReadableStream<VideoFrame> {
-  return new MediaStreamTrackProcessor({ track }).readable
+  // The TypeScript library types `readable` as `ReadableStream<any>`
+  return new MediaStreamTrackProcessor({ track }).readable as ReadableStream<VideoFrame>
 }
 
 /** The cameras of this device. Their labels are empty until the visitor allowed a camera once. */

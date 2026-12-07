@@ -261,7 +261,7 @@ test('the paused setter shows the log state without a click and does not write i
   expect(log.paused).toBe(false)
 })
 
-test('more changes than the log keeps, with no frame, still draw the right rows', async () => {
+test('more changes than the log keeps, with no frame, still draw the right rows', () => {
   const log = new WireLog(3)
   const element = document.createElement('multiview-wire-log')
   element.log = log

@@ -16,9 +16,12 @@
 
 import { SubscribeRequest } from 'moqtail/client'
 import type { FullTrackName, Message, PublishDone, RequestError, Setup, SubscribeOk, Tuple } from 'moqtail/model'
+import { background } from '../shell/background'
 import { describe, describeSetup, messageType, type LogRow, type WireLog } from './wire_log'
 import type { FeedClient } from './timeline_feed'
 import { requestTrack, trackOf, type TrackRef } from './track_ref'
+
+const LOG = 'viewer/wire-log-feed'
 
 /** What {@link WireLogFeed} uses of a `MOQtailClient`: the {@link FeedClient} subset and the server's SETUP. */
 export type WireLogClient = FeedClient & { readonly serverSetup?: Setup }
@@ -242,7 +245,10 @@ export class WireLogFeed {
       (reply) => this.#onSubscribeReply(client, requestId, reply),
       () => undefined,
     )
-    void request.done.then((publishDone) => this.#onSubscribeDone(client, request, publishDone))
+    background(
+      LOG,
+      request.done.then((publishDone) => this.#onSubscribeDone(client, request, publishDone)),
+    )
     return true
   }
 
