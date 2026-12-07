@@ -402,9 +402,9 @@ multiview-player[badges-hidden] multiview-view .badge {
   }
 
   /* The badge's row sits under ×: the status starts below it. Without a badge (none set, hidden,
-     or the view not playing, when the status shows) there is no second row: the status starts at
-     2.25rem, which leaves 1.79rem of a 64.7 px (4.04rem) view for its 1.1rem line. The rules
-     select `.status`, a child of the view container: an element never queries its own container. */
+     or the view not playing, when the status shows) there is no second row, so the status starts
+     right under ×. The rules select `.status`, a child of the view container: an element never
+     queries its own container. */
   multiview-view .status {
     --status-top: calc(
       var(--chrome-inset) + var(--remove-size) + var(--chrome-gap) + var(--chrome-row) + var(--chrome-gap)
@@ -526,15 +526,13 @@ multiview-player .outline {
 }
 
 /* The Video.js skin's backdrop under the control bar (`.video-controls-backdrop`): it keeps the
-   bar's white text readable over a bright frame, and fades with the bar. It is the views layer's
-   last child, so it must be above the views' z-index 1 to 6 and below the siblings that follow
-   the layer; it takes no pointer. */
-multiview-player .views::after {
-  content: '';
+   bar's white text readable over a bright frame, and fades with the bar. It follows the views
+   layer and the drag preview in DOM order, so it stacks above them and below the overlays and the
+   bar without a z-index; it takes no pointer. */
+multiview-player .backdrop {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 0;
-  z-index: 7;
   block-size: max(50%, 15rem);
   background: linear-gradient(
     to top,
@@ -548,7 +546,7 @@ multiview-player .views::after {
   transition: opacity var(--glide) var(--ease-out);
 }
 
-multiview-player:has(> multiview-controls[controls-idle]) .views::after {
+multiview-player:has(> multiview-controls[controls-idle]) .backdrop {
   opacity: 0;
 }
 
@@ -783,6 +781,12 @@ multiview-player .add-option {
   text-align: start;
   transition: background-color 0.15s var(--ease-out);
   @apply px-3 py-2.5 font-mono text-xs text-neutral-100 hover:bg-neutral-800;
+}
+
+/* The menu clips its items (`overflow: hidden`, for the ellipsis and the radius): the focus ring is
+   drawn inside the item, or the menu would cut it off. */
+multiview-player .add-option:focus-visible {
+  outline-offset: -2px;
 }
 
 multiview-player .add-note {

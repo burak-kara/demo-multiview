@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { NO_SESSIONS, renderFacts, sessionsText } from '../shell/facts'
 import { EMPTY_TEXT, MultiviewApp, offerText } from './app'
 import { type WatchSettings, WatchPage } from './page'
-import { FakeClient, FakeView } from './testing'
+import { FakeClient, FakeView, installMotionTokens } from './testing'
 
 /** The page slot, and the header bar that the shell renders once into `facts`. */
 function rig() {
@@ -106,6 +106,8 @@ function expectNoSessions(sessions: Element) {
   expect(sessions.classList.contains('ok')).toBe(false)
   expect(sessions.classList.contains('warning')).toBe(false)
 }
+
+beforeAll(installMotionTokens)
 
 beforeEach(() => {
   made = []

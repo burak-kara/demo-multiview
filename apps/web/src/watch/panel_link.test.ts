@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { MultiviewView } from './elements/multiview_view'
 import './elements/multiview_player'
 import './elements/multiview_timeline'
@@ -22,6 +22,7 @@ import './elements/multiview_view'
 import './elements/multiview_wire_log'
 import { preset } from './grid'
 import { PanelLink } from './panel_link'
+import { installMotionTokens } from './testing'
 import { WireLog } from './wire_log'
 
 /** A player with the views of `ids`, both panels, and a link between them. */
@@ -47,6 +48,8 @@ function rig(ids: string[] = ['cam-1', 'cam-2']) {
   link.setViews(views)
   return { player, timeline, wireLog, log, views, link, listeners }
 }
+
+beforeAll(installMotionTokens)
 
 beforeEach(() => {
   document.body.replaceChildren()
