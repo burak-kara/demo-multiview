@@ -190,7 +190,7 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   cannot tell which announced channels are still live, so "+" can offer a channel that stopped;
   its view says "Publisher left".
 - **Replies are paired only when certain.** The client reports a reply without its request id.
-  SUBSCRIBE_OK is matched through its track alias; REQUEST_OK and REQUEST_ERROR only while one
+  SUBSCRIBE_OK is matched through its request; REQUEST_OK and REQUEST_ERROR only while one
   request waits for such a reply. Other replies show no request id and no round-trip time.
 - **A view whose publisher left keeps retrying.** Its player retries its subscriptions until
   you remove the view: a player cannot stop one source's requests without `destroy()`, which

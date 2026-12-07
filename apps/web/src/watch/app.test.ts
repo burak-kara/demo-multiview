@@ -788,6 +788,31 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
   }
 })
 
+test('a session close adds no SUBSCRIPTION ENDED note and no lane end', async () => {
+  vi.useFakeTimers()
+  try {
+    const { app, log, model, view } = rig(['cam-1'])
+    await app.start()
+    const client = new FakeClient()
+    view('cam-1').player.connect(client)
+    client.subscribe(7n, 'high', cameraTuple(1))
+    client.request(7n).resolve({ kind: 'subscribeOk', trackAlias: 107n, parameters: {}, trackProperties: [] })
+    client.accept(7n)
+    client.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
+    await settleRequests()
+    // closeSession finishes every request, then emits sessionterminated, in the same task
+    client.request(7n).finish()
+    client.terminate()
+    await settleRequests()
+    const lane = lanes(model).find((l) => l.key === 'cam-1/high')
+    expect(lane?.endedAt).toBeUndefined()
+    expect(lane?.markers.map((marker) => marker.label)).not.toContain('ENDED')
+    expect(log.rows().map((row) => row.type)).not.toContain('SUBSCRIPTION ENDED')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('a subscription the publisher ended keeps its PUBLISH_DONE end, with no ENDED marker', async () => {
   vi.useFakeTimers()
   try {

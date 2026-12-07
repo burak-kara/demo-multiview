@@ -43,6 +43,8 @@ const MAX_UNNAMED_UPDATES = 32
 interface Waiting {
   row: LogRow
   kind: Message['kind']
+  /** A SUBSCRIBE followed through its request, which pairs its reply: the heuristic never drops it. */
+  followed: boolean
 }
 
 /** A REQUEST_UPDATE that went out; its subscription is named by {@link WireLogFeed.requestUpdated}. */
@@ -86,9 +88,11 @@ export class WireLogFeed {
   readonly #publishDones = new WeakMap<Message, LogRow>()
   /** SUBSCRIBE_OK and REQUEST_ERROR rows, by the message that made them, until a SUBSCRIBE settles with it. */
   readonly #replyRows = new WeakMap<Message, LogRow>()
-  /** Every SUBSCRIBE sent, until it ends. Ambiguous replies do not clear it. */
+  /** Every SUBSCRIBE followed through its request, until it ends. Ambiguous replies do not clear it. */
   readonly #subscriptions = new Map<bigint, Subscription>()
   #client: WireLogClient | undefined
+  /** The client emitted `sessionterminated`: the requests that end from now on end with the session. */
+  #terminated = false
   #origin: number | undefined
 
   /** `onEnded` is called once for each accepted SUBSCRIBE of the prefix, as its request ends. */
@@ -103,6 +107,7 @@ export class WireLogFeed {
     if (client === this.#client) return
     this.detach()
     this.#client = client
+    this.#terminated = false
     this.#origin ??= performance.now()
     const setup = client.serverSetup ? describeSetup(client.serverSetup) : ''
     this.#add({
@@ -113,12 +118,14 @@ export class WireLogFeed {
     client.on('messagesent', this.#onSent)
     client.on('messagereceived', this.#onReceived)
     client.on('peerpublishdone', this.#onPublishDone)
+    client.on('sessionterminated', this.#onTerminated)
   }
 
   detach(): void {
     this.#client?.off('messagesent', this.#onSent)
     this.#client?.off('messagereceived', this.#onReceived)
     this.#client?.off('peerpublishdone', this.#onPublishDone)
+    this.#client?.off('sessionterminated', this.#onTerminated)
     this.#client = undefined
     this.#waiting.clear()
     this.#updates.length = 0
@@ -165,13 +172,13 @@ export class WireLogFeed {
       text: describe(message, this.#prefix.slice(1)),
       ...('requestId' in message && { requestId: message.requestId }),
     })
-    if (message.kind === 'subscribe') this.#follow(message.requestId, message.fullTrackName, row)
+    const followed = message.kind === 'subscribe' && this.#follow(message.requestId, message.fullTrackName, row)
     if (message.kind === 'requestUpdate' && message.parameters.subscriberPriority !== undefined) {
       this.#updates.push({ row, priority: message.parameters.subscriberPriority })
       if (this.#updates.length > MAX_UNNAMED_UPDATES) this.#updates.shift()
     }
     if ('requestId' in message && REPLIED.has(message.kind))
-      this.#waiting.set(message.requestId, { row, kind: message.kind })
+      this.#waiting.set(message.requestId, { row, kind: message.kind, followed })
   }
 
   readonly #onReceived = (message: Message): void => {
@@ -198,6 +205,11 @@ export class WireLogFeed {
     }
   }
 
+  /** The session ended: `closeSession` finishes every request in the same task, before their `done` callbacks run. */
+  readonly #onTerminated = (): void => {
+    this.#terminated = true
+  }
+
   /** The client decoded a PUBLISH_DONE (after `messagereceived`) and knows its SUBSCRIBE: names the row's source. */
   readonly #onPublishDone = (message: Message, requestId: bigint): void => {
     const row = this.#publishDones.get(message)
@@ -213,20 +225,23 @@ export class WireLogFeed {
 
   /**
    * Follows the SUBSCRIBE `requestId` through its request, which the client stores before it
-   * sends: the request settles with the reply, and its `done` resolves when it ends.
+   * sends: the request settles with the reply, and its `done` resolves when it ends. Returns
+   * whether it is followed: a SUBSCRIBE the client does not track (one sent again after GOAWAY,
+   * under a new request ID) is not.
    */
-  #follow(requestId: bigint, fullTrackName: FullTrackName, row: LogRow): void {
+  #follow(requestId: bigint, fullTrackName: FullTrackName, row: LogRow): boolean {
     const client = this.#client
     const track = this.#trackOf(fullTrackName)
     if (track) row.sourceId = track.sourceId
-    this.#subscriptions.set(requestId, { row, track, accepted: false, publishDone: false })
     const request = client?.requests.get(requestId)
-    if (!client || !(request instanceof SubscribeRequest)) return
+    if (!client || !(request instanceof SubscribeRequest)) return false
+    this.#subscriptions.set(requestId, { row, track, accepted: false, publishDone: false })
     request.then(
       (reply) => this.#onSubscribeReply(client, requestId, reply),
       () => undefined,
     )
-    void request.done.then((publishDone) => this.#onSubscribeDone(client, requestId, publishDone))
+    void request.done.then((publishDone) => this.#onSubscribeDone(client, request, publishDone))
+    return true
   }
 
   /** The SUBSCRIBE `requestId` of `client` got `reply`: pairs its row, and notes an acceptance. */
@@ -242,30 +257,39 @@ export class WireLogFeed {
     else this.#subscriptions.delete(requestId)
   }
 
-  /** The SUBSCRIBE `requestId` of `client` ended: notes the end of an accepted one. */
-  #onSubscribeDone(client: WireLogClient, requestId: bigint, publishDone: PublishDone | undefined): void {
+  /**
+   * The SUBSCRIBE `request` of `client` ended: notes the end of an accepted one, and who ended it.
+   * A session that ended ends every request: the session's end is the news, so no note.
+   */
+  #onSubscribeDone(client: WireLogClient, request: SubscribeRequest, publishDone: PublishDone | undefined): void {
     if (client !== this.#client) return
+    const { requestId } = request
     this.#waiting.delete(requestId)
     const subscription = this.#subscriptions.get(requestId)
     this.#subscriptions.delete(requestId)
     // A SUBSCRIBE never accepted was refused or cancelled before its reply: no note.
     const track = subscription?.track
-    if (!subscription?.accepted || !track) return
+    if (this.#terminated || !subscription?.accepted || !track) return
     const { sourceId } = track
-    const publisher = publishDone !== undefined || subscription.publishDone
+    const cause =
+      publishDone !== undefined || subscription.publishDone
+        ? 'PUBLISH_DONE (publisher)'
+        : request.isCanceled
+          ? 'STOP_SENDING (subscriber)'
+          : 'request stream closed'
     this.#add({
       direction: 'note',
       type: 'SUBSCRIPTION ENDED',
       requestId,
       sourceId,
-      text: `${sourceId}/${track.track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
+      text: `${sourceId}/${track.track} · ${cause}`,
     })
     this.#onEnded?.(sourceId, track.track)
   }
 
   /**
    * Pairs a REQUEST_OK or REQUEST_ERROR with the one request waiting. An ambiguous reply drops
-   * its candidates, except the SUBSCRIBEs: they wait until their own request settles.
+   * its candidates, except the followed SUBSCRIBEs: they wait until their own request settles.
    */
   #pairReply(row: LogRow, answers: (kind: Message['kind']) => boolean): void {
     const candidates = [...this.#waiting].filter(([, waiting]) => answers(waiting.kind))
@@ -273,7 +297,7 @@ export class WireLogFeed {
     if (candidates.length !== 1 || !candidate) {
       if (candidates.length > 1) {
         for (const [requestId, waiting] of candidates) {
-          if (waiting.kind !== 'subscribe') this.#waiting.delete(requestId)
+          if (!waiting.followed) this.#waiting.delete(requestId)
         }
       }
       return

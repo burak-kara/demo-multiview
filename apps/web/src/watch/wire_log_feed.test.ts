@@ -225,6 +225,7 @@ test("notes SUBSCRIPTION ENDED when the request's done resolves", async () => {
   client.subscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
+  client.request(14n).unsubscribe()
   client.request(14n).finish()
   await settle()
   expect(notes(log)).toHaveLength(1)
@@ -283,6 +284,47 @@ test('a switched-away SUBSCRIBE ends with its own done, the new one stays', asyn
   await settle()
   expect(notes(log).map((row) => row.requestId)).toEqual([14n])
   expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low')
+  client.request(15n).finish()
+  await settle()
+  expect(notes(log).map((row) => row.requestId)).toEqual([14n, 15n])
+  expect(onEnded).toHaveBeenLastCalledWith('cam-2', 'high')
+})
+
+test('an unsubscribe says STOP_SENDING', async () => {
+  const { log, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  answer(client, 14n, okReply())
+  await settle()
+  client.request(14n).unsubscribe()
+  client.request(14n).finish()
+  await settle()
+  expect(log.rows().at(-1)?.text).toBe('cam-2/low · STOP_SENDING (subscriber)')
+})
+
+test('a request stream that closes says request stream closed', async () => {
+  const onEnded = vi.fn()
+  const { log, client } = setup(onEnded)
+  client.subscribe(14n, 'low', cameraTuple(2))
+  answer(client, 14n, okReply())
+  await settle()
+  client.request(14n).finish()
+  await settle()
+  expect(log.rows().at(-1)?.text).toBe('cam-2/low · request stream closed')
+  expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low')
+})
+
+test('a session close adds no SUBSCRIPTION ENDED note', async () => {
+  const onEnded = vi.fn()
+  const { log, client } = setup(onEnded)
+  client.subscribe(14n, 'low', cameraTuple(2))
+  answer(client, 14n, okReply())
+  await settle()
+  // closeSession finishes every request, then emits sessionterminated, in the same task
+  client.request(14n).finish()
+  client.terminate()
+  await settle()
+  expect(notes(log)).toHaveLength(0)
+  expect(onEnded).not.toHaveBeenCalled()
 })
 
 test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', async () => {
@@ -294,7 +336,7 @@ test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', async 
   await settle()
   const note = log.rows().at(-1)
   expect(note?.requestId).toBe(14n)
-  expect(note?.text).not.toContain('req')
+  expect(note?.text).not.toContain('req 14')
   expect(log.toText().split('\n').at(-1)).toContain('req 14 · cam-2/low')
   expect(log.toText().split('\n').at(-1)).not.toContain('req 14 · req 14')
 })
@@ -369,6 +411,24 @@ test('an ended request no longer makes a later REQUEST_ERROR ambiguous', async (
   update(client, 11n, 64)
   client.emit('messagereceived', errorMessage)
   expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 11n })
+})
+
+test('a SUBSCRIBE the client does not track is an ordinary heuristic candidate', async () => {
+  const { log, client } = setup()
+  // GOAWAY: the client sends the SUBSCRIBE again under a new request ID that it does not track
+  client.emit('messagesent', {
+    kind: 'subscribe',
+    requestId: 20n,
+    fullTrackName: FullTrackName.tryNew(cameraTuple(1), 'high'),
+    parameters: {},
+  })
+  update(client, 11n, 64)
+  client.emit('messagereceived', errorMessage)
+  expect(log.rows().at(-1)?.requestId).toBeUndefined()
+  update(client, 13n, 64)
+  client.emit('messagereceived', errorMessage)
+  await settle()
+  expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 13n })
 })
 
 test('a FETCH never makes a later REQUEST_ERROR ambiguous', () => {
