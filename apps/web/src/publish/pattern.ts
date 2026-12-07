@@ -33,15 +33,20 @@ export function clockText(nowMs: number): string {
 }
 
 /**
+ * What {@link drawFrame} uses of a 2D context. The worker's `OffscreenCanvasRenderingContext2D` and
+ * the page's `CanvasRenderingContext2D` both have it; the worker's type checks do not know the
+ * second one, and the page's checks do not know the worker's `canvas`.
+ */
+export type PatternContext = Pick<
+  OffscreenCanvasRenderingContext2D,
+  'setTransform' | 'fillStyle' | 'fillRect' | 'textBaseline' | 'font' | 'fillText'
+> & { readonly canvas: { readonly width: number; readonly height: number } }
+
+/**
  * Draws one frame of a stream's test pattern: its colour, a moving bar, its name, the frame number
  * and the time. The worker draws on an `OffscreenCanvas`; the Publish page's preview on a canvas.
  */
-export function drawFrame(
-  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  spec: PatternSpec,
-  frameIndex: number,
-  nowMs: number,
-): void {
+export function drawFrame(ctx: PatternContext, spec: PatternSpec, frameIndex: number, nowMs: number): void {
   const { width, height } = ctx.canvas
   ctx.setTransform(width / LAYOUT_WIDTH, 0, 0, height / LAYOUT_HEIGHT, 0, 0)
 

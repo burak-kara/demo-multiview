@@ -23,7 +23,12 @@ export default tseslint.config(
   ...tseslint.configs.strictTypeChecked,
   {
     languageOptions: {
-      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+      // Two projects, not the project service: it finds files only through tsconfig.json, and that
+      // one excludes the worker modules.
+      parserOptions: {
+        project: ['./apps/web/tsconfig.json', './apps/web/tsconfig.worker.json'],
+        tsconfigRootDir: import.meta.dirname,
+      },
     },
     rules: {
       // Numbers and booleans print the same in a template as with String(); other types stay errors.
