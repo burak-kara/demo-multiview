@@ -102,7 +102,12 @@ test('a relay edit on Publish keeps the relay that Watch dials for a shared sess
     history.replaceState(null, '', `/publish${search}`)
     const service = new PublishService({
       session: '3f9a1c02',
-      worker: { postMessage: () => undefined, addEventListener: () => undefined },
+      createWorker: () => ({
+        postMessage: () => undefined,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        terminate: () => undefined,
+      }),
       capture: {
         camera: () => Promise.reject(new Error('no camera in tests')),
         screen: () => Promise.reject(new Error('no screen in tests')),

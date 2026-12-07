@@ -34,6 +34,7 @@ class FakeTrack extends EventTarget {
 class FakeWorker extends EventTarget {
   readonly posted: ToWorker[] = []
   readonly transfers: Transferable[][] = []
+  readonly terminate = vi.fn()
 
   postMessage(message: ToWorker, transfer: Transferable[] | StructuredSerializeOptions = []): void {
     this.posted.push(message)
@@ -50,18 +51,23 @@ function stream(track: FakeTrack): MediaStream {
 }
 
 function setup(capture: Partial<{ camera: () => Promise<MediaStream>; screen: () => Promise<MediaStream> }> = {}) {
-  const worker = new FakeWorker()
+  const workers: FakeWorker[] = []
+  const createWorker = vi.fn(() => {
+    const made = new FakeWorker()
+    workers.push(made)
+    return made
+  })
   const frames = vi.fn(() => new ReadableStream<VideoFrame>())
   const service = new PublishService({
     session: '3f9a1c02',
-    worker,
+    createWorker,
     capture: {
       camera: capture.camera ?? (() => Promise.resolve(stream(new FakeTrack()))),
       screen: capture.screen ?? (() => Promise.resolve(stream(new FakeTrack()))),
       frames,
     },
   })
-  return { service, worker, frames }
+  return { service, worker: workers[0]!, workers, createWorker, frames }
 }
 
 function draft(service: PublishService, channel: string, kind: SourceKind = 'test') {
@@ -186,6 +192,24 @@ describe('PublishService', () => {
       expect(service.connected).toBe(false)
     },
   )
+
+  test('a worker error terminates the worker, ends every card and starts a new worker', () => {
+    const { service, worker, workers, createWorker } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    worker.reply({ type: 'live', id: card.id })
+    worker.dispatchEvent(new Event('error'))
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    expect(card.state).not.toBe('live')
+    expect(createWorker).toHaveBeenCalledTimes(2)
+    const next = draft(service, 'quiz')
+    service.start(next.id)
+    expect(workers[1]!.posted).toMatchObject([{ type: 'start', id: next.id }])
+    expect(worker.posted).toHaveLength(1)
+    // The old worker is no longer listened to
+    worker.reply({ type: 'live', id: next.id })
+    expect(next.state).toBe('starting')
+  })
 
   test('a capture that resolves after the card stopped posts nothing', async () => {
     const track = new FakeTrack()
