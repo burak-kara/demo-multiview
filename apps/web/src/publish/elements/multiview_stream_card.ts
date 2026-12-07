@@ -54,10 +54,10 @@ const PATTERN_INTERVAL_MS = 1000 / LADDERS.test.framerate
 
 const CAMERA_PREFIX = 'camera:'
 
-/** The heights of a kind's renditions: `720·180`, `720·360·180`. */
 /** A source kind with no device to choose: its option value is the kind itself. */
 const isPatternKind = (value: string): value is Exclude<SourceKind, 'camera'> => value === 'screen' || value === 'test'
 
+/** The heights of a kind's renditions: `720·180`, `720·360·180`. */
 const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r) => r.height).join('·')
 
 /**

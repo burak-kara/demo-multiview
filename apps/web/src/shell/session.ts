@@ -61,7 +61,7 @@ export function watchSession(search: string, own: string): { id: string; own: bo
 /** The URL query of Watch on the own session: `search` without `session`, `sources` and `relay`. */
 export function mineSearch(search: string): string {
   const params = new URLSearchParams(search)
-  for (const name of ['session', 'sources', 'relay']) params.delete(name)
+  for (const name of SHARE_PARAMS) params.delete(name)
   const query = params.toString()
   return query === '' ? '' : `?${query}`
 }

@@ -93,7 +93,7 @@ export function publishSessions(cards: readonly Readonly<StreamCard>[]): Session
 
 /**
  * The Publish page: it shows the {@link PublishService} of the page load and sends it the
- * visitor's commands. It opens with one draft card when the service has none. The relay field is
+ * visitor's commands. The service seeds the first draft card. The relay field is
  * read-only while a stream is starting or live (the worker holds a connection to it). The share
  * link names the session only; until a stream is live, it is not given and Copy and Open are
  * disabled. The header bar names the own session, the publish worker's connection
