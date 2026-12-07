@@ -19,7 +19,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { DEFAULT_RELAY } from '../shell/session'
 import type { SourceKind } from './config'
 import type { FromWorker, ToWorker } from './protocol'
-import { PublishService } from './service'
+import { cardsHoldRelay, PublishService } from './service'
+import type { StreamCard } from './streams'
 
 /** A stand-in capture track: `end()` fires `ended` as when the visitor stops sharing. */
 class FakeTrack extends EventTarget {
@@ -112,7 +113,6 @@ describe('PublishService', () => {
         relayUrl: DEFAULT_RELAY,
         namespace: 'multiview/3f9a1c02/cam',
         label: 'cam',
-        index: card.id,
         kind: 'camera',
         frames: readable,
       },
@@ -190,7 +190,7 @@ describe('PublishService', () => {
       expect(idle.state).toBe('draft')
       expect(track.stop).toHaveBeenCalled()
       expect(service.stream(cam.id)).toBeUndefined()
-      expect(service.connected).toBe(false)
+      expect(service.holdsRelay).toBe(false)
     },
   )
 
@@ -254,7 +254,7 @@ describe('PublishService', () => {
     expect(card).toMatchObject({ state: 'draft', message: 'The publish worker could not start.' })
     expect(service.table.burnt.has('cam')).toBe(false)
     expect(camera).not.toHaveBeenCalled()
-    expect(service.connected).toBe(false)
+    expect(service.holdsRelay).toBe(false)
     service.start(card.id)
     expect(createWorker).toHaveBeenCalledTimes(3)
     expect(camera).toHaveBeenCalledTimes(1)
@@ -273,6 +273,39 @@ describe('PublishService', () => {
     expect(worker.posted).toEqual([])
     expect(track.stop).toHaveBeenCalled()
     expect(service.stream(card.id)).toBeUndefined()
+  })
+
+  test('the service starts with one draft card', () => {
+    const { service } = setup()
+    expect(service.table.cards).toMatchObject([{ state: 'draft', kind: 'test', channel: '' }])
+  })
+
+  test('a stop before the capture starts returns the card to draft without an error', async () => {
+    const { promise } = Promise.withResolvers<MediaStream>()
+    const { service } = setup({ camera: () => promise })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    service.stop(card.id)
+    expect(card).toMatchObject({ state: 'draft', message: undefined })
+    expect(service.holdsRelay).toBe(false)
+  })
+
+  test('a granted capture emits change, then capturegranted', async () => {
+    const { service } = setup()
+    const card = draft(service, 'cam', 'camera')
+    const events: string[] = []
+    service.on('capturegranted', () => events.push('capturegranted'))
+    service.on('change', () => events.push('change'))
+    service.start(card.id)
+    events.length = 0
+    await settle()
+    expect(events).toEqual(['change', 'capturegranted'])
+  })
+
+  test('cardsHoldRelay is true for a starting or live card only', () => {
+    const states = ['draft', 'starting', 'live', 'stopped'] as const
+    const holds = states.map((state) => cardsHoldRelay([{ state } as StreamCard]))
+    expect(holds).toEqual([false, true, true, false])
   })
 
   test('stop before the capture resolved returns the card to draft', async () => {
@@ -321,14 +354,14 @@ describe('PublishService', () => {
   test('connected while a card is starting or live', () => {
     const { service, worker } = setup()
     const card = draft(service, 'news')
-    expect(service.connected).toBe(false)
+    expect(service.holdsRelay).toBe(false)
     let connectedOnChange: boolean | undefined
-    service.on('change', () => (connectedOnChange ??= service.connected))
+    service.on('change', () => (connectedOnChange ??= service.holdsRelay))
     service.start(card.id)
-    expect(service.connected).toBe(true)
+    expect(service.holdsRelay).toBe(true)
     expect(connectedOnChange).toBe(true)
     worker.reply({ type: 'live', id: card.id })
-    expect(service.connected).toBe(true)
+    expect(service.holdsRelay).toBe(true)
     expect(card.state).toBe('live')
   })
 
@@ -340,7 +373,7 @@ describe('PublishService', () => {
     worker.reply({ type: 'stopped', id: cards[0]!.id })
     expect(service.setRelay('moqt://x')).toBe(false)
     worker.reply({ type: 'stopped', id: cards[1]!.id })
-    expect(service.connected).toBe(false)
+    expect(service.holdsRelay).toBe(false)
     expect(service.setRelay('moqt://x')).toBe(true)
     const next = draft(service, 'sport')
     service.start(next.id)
@@ -353,7 +386,7 @@ describe('PublishService', () => {
     service.start(card.id)
     worker.reply({ type: 'live', id: card.id })
     worker.reply({ type: 'connection-lost', message: 'the relay sent GOAWAY' })
-    expect(service.connected).toBe(false)
+    expect(service.holdsRelay).toBe(false)
     expect(service.setRelay('moqt://x')).toBe(true)
   })
 

@@ -69,7 +69,7 @@ function setup() {
   const post = vi.fn()
   const onFailed = vi.fn()
   const pipeline = new StreamPipeline(
-    { id: 7, label: 'Test 1', index: 1, kind: 'test' },
+    { id: 7, label: 'Test 1', kind: 'test' },
     broadcast as unknown as StreamBroadcast,
     post,
     onFailed,

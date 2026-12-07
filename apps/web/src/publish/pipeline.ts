@@ -33,7 +33,6 @@ type StatsMessage = Extract<FromWorker, { type: 'stats' }>
 export interface PipelineSpec {
   id: number
   label: string
-  index: number
   kind: SourceKind
   frames?: ReadableStream<VideoFrame>
 }
@@ -172,7 +171,7 @@ export class StreamPipeline {
       const duration = Math.round(frameMs * 1000)
       for (const rung of this.#rungs) {
         if (source) this.#drawSource(rung, source)
-        else drawFrame(rung.ctx, { index: this.#spec.index, name: this.#spec.label }, this.#frameIndex, nowMs)
+        else drawFrame(rung.ctx, { id: this.#spec.id, name: this.#spec.label }, this.#frameIndex, nowMs)
         const frame = new VideoFrame(rung.canvas, { timestamp, duration })
         try {
           rung.encoder.encode(frame, this.#frameIndex, this.#keyPending)

@@ -20,6 +20,7 @@ import { DEFAULT_RELAY } from '../shell/session'
 import { type WatchSettings, WatchPage } from '../watch/page'
 import { installMotionTokens } from '../watch/testing'
 import { MAX_STREAMS } from './config'
+import { MultiviewStreamCard } from './elements/multiview_stream_card'
 import { PublishPage } from './page'
 import type { FromWorker, ToWorker } from './protocol'
 import { PublishService } from './service'
@@ -134,7 +135,7 @@ test('the relay input is read-only once connected, and editable after the last s
   const { service, worker, relay } = rig()
   expect(relay.readOnly).toBe(false)
   goLive(service, worker)
-  expect(service.connected).toBe(true)
+  expect(service.holdsRelay).toBe(true)
   expect(relay.readOnly).toBe(true)
   worker.reply({ type: 'stopped', id: service.table.cards[0]!.id })
   expect(relay.readOnly).toBe(false)
@@ -299,4 +300,80 @@ test('Watch, then Publish, then Watch: the same bar, and Watch mine only on Watc
   expect(bar(facts)).toEqual(onWatch)
   expect(facts.querySelectorAll('ul.chips')).toHaveLength(1)
   await again.unmount()
+})
+
+/** The `option` values of the first card's source select. */
+const sourceOptions = (root: HTMLElement) =>
+  [...root.querySelectorAll<HTMLOptionElement>('multiview-stream-card select.source option')].map((o) => o.value)
+
+test('a devicechange during an enumeration lists again after it', async () => {
+  const pending: ((devices: unknown[]) => void)[] = []
+  let deviceChange: (() => void) | undefined
+  const enumerateDevices = vi.fn(() => new Promise<unknown[]>((resolve) => pending.push(resolve)))
+  const devices = {
+    enumerateDevices,
+    addEventListener: (_type: string, listener: () => void) => (deviceChange = listener),
+    removeEventListener() {},
+  }
+  Object.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true })
+  const { root } = rig()
+  const camera = (deviceId: string) => ({ kind: 'videoinput', deviceId, label: deviceId })
+  expect(enumerateDevices).toHaveBeenCalledTimes(1)
+  deviceChange!()
+  expect(enumerateDevices).toHaveBeenCalledTimes(1)
+  pending[0]!([camera('cam-a')])
+  await vi.waitFor(() => expect(enumerateDevices).toHaveBeenCalledTimes(2))
+  pending[1]!([camera('cam-a'), camera('cam-b')])
+  await vi.waitFor(() => expect(sourceOptions(root)).toEqual(['test', 'screen', 'camera:cam-a', 'camera:cam-b']))
+})
+
+test('the page sets each card once per change', () => {
+  const { service, add } = rig()
+  add.click()
+  const update = vi.spyOn(MultiviewStreamCard.prototype, 'update')
+  service.table.edit(service.table.cards[0]!.id, { channel: 'news' })
+  expect(update).toHaveBeenCalledTimes(2)
+  update.mockClear()
+  service.table.edit(service.table.cards[1]!.id, { channel: 'quiz' })
+  expect(update).toHaveBeenCalledTimes(2)
+})
+
+test('a stats tick updates the stats text only', () => {
+  const { service, worker, root } = rig()
+  goLive(service, worker)
+  const select = root.querySelector<HTMLSelectElement>('select.source')!
+  const update = vi.spyOn(MultiviewStreamCard.prototype, 'update')
+  const options = select.options.length
+  worker.reply({ type: 'stats', id: service.table.cards[0]!.id, fps: 10, dropped: 0, queue: 0 })
+  expect(update).not.toHaveBeenCalled()
+  expect(root.querySelector('select.source')).toBe(select)
+  expect(select.options).toHaveLength(options)
+})
+
+test('Cancel on a starting card posts stop, and the card shows stopped on the worker reply', () => {
+  const { service, worker, root } = rig()
+  const [first] = service.table.cards
+  service.table.edit(first!.id, { channel: 'news' })
+  const action = () => root.querySelector<HTMLButtonElement>('multiview-stream-card button.action')!
+  action().click()
+  expect(action().textContent).toBe('Cancel')
+  action().click()
+  expect(worker.posted.at(-1)).toEqual({ type: 'stop', id: first!.id })
+  worker.reply({ type: 'stopped', id: first!.id })
+  expect(root.querySelector('multiview-stream-card .state')?.textContent).toBe('stopped')
+})
+
+test('Cancel before the camera is granted returns the card to draft with no error text', () => {
+  const { service, worker, root } = rig()
+  const [first] = service.table.cards
+  service.table.edit(first!.id, { kind: 'camera', channel: 'cam' })
+  const action = () => root.querySelector<HTMLButtonElement>('multiview-stream-card button.action')!
+  // The rig's camera rejects only after this synchronous test body: the capture is still pending
+  action().click()
+  expect(first!.state).toBe('starting')
+  action().click()
+  expect(first!.state).toBe('draft')
+  expect(first!.message).toBeUndefined()
+  expect(root.querySelector('multiview-stream-card .state')?.textContent).toBe('')
+  expect(worker.posted).toEqual([])
 })

@@ -17,7 +17,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { drawFrame } from '../pattern'
 import type { StreamCard } from '../streams'
-import { MultiviewStreamCard } from './multiview_stream_card'
+import { MultiviewStreamCard, type StreamCardProps } from './multiview_stream_card'
 
 vi.mock('../pattern', () => ({ drawFrame: vi.fn() }))
 
@@ -41,35 +41,44 @@ function card(overrides: Partial<StreamCard> = {}): StreamCard {
 
 function rig(overrides: Partial<StreamCard> = {}) {
   const element = document.createElement('multiview-stream-card')
-  element.cameras = [{ deviceId: 'cam-a', label: 'FaceTime HD' }]
-  element.namespace = NAMESPACE
-  element.card = card(overrides)
+  let props: StreamCardProps = {
+    card: card(overrides),
+    cameras: [{ deviceId: 'cam-a', label: 'FaceTime HD' }],
+    blocked: {},
+    namespace: NAMESPACE,
+  }
+  /** Shows `change` on top of what the card shows. */
+  const show = (change: Partial<StreamCardProps>): void => {
+    props = { ...props, ...change }
+    element.update(props)
+  }
+  element.update(props)
   document.body.append(element)
   const action = element.querySelector<HTMLButtonElement>('button.action')!
   const remove = element.querySelector<HTMLButtonElement>('button.remove')!
   const source = element.querySelector<HTMLSelectElement>('select.source')!
   const channel = element.querySelector<HTMLInputElement>('input.channel')!
-  return { element, action, remove, source, channel }
+  return { element, action, remove, source, channel, show }
 }
 
 beforeEach(() => document.body.replaceChildren())
 
 test('a draft card with a channel error has a disabled Go Live and shows the message', () => {
-  const { element, action } = rig({ channel: 'news' })
-  element.channelError = 'This name was used in this session.'
+  const { element, action, show } = rig({ channel: 'news' })
+  show({ channelError: 'This name was used in this session.' })
   expect(element).toBeInstanceOf(MultiviewStreamCard)
   expect(action.textContent).toBe('Go Live')
   expect(action.disabled).toBe(true)
   expect(element.querySelector('.error')?.textContent).toBe('This name was used in this session.')
-  element.channelError = undefined
+  show({ channelError: undefined })
   expect(action.disabled).toBe(false)
   expect(element.querySelector<HTMLElement>('.error')?.hidden).toBe(true)
 })
 
 test("the channel placeholder is the card's hint", () => {
-  const { element, channel } = rig({ channel: '', hint: 'harbor' })
+  const { channel, show } = rig({ channel: '', hint: 'harbor' })
   expect(channel.placeholder).toBe('harbor')
-  element.card = card({ channel: '', hint: 'garden' })
+  show({ card: card({ channel: '', hint: 'garden' }) })
   expect(channel.placeholder).toBe('garden')
 })
 
@@ -82,10 +91,15 @@ test('a live card shows Stop and no remove button', () => {
   expect(element.querySelector('.state')?.textContent).toBe('LIVE')
 })
 
-test('a starting card has a disabled button', () => {
-  const { action, remove } = rig({ state: 'starting' })
-  expect(action.disabled).toBe(true)
+test('a starting card offers Cancel, which posts stop', () => {
+  const { element, action, remove } = rig({ state: 'starting' })
+  expect(action.textContent).toBe('Cancel')
+  expect(action.disabled).toBe(false)
   expect(remove.hidden).toBe(true)
+  const stops: unknown[] = []
+  element.addEventListener('cardstop', (event) => stops.push((event as CustomEvent).detail))
+  action.click()
+  expect(stops).toEqual([{ id: 1 }])
 })
 
 test('a stopped card shows its message, has no action and can be removed', () => {
@@ -97,18 +111,18 @@ test('a stopped card shows its message, has no action and can be removed', () =>
 })
 
 test('a test card shows 720·360·180 and 10 fps; a camera card shows 720·180', () => {
-  const { element } = rig({ kind: 'test' })
+  const { element, show } = rig({ kind: 'test' })
   expect(element.querySelector('.ladder')?.textContent).toBe('720·360·180')
   expect(element.querySelector<HTMLElement>('.fps')?.hidden).toBe(false)
   expect(element.querySelector('.fps')?.textContent).toBe('10 fps')
-  element.card = card({ kind: 'camera', deviceId: 'cam-a' })
+  show({ card: card({ kind: 'camera', deviceId: 'cam-a' }) })
   expect(element.querySelector('.ladder')?.textContent).toBe('720·180')
   expect(element.querySelector<HTMLElement>('.fps')?.hidden).toBe(true)
 })
 
 test('a blocked screen option is disabled with its title', () => {
-  const { element, source } = rig()
-  element.blocked = { screen: 'Only one screen share per page.' }
+  const { source, show } = rig()
+  show({ blocked: { screen: 'Only one screen share per page.' } })
   const screen = [...source.options].find((option) => option.value === 'screen')!
   expect(screen.disabled).toBe(true)
   expect(screen.title).toBe('Only one screen share per page.')
@@ -118,8 +132,8 @@ test('a blocked screen option is disabled with its title', () => {
 })
 
 test('a draft whose own kind is blocked cannot go live and says why', () => {
-  const { element, action } = rig({ kind: 'camera', deviceId: 'cam-a' })
-  element.blocked = { camera: 'Only one camera stream per page.' }
+  const { element, action, show } = rig({ kind: 'camera', deviceId: 'cam-a' })
+  show({ blocked: { camera: 'Only one camera stream per page.' } })
   expect(action.disabled).toBe(true)
   expect(element.querySelector('.error')?.textContent).toBe('Only one camera stream per page.')
 })
@@ -134,7 +148,7 @@ test('the namespace shows under the channel, and health once live with stats', (
 })
 
 test('edits, Go Live, Stop and remove are events with the card id', () => {
-  const { element, action, remove, source, channel } = rig()
+  const { action, remove, source, channel, show } = rig()
   const events: [string, unknown][] = []
   for (const type of ['cardedit', 'cardstart', 'cardstop', 'cardremove'])
     document.body.addEventListener(type, (event) => events.push([type, (event as CustomEvent).detail]))
@@ -147,7 +161,7 @@ test('edits, Go Live, Stop and remove are events with the card id', () => {
   source.dispatchEvent(new Event('change', { bubbles: true }))
   action.click()
   remove.click()
-  element.card = card({ state: 'live' })
+  show({ card: card({ state: 'live' }) })
   action.click()
 
   expect(events).toEqual([
@@ -171,8 +185,8 @@ test('Tab in the empty channel field takes the hint as the channel', () => {
 })
 
 test('a camera without a device id (no permission yet) selects the kind only', () => {
-  const { element, source } = rig()
-  element.cameras = [{ deviceId: '', label: '' }]
+  const { element, source, show } = rig()
+  show({ cameras: [{ deviceId: '', label: '' }] })
   const listener = vi.fn()
   element.addEventListener('cardedit', (event) => listener((event as CustomEvent).detail))
   const option = [...source.options].find((o) => o.value.startsWith('camera:'))!
@@ -183,12 +197,11 @@ test('a camera without a device id (no permission yet) selects the kind only', (
 })
 
 test('a camera or screen card previews its stream in a muted video; a test card draws a canvas', () => {
-  const { element } = rig({ kind: 'test' })
+  const { element, show } = rig({ kind: 'test' })
   expect(element.querySelector('.preview canvas')).not.toBeNull()
   expect(element.querySelector('.preview video')).toBeNull()
   const stream = new MediaStream()
-  element.card = card({ kind: 'screen', state: 'live' })
-  element.preview = stream
+  show({ card: card({ kind: 'screen', state: 'live' }), preview: stream })
   const video = element.querySelector<HTMLVideoElement>('.preview video')!
   expect(video.muted).toBe(true)
   expect(video.srcObject).toBe(stream)
@@ -199,10 +212,10 @@ test('the test-pattern preview animates in draft, starting and live, and not onc
   vi.useFakeTimers()
   const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as never)
   try {
-    const { element } = rig({ kind: 'test', state: 'draft' })
+    const { show } = rig({ kind: 'test', state: 'draft' })
     const states = ['draft', 'starting', 'live', 'stopped'] as const
     const animated = states.map((state) => {
-      element.card = card({ kind: 'test', state })
+      show({ card: card({ kind: 'test', state }) })
       vi.mocked(drawFrame).mockClear()
       vi.advanceTimersByTime(PATTERN_TICKS_MS)
       return vi.mocked(drawFrame).mock.calls.length > 0
@@ -212,4 +225,15 @@ test('the test-pattern preview animates in draft, starting and live, and not onc
     getContext.mockRestore()
     vi.useRealTimers()
   }
+})
+
+test('a stats update leaves the source select untouched', () => {
+  const { element, source } = rig({ state: 'live' })
+  const options = source.options.length
+  const selected = source.selectedIndex
+  element.stats = { fps: 10, dropped: 0, queue: 1 }
+  expect(element.querySelector('select.source')).toBe(source)
+  expect(source.options).toHaveLength(options)
+  expect(source.selectedIndex).toBe(selected)
+  expect(element.querySelector('.health')?.textContent).toBe('10 fps · 0 dropped · queue 1')
 })

@@ -184,7 +184,6 @@ export class Publisher {
     const spec: PipelineSpec = {
       id: m.id,
       label: m.label,
-      index: m.index,
       kind: m.kind,
       ...(m.frames && { frames: m.frames }),
     }

@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-/** A test-pattern stream: `index` is its 1-based position in the list, and picks its colour. */
+/** A test-pattern stream: `id` is the card id, and picks its colour. */
 export interface PatternSpec {
-  index: number
+  id: number
   name: string
 }
 
@@ -45,7 +45,7 @@ export function drawFrame(
   const { width, height } = ctx.canvas
   ctx.setTransform(width / LAYOUT_WIDTH, 0, 0, height / LAYOUT_HEIGHT, 0, 0)
 
-  const hue = HUES[(spec.index - 1) % HUES.length] ?? 0
+  const hue = HUES[(spec.id - 1) % HUES.length] ?? 0
   ctx.fillStyle = `hsl(${hue} 55% 28%)`
   ctx.fillRect(0, 0, LAYOUT_WIDTH, LAYOUT_HEIGHT)
 

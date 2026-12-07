@@ -68,7 +68,7 @@ export class StreamTable extends Emitter<{ change: () => void }> {
     this.#random = random
   }
 
-  get cards(): readonly StreamCard[] {
+  get cards(): readonly Readonly<StreamCard>[] {
     return this.#cards
   }
 
@@ -146,6 +146,15 @@ export class StreamTable extends Emitter<{ change: () => void }> {
     card.message = undefined
     this.emit('change')
     return true
+  }
+
+  /** Returns a starting card to draft, with no message: the visitor cancelled before the stream began. */
+  cancelStart(id: number): void {
+    const card = this.#find(id)
+    if (card?.state !== 'starting') return
+    card.state = 'draft'
+    card.message = undefined
+    this.emit('change')
   }
 
   markLive(id: number): void {
