@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { Tuple } from 'moqtail/model'
+import type { FullTrackName, Tuple } from 'moqtail/model'
 import { followData, liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
 import { Emitter, logger } from 'moqtail/util'
 import type { MultiviewView, ViewState } from './elements/multiview_view'
@@ -55,6 +55,7 @@ type Phase =
 
 /** The track name of the catalog (MSF-01 §5): its data is not media. */
 const CATALOG_TRACK = 'catalog'
+const decoder = new TextDecoder()
 
 const STATUS_TEXT: Record<SourceState, string> = {
   loading: 'Loading…',
@@ -72,23 +73,26 @@ const STATUS_TEXT: Record<SourceState, string> = {
  * change:
  *
  * - `loading`: from the start until the view plays, fails or leaves.
- * - `playing`: entered from `loading`, `left/silent` or `error` on the player's `playing` event or
- *   on the first media data of the player's current client.
+ * - `playing`: entered from `loading` or `left/silent` on the player's `playing` event or on the
+ *   first media data of the player's current client.
  * - `error` (detail: the message): entered on the player's `error` event or a failed `start`, from
- *   any phase except `left/done`.
+ *   any phase except `left/done`. The player's `error` is final, so only Retry (a new view) or
+ *   `destroy` ends this phase.
  * - `left`, with a reason:
  *   - `done`: the publisher's namespace ended (`markLeft`). It is final: no later event changes it.
  *   - `silent`: no media data came from the player's current client within
  *     {@link FIRST_FRAME_WAIT_MS}, while the view was `loading` or `playing`.
  *
  * Each new client of the player (the first one, and each one after a reconnect) starts the wait
- * again, unless the view is `left/done`. Media data is data of any track but the catalog; only it
- * stops the wait. The wait never replaces an `error`, so Retry stays available.
+ * again, unless the view is `left/done`. Media data is data of any track but the catalog in this
+ * view's namespace: the players share one client, and every source has the same track names. Only
+ * it stops the wait. The wait never replaces an `error`, so Retry stays available.
  */
 export class SourceView {
   readonly sourceId: string
   readonly element: MultiviewView
   readonly #catalogUrl: string
+  readonly #namespace: Tuple
   readonly #createPlayer: () => MOQtailPlayer
   readonly #events = new Emitter<SourceViewEvents>()
   readonly #priority: SubscriberPriority
@@ -115,6 +119,7 @@ export class SourceView {
   ) {
     this.sourceId = sourceId
     this.#catalogUrl = catalogUrl
+    this.#namespace = namespace
     this.#createPlayer = createPlayer
     this.#priority = new SubscriberPriority(namespace, INITIAL_PRIORITY, (requestId, priority) => {
       this.#lastPriority = priority
@@ -123,7 +128,7 @@ export class SourceView {
     })
     this.element = document.createElement('multiview-view')
     this.element.label = sourceId
-    this.#enter(this.#phase)
+    this.#show()
   }
 
   get state(): SourceState {
@@ -174,8 +179,8 @@ export class SourceView {
       this.#priority.attach(client)
       this.#waitForMedia()
     })
-    this.#stopData = followData(player, (_event, track) => {
-      if (this.#destroyed || this.#mediaSeen || track === undefined || track === CATALOG_TRACK) return
+    this.#stopData = followData(player, (_event, _track, header) => {
+      if (this.#destroyed || this.#mediaSeen || !this.#isMedia(player.client?.trackNameOf(header))) return
       this.#mediaSeen = true
       this.#stopWaiting()
       this.#play()
@@ -309,10 +314,17 @@ export class SourceView {
     this.#frameWait = undefined
   }
 
-  /** Enters `playing` from `loading`, `left/silent` or `error`; does nothing in another phase. */
+  /** True for a track of this view's namespace other than the catalog. */
+  #isMedia(name: FullTrackName | undefined): boolean {
+    return name !== undefined && name.namespace.equals(this.#namespace) && decoder.decode(name.name) !== CATALOG_TRACK
+  }
+
+  /** Enters `playing` from `loading` or `left/silent`; does nothing in another phase. */
   #play(): void {
-    if (this.#phase.state === 'playing' || this.#isDone()) return
-    this.#enter({ state: 'playing' })
+    const phase = this.#phase
+    if (phase.state === 'loading' || (phase.state === 'left' && phase.reason === 'silent')) {
+      this.#enter({ state: 'playing' })
+    }
   }
 
   /** Enters `error` from any phase except `left/done`. */
@@ -325,14 +337,28 @@ export class SourceView {
     return this.#phase.state === 'left' && this.#phase.reason === 'done'
   }
 
-  /** The only writer of the phase: shows it on the element and emits `state`. */
+  /**
+   * The only writer of the phase. Shows it on the element and emits `state` only when what the
+   * element shows changes (`left/silent` to `left/done` does not).
+   */
   #enter(phase: Phase): void {
+    const before = this.#phase
     this.#phase = phase
-    const detail = phase.state === 'error' ? phase.message : undefined
-    this.element.state = phase.state
-    this.element.message = detail ?? STATUS_TEXT[phase.state]
-    this.#events.emit('state', phase.state, detail)
+    if (phase.state !== before.state || detailOf(phase) !== detailOf(before)) this.#show()
   }
+
+  #show(): void {
+    const { state } = this.#phase
+    const detail = detailOf(this.#phase)
+    this.element.state = state
+    this.element.message = detail ?? STATUS_TEXT[state]
+    this.#events.emit('state', state, detail)
+  }
+}
+
+/** The detail of `state`: the message of an `error`. */
+function detailOf(phase: Phase): string | undefined {
+  return phase.state === 'error' ? phase.message : undefined
 }
 
 function defaultPlayer(): MOQtailPlayer {
