@@ -516,7 +516,7 @@ multiview-player::after {
   transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
 }
 
-multiview-player[controls-idle]::after {
+multiview-player:has(> multiview-controls[controls-idle])::after {
   opacity: 0;
 }
 
@@ -601,10 +601,10 @@ multiview-player .controls {
 }
 
 /* Idle: the bar (and its open menu) fades out as in the Video.js skin, then turns `visibility:
-   hidden` so its buttons leave the tab order. The resize handles hide the same way. The player
+   hidden` so its buttons leave the tab order. The resize handles hide the same way. The bar
    sets `controls-idle` (3 s without activity); the transition is off under
    `prefers-reduced-motion` (block at the end). */
-multiview-player[controls-idle] .controls {
+multiview-player .controls[controls-idle] {
   visibility: hidden;
   opacity: 0;
   transition:
@@ -612,12 +612,12 @@ multiview-player[controls-idle] .controls {
     visibility 0s linear 0.18s;
 }
 
-multiview-player[controls-idle] .controls > * {
+multiview-player .controls[controls-idle] > * {
   pointer-events: none;
 }
 
 /* The resize handles: the bar's idle rule. */
-multiview-player[controls-idle] multiview-view .resize-handle {
+multiview-player:has(> multiview-controls[controls-idle]) multiview-view .resize-handle {
   visibility: hidden;
   opacity: 0;
   transition:
@@ -626,8 +626,8 @@ multiview-player[controls-idle] multiview-view .resize-handle {
 }
 
 /* Fullscreen and idle: no cursor over the frame, as Video.js does. */
-.stage:fullscreen multiview-player[controls-idle],
-.stage:fullscreen multiview-player[controls-idle] * {
+.stage:fullscreen multiview-player:has(> multiview-controls[controls-idle]),
+.stage:fullscreen multiview-player:has(> multiview-controls[controls-idle]) * {
   cursor: none;
 }
 
