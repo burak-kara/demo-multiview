@@ -28,7 +28,6 @@ if [[ -x "$CLAUDE_PROJECT_DIR/node_modules/.bin/prettier" ]]; then
   esac
 fi
 case "$path" in
-  */vite.config.*|*/vitest.config.*) ;;
   *.ts|*.tsx|*.rs|*.sql|*.mjs|*.yaml|*.yml)
     if ! head -5 "$path" | grep -qi 'copyright .* The MOQtail Authors'; then
       echo "$path: Apache-2.0 header missing (CLAUDE.md, Conventions); copy it from a neighbouring file" >&2
