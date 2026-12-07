@@ -70,3 +70,28 @@ test('reports an error for a chunk of an unknown timestamp', () => {
   expect(onError.mock.calls[0]?.[0]).toEqual(new Error('encoder output for an unknown frame: 12345'))
   expect(frames).toHaveLength(0)
 })
+
+test('a chunk forgets the frames encoded before its own: the encoder dropped them', () => {
+  const { encoder, frames, onError, frame } = setup()
+  encoder.encode(frame(0), 0)
+  encoder.encode(frame(33333), 1)
+  encoder.encode(frame(66666), 2)
+  init.output(chunk(66666))
+  expect(frames.map((f) => f.frameIndex)).toEqual([2])
+  init.output(chunk(0))
+  init.output(chunk(33333))
+  expect(onError.mock.calls).toEqual([
+    [new Error('encoder output for an unknown frame: 0')],
+    [new Error('encoder output for an unknown frame: 33333')],
+  ])
+  expect(frames).toHaveLength(1)
+})
+
+test('close forgets the frames still in the encoder', () => {
+  const { encoder, frames, onError, frame } = setup()
+  encoder.encode(frame(0), 0)
+  encoder.close()
+  init.output(chunk(0))
+  expect(onError).toHaveBeenCalledWith(new Error('encoder output for an unknown frame: 0'))
+  expect(frames).toHaveLength(0)
+})

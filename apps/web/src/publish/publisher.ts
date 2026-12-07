@@ -85,7 +85,11 @@ export class Publisher {
       this.#streams.clear()
       for (const stream of streams) {
         if (stream.phase === 'live') stream.pipeline.abandon()
-        else stream.abort.abort(new Error(`connection lost: ${message}`))
+        else {
+          // Before the abort: the start withdraws what it sent, and must not on a dead session
+          stream.broadcast?.abandon()
+          stream.abort.abort(new Error(`connection lost: ${message}`))
+        }
       }
       this.#post({ type: 'connection-lost', message })
     })

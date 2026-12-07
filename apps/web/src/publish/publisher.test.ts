@@ -274,6 +274,23 @@ test('a lost connection abandons live streams and posts only connection-lost', a
   ])
 })
 
+test('a connection lost during a start sends nothing on the dead session when the start settles', async () => {
+  const { publisher, made, posted } = rig()
+  publisher.handle(START)
+  made[0]!.connect()
+  // PUBLISH_NAMESPACE is answered; the PUBLISH of the catalog track waits
+  await made[0]!.answerNext(START.namespace)
+  expect(made[0]!.publish).toHaveBeenCalledTimes(1)
+
+  made[0]!.emit('sessionterminated', 'reset')
+  await made[0]!.answerAll(START.namespace)
+  await vi.advanceTimersByTimeAsync(START_DEADLINE_MS)
+  expect(made[0]!.removeTrack).not.toHaveBeenCalled()
+  expect(made[0]!.publishDone).not.toHaveBeenCalled()
+  expect(made[0]!.unpublishNamespace).not.toHaveBeenCalled()
+  expect(posted).toEqual([{ type: 'connection-lost', message: 'the session ended: reset' }])
+})
+
 test('a failed stream that is still withdrawing does not drop the hold of a new start with its id', async () => {
   const { publisher, made, posted, pipelines } = rig()
   publisher.handle(START)
