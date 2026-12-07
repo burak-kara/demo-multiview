@@ -193,7 +193,7 @@ describe('PublishService', () => {
     },
   )
 
-  test('a worker error terminates the worker, ends every card and starts a new worker', () => {
+  test('a worker error terminates the worker and ends every card; the next start makes a new worker', () => {
     const { service, worker, workers, createWorker } = setup()
     const card = draft(service, 'news')
     service.start(card.id)
@@ -201,14 +201,47 @@ describe('PublishService', () => {
     worker.dispatchEvent(new Event('error'))
     expect(worker.terminate).toHaveBeenCalledTimes(1)
     expect(card.state).not.toBe('live')
-    expect(createWorker).toHaveBeenCalledTimes(2)
+    expect(createWorker).toHaveBeenCalledTimes(1)
     const next = draft(service, 'quiz')
     service.start(next.id)
+    expect(createWorker).toHaveBeenCalledTimes(2)
     expect(workers[1]!.posted).toMatchObject([{ type: 'start', id: next.id }])
     expect(worker.posted).toHaveLength(1)
     // The old worker is no longer listened to
     worker.reply({ type: 'live', id: next.id })
     expect(next.state).toBe('starting')
+  })
+
+  test.each(['error', 'messageerror'])('a worker %s makes no new worker until the next start', (type) => {
+    const { service, worker, workers, createWorker } = setup()
+    worker.dispatchEvent(new Event(type))
+    expect(createWorker).toHaveBeenCalledTimes(1)
+    const card = draft(service, 'news')
+    service.start(card.id)
+    expect(createWorker).toHaveBeenCalledTimes(2)
+    // A worker that fails to load fails again: no loop of new workers
+    workers[1]!.dispatchEvent(new Event(type))
+    expect(createWorker).toHaveBeenCalledTimes(2)
+    expect(card.message).toBe('The publish worker failed.')
+  })
+
+  test('a worker that cannot be made fails the card, asks for no capture, and the next start tries again', () => {
+    const camera = vi.fn(() => Promise.resolve(stream(new FakeTrack())))
+    const { service, worker, workers, createWorker } = setup({ camera })
+    worker.dispatchEvent(new Event('error'))
+    createWorker.mockImplementationOnce(() => {
+      throw new Error('worker script not found')
+    })
+    const card = draft(service, 'cam', 'camera')
+    service.start(card.id)
+    expect(card).toMatchObject({ state: 'draft', message: 'The publish worker could not start.' })
+    expect(service.table.burnt.has('cam')).toBe(false)
+    expect(camera).not.toHaveBeenCalled()
+    expect(service.connected).toBe(false)
+    service.start(card.id)
+    expect(createWorker).toHaveBeenCalledTimes(3)
+    expect(camera).toHaveBeenCalledTimes(1)
+    expect(workers).toHaveLength(2)
   })
 
   test('a capture that resolves after the card stopped posts nothing', async () => {
