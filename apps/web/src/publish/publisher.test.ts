@@ -92,14 +92,14 @@ test('a start that gets no setup in 10 s fails and closes the connection', async
   expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
 })
 
-test('a start whose announce gets no answer in 10 s fails with announced false', async () => {
+test('a start whose announce gets no answer in 10 s fails with announced true: PUBLISH_NAMESPACE was sent', async () => {
   const { publisher, made, posted } = rig()
   publisher.handle(START)
   made[0]?.connect()
   await vi.advanceTimersByTimeAsync(0)
   expect(made[0]?.publishNamespace).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(START_DEADLINE_MS)
-  expect(posted).toEqual([TIMEOUT])
+  expect(posted).toEqual([{ ...TIMEOUT, announced: true }])
   expect(made[0]?.disconnect).toHaveBeenCalledTimes(1)
 })
 
