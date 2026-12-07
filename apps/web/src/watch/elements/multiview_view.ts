@@ -21,8 +21,8 @@ export type ViewState = 'loading' | 'playing' | 'left' | 'error'
 
 /**
  * `<multiview-view>`: one source's view inside the player frame, in light DOM and unstyled. Children,
- * by class: `canvas` (the video), `label`, `badge`, `status` (text over the video), `remove` (a
- * button, `aria-label="Remove <label>"`) and `resize-handle`. Host attributes for the CSS:
+ * by class: `canvas` (the video), `top` (a row that holds `label`, `badge` and `remove`, a
+ * button, `aria-label="Remove <label>"`), `status` (text over the video) and `resize-handle`. Host attributes for the CSS:
  * `state`, `selected`, `highlighted`.
  *
  * The remove button dispatches `removerequest` on the view. It does not bubble: the player that
@@ -34,6 +34,7 @@ export type ViewState = 'loading' | 'playing' | 'left' | 'error'
  */
 export class MultiviewView extends HTMLElement {
   readonly #canvas = document.createElement('canvas')
+  readonly #top = document.createElement('div')
   readonly #label = document.createElement('span')
   readonly #badge = document.createElement('span')
   readonly #status = document.createElement('span')
@@ -60,7 +61,9 @@ export class MultiviewView extends HTMLElement {
     this.#handle.className = 'resize-handle'
     this.#handle.setAttribute('aria-hidden', 'true')
     this.#handle.append(icon(MoveDiagonal2))
-    this.append(this.#canvas, this.#label, this.#badge, this.#status, this.#remove, this.#handle)
+    this.#top.className = 'top'
+    this.#top.append(this.#label, this.#badge, this.#remove)
+    this.append(this.#canvas, this.#top, this.#status, this.#handle)
   }
 
   /** The canvas the source's player draws to. */

@@ -45,6 +45,17 @@ test('the label names the remove button', () => {
   expect(view.querySelector('.remove')?.getAttribute('aria-label')).toBe('Remove cam-2')
 })
 
+test('the label, badge and remove button share one top row in that order', () => {
+  const view = connected()
+
+  const top = view.querySelector(':scope > .top')
+  expect(top).not.toBeNull()
+  expect([...(top?.children ?? [])].map((child) => child.className)).toEqual(['label', 'badge', 'remove'])
+  // The status and the canvas stay direct children of the view
+  expect(view.querySelector(':scope > .status')).not.toBeNull()
+  expect(view.querySelector(':scope > canvas')).not.toBeNull()
+})
+
 test('the remove button dispatches removerequest on the view', () => {
   const view = connected()
   let requests = 0
