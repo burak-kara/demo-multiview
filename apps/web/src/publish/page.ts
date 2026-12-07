@@ -21,8 +21,8 @@ import { shareLink, streamNamespace } from '../shell/session'
 import { Check, Copy, ExternalLink, icon, Plus } from '../watch/elements/icons'
 import { listCameras } from './capture'
 import { MAX_STREAMS, type SourceKind } from './config'
-import './elements/mv_stream_card'
-import type { CameraInfo, CardEdit, MvStreamCard } from './elements/mv_stream_card'
+import './elements/multiview_stream_card'
+import type { CameraInfo, CardEdit, MultiviewStreamCard } from './elements/multiview_stream_card'
 import type { PublishService, StreamStats } from './service'
 import type { StreamCard } from './streams'
 
@@ -104,7 +104,7 @@ export function publishSessions(cards: readonly StreamCard[]): SessionStatus {
  */
 export class PublishPage implements Page {
   readonly #service: PublishService
-  readonly #cards = new Map<number, MvStreamCard>()
+  readonly #cards = new Map<number, MultiviewStreamCard>()
   #root: HTMLElement | undefined
   /** The header bar, from `mount` to the start of `unmount`. */
   #header: HeaderFacts | undefined
@@ -225,7 +225,7 @@ export class PublishPage implements Page {
     for (const card of cards) {
       let element = this.#cards.get(card.id)
       if (element === undefined) {
-        element = document.createElement('mv-stream-card')
+        element = document.createElement('multiview-stream-card')
         this.#cards.set(card.id, element)
         parts.cards.insertBefore(element, parts.add)
       }

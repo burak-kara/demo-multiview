@@ -34,7 +34,7 @@ beforeEach(() => {
 })
 
 test('layoutKey prefixes the namespace prefix', () => {
-  expect(layoutKey('multiview')).toBe('mv-layout:multiview')
+  expect(layoutKey('multiview')).toBe('multiview-layout:multiview')
 })
 
 test('a saved layout is restored', () => {

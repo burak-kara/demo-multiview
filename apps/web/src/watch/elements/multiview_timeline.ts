@@ -86,7 +86,7 @@ export interface Palette {
 type Hit = { kind: 'bar'; lane: Lane; bar: Bar } | { kind: 'marker'; lane: Lane; marker: Marker }
 
 /**
- * `<mv-timeline>`: the data timeline on one `<canvas>`, in light DOM. One lane per subscribed
+ * `<multiview-timeline>`: the data timeline on one `<canvas>`, in light DOM. One lane per subscribed
  * track of its {@link TimelineModel}: a label column (`<source>/<track>`, priority, current
  * delay), bars per data stream in the upper part (coloured by the rendition's tier:
  * high, mid, low), the delay line in the lower part, and a tick per marker. Hovering
@@ -99,7 +99,7 @@ type Hit = { kind: 'bar'; lane: Lane; bar: Bar } | { kind: 'marker'; lane: Lane;
  * Events (bubbling): `hoversource {sourceId}`, with `sourceId` undefined when the pointer leaves
  * the lanes. The owner sets `model`, and `highlight(sourceId)` marks one source's lanes.
  */
-export class MvTimeline extends HTMLElement {
+export class MultiviewTimeline extends HTMLElement {
   readonly #canvas = document.createElement('canvas')
   readonly #tip = document.createElement('div')
   readonly #reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -439,8 +439,8 @@ export function readPalette(style: Pick<CSSStyleDeclaration, 'getPropertyValue' 
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mv-timeline': MvTimeline
+    'multiview-timeline': MultiviewTimeline
   }
 }
 
-if (!customElements.get('mv-timeline')) customElements.define('mv-timeline', MvTimeline)
+if (!customElements.get('multiview-timeline')) customElements.define('multiview-timeline', MultiviewTimeline)

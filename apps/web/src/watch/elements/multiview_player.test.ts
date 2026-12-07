@@ -17,18 +17,18 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CHANNEL_HINTS } from '../../shell/channels'
 import type { Rect } from '../grid'
-import './mv_view'
-import type { MvView } from './mv_view'
-import { MvPlayer } from './mv_player'
+import './multiview_view'
+import type { MultiviewView } from './multiview_view'
+import { MultiviewPlayer } from './multiview_player'
 
-function player(): MvPlayer {
-  const element = document.createElement('mv-player')
+function player(): MultiviewPlayer {
+  const element = document.createElement('multiview-player')
   document.body.append(element)
   return element
 }
 
-function view(label: string): MvView {
-  const element = document.createElement('mv-view')
+function view(label: string): MultiviewView {
+  const element = document.createElement('multiview-view')
   element.label = label
   return element
 }
@@ -47,7 +47,7 @@ function pointer(target: Element, type: string, x: number, y: number): void {
   target.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0 }))
 }
 
-function twoViews(): { element: MvPlayer; a: MvView; b: MvView } {
+function twoViews(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView } {
   const element = player()
   const a = view('cam-1')
   const b = view('cam-2')
@@ -65,9 +65,9 @@ function twoViews(): { element: MvPlayer; a: MvView; b: MvView } {
 const box = (element: HTMLElement): string =>
   ['--x', '--y', '--w', '--h'].map((property) => element.style.getPropertyValue(property)).join(' ')
 
-test('mv-player is defined once, takes focus and holds the control bar', () => {
+test('multiview-player is defined once, takes focus and holds the control bar', () => {
   const element = player()
-  expect(element).toBeInstanceOf(MvPlayer)
+  expect(element).toBeInstanceOf(MultiviewPlayer)
   expect(element.getAttribute('tabindex')).toBe('0')
   document.body.append(element)
   expect(element.querySelectorAll('.controls')).toHaveLength(1)
@@ -124,7 +124,7 @@ test('setLayout places views by box and keeps the same elements', () => {
 
   expect(box(a)).toBe('8 0 4 2')
   expect(box(b)).toBe('0 0 8 4')
-  expect([...element.querySelectorAll('mv-view')]).toEqual([a, b])
+  expect([...element.querySelectorAll('multiview-view')]).toEqual([a, b])
   expect(a.canvas).toBe(canvasA)
   expect(a.querySelector('canvas')).toBe(canvasA)
 })
@@ -287,7 +287,7 @@ test('the fullscreen button fullscreens the parent of the player, not the player
   // The UA :fullscreen rule would stretch the player to the screen's aspect ratio
   const wrapper = document.createElement('div')
   document.body.append(wrapper)
-  const element = document.createElement('mv-player')
+  const element = document.createElement('multiview-player')
   wrapper.append(element)
   const onWrapper = vi.fn(() => Promise.resolve())
   const onPlayer = vi.fn(() => Promise.resolve())
@@ -308,7 +308,7 @@ afterEach(() => {
 test('in fullscreen, the fullscreen button exits it', () => {
   const wrapper = document.createElement('div')
   document.body.append(wrapper)
-  const element = document.createElement('mv-player')
+  const element = document.createElement('multiview-player')
   wrapper.append(element)
   const request = vi.fn(() => Promise.resolve())
   const exit = vi.fn(() => Promise.resolve())
@@ -323,7 +323,7 @@ test('in fullscreen, the fullscreen button exits it', () => {
 test('the fullscreen button label and icon follow fullscreenchange, Esc included', () => {
   const wrapper = document.createElement('div')
   document.body.append(wrapper)
-  const element = document.createElement('mv-player')
+  const element = document.createElement('multiview-player')
   wrapper.append(element)
   const button = element.querySelector<HTMLButtonElement>('.fullscreen')!
   const path = (): string | null | undefined => button.querySelector('svg path')?.getAttribute('d')
@@ -402,7 +402,7 @@ test('the empty state asks for a channel', () => {
 })
 
 /** A player whose frame is 1200×600 px: one cell is 100×100 px. */
-function framed(): { element: MvPlayer; a: MvView; b: MvView } {
+function framed(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView } {
   const result = twoViews()
   result.element.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
   return result
@@ -507,13 +507,13 @@ const IDLE_MS = 3000
 
 afterEach(() => vi.useRealTimers())
 
-function idleFrame(): { element: MvPlayer; hidden: () => boolean } {
+function idleFrame(): { element: MultiviewPlayer; hidden: () => boolean } {
   vi.useFakeTimers()
   const element = player()
   return { element, hidden: () => element.hasAttribute('controls-idle') }
 }
 
-function bar(element: MvPlayer, selector: string): HTMLElement {
+function bar(element: MultiviewPlayer, selector: string): HTMLElement {
   const found = element.querySelector<HTMLElement>(selector)
   if (!found) throw new Error(`no ${selector}`)
   return found
@@ -671,7 +671,7 @@ test('disconnecting closes the menu; an outside press closes it again after a re
   expect(bar(element, '.add-menu').hidden).toBe(true)
 })
 
-function pair(): { element: MvPlayer; a: MvView; b: MvView; lay: (a: Rect, b: Rect) => void } {
+function pair(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView; lay: (a: Rect, b: Rect) => void } {
   const element = player()
   const a = view('cam-1')
   const b = view('cam-2')
@@ -838,7 +838,7 @@ const mask = (element: HTMLElement): string[] =>
 const NO_MASK = ['', '', '', '', '']
 
 /** cam-1 is an 8×4 view; cam-2, a 4×2 in its top right, is on top of it. */
-function covered(): { element: MvPlayer; a: MvView; b: MvView } {
+function covered(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView } {
   const { element, a, b, lay } = pair()
   lay({ x: 0, y: 0, w: 8, h: 4 }, { x: 4, y: 0, w: 4, h: 2 })
   return { element, a, b }

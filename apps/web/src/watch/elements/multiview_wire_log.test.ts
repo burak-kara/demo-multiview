@@ -16,7 +16,7 @@
 
 import { beforeEach, expect, test, vi } from 'vitest'
 import { WireLog } from '../wire_log'
-import { MvWireLog } from './mv_wire_log'
+import { MultiviewWireLog } from './multiview_wire_log'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
 
@@ -25,20 +25,20 @@ function rig() {
   log.add({ at: 0, direction: 'note', type: 'SESSION', text: 'setup done' })
   log.add({ at: 12, direction: 'out', type: 'SUBSCRIBE', requestId: 2n, sourceId: 'cam-1', text: 'cam-1/high prio 64' })
   log.add({ at: 30, direction: 'out', type: 'SUBSCRIBE', requestId: 4n, sourceId: 'cam-2', text: 'cam-2/high prio 64' })
-  const element = document.createElement('mv-wire-log')
+  const element = document.createElement('multiview-wire-log')
   element.log = log
   document.body.append(element)
   const rows = () => [...element.querySelectorAll('.row')]
   return { log, element, rows }
 }
 
-const button = (element: MvWireLog, name: string) => element.querySelector<HTMLButtonElement>(`button.${name}`)!
+const button = (element: MultiviewWireLog, name: string) => element.querySelector<HTMLButtonElement>(`button.${name}`)!
 
 beforeEach(() => document.body.replaceChildren())
 
 test('rows render with type and text', async () => {
   const { element, rows } = rig()
-  expect(element).toBeInstanceOf(MvWireLog)
+  expect(element).toBeInstanceOf(MultiviewWireLog)
   await frame()
   expect(rows()).toHaveLength(3)
   expect(rows()[1]?.querySelector('.type')?.textContent).toBe('SUBSCRIBE')

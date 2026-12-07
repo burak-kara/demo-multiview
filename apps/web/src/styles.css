@@ -216,7 +216,7 @@ body {
   min-block-size: 0;
 }
 
-mv-player {
+multiview-player {
   /* The control bar's parts; `.controls` and its buttons use them, so the clearance follows. A
      bottom-row resize handle sits `--bar-clearance` up while the bar shows. */
   --bar-inset: 0.75rem;
@@ -243,7 +243,7 @@ mv-player {
   background: var(--video-bg);
 }
 
-.stage:fullscreen mv-player {
+.stage:fullscreen multiview-player {
   border-radius: 0;
 }
 
@@ -255,7 +255,7 @@ mv-player {
 }
 
 /* One view: flush in the frame, no card; only a hairline tells neighbours apart. */
-mv-view {
+multiview-view {
   /* Placed by --x --y --w --h (grid cells) from the player; a grid-area could not glide. */
   position: absolute;
   left: calc(var(--x) * 100% / 12);
@@ -288,8 +288,8 @@ mv-view {
 }
 
 /* The ring is a last child on top of the canvas: a host outline would paint under it. */
-mv-view[selected]::after,
-mv-view[highlighted]::after {
+multiview-view[selected]::after,
+multiview-view[highlighted]::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -297,11 +297,11 @@ mv-view[highlighted]::after {
   pointer-events: none;
 }
 
-mv-view[highlighted]:not([selected])::after {
+multiview-view[highlighted]:not([selected])::after {
   border-style: dashed;
 }
 
-mv-view .canvas {
+multiview-view .canvas {
   position: absolute;
   inset: 0;
   display: block;
@@ -310,12 +310,12 @@ mv-view .canvas {
   object-fit: contain;
 }
 
-mv-view[state='left'] .canvas {
+multiview-view[state='left'] .canvas {
   opacity: 0.35;
 }
 
-mv-view .label,
-mv-view .badge {
+multiview-view .label,
+multiview-view .badge {
   position: absolute;
   padding: 0.05rem 0.4rem;
   @apply rounded-md bg-neutral-950/75 font-mono text-xs text-neutral-100;
@@ -325,7 +325,7 @@ mv-view .badge {
 /* Top row of each view: label at the left, badge at the right next to ×. The control bar and the
    resize handle cover only the bottom, so they never hide either. The label gives way: it ends
    with an ellipsis (the full id is in its title); the badge never truncates. */
-mv-view .label {
+multiview-view .label {
   inset-block-start: 0.35rem;
   inset-inline-start: 0.35rem;
   overflow: hidden;
@@ -335,22 +335,22 @@ mv-view .label {
   max-inline-size: max(calc(100% - 10ch - 3.65rem), 0px);
 }
 
-mv-view:has(> .badge:empty) .label,
-mv-view:not([state='playing']) .label,
-mv-player[badges-hidden] mv-view .label {
+multiview-view:has(> .badge:empty) .label,
+multiview-view:not([state='playing']) .label,
+multiview-player[badges-hidden] multiview-view .label {
   max-inline-size: calc(100% - 2.85rem);
 }
 
-mv-view .badge {
+multiview-view .badge {
   inset-block-start: 0.35rem;
   inset-inline-end: 2.25rem;
   font-variant-numeric: tabular-nums;
 }
 
 /* No rendition plays while a view loads, has left or failed: the badge names none, so it hides. */
-mv-view .badge:empty,
-mv-view:not([state='playing']) .badge,
-mv-player[badges-hidden] mv-view .badge {
+multiview-view .badge:empty,
+multiview-view:not([state='playing']) .badge,
+multiview-player[badges-hidden] multiview-view .badge {
   display: none;
 }
 
@@ -361,11 +361,11 @@ mv-player[badges-hidden] mv-view .badge {
    + gap): 18ch + 4.45rem = 12.55rem with a 0.45rem monospace character (`text-xs` is 0.75rem,
    a monospace character 0.6 of it). 15rem keeps a margin. */
 @container (inline-size < 15rem) {
-  mv-view .label {
+  multiview-view .label {
     max-inline-size: calc(100% - 2.85rem);
   }
 
-  mv-view .badge {
+  multiview-view .badge {
     inset-block-start: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
     inset-inline-start: 0.35rem;
     inset-inline-end: auto;
@@ -378,15 +378,15 @@ mv-player[badges-hidden] mv-view .badge {
      or the view not playing, when the status shows) there is no second row: the status starts at
      2.25rem, which leaves 1.79rem of a 64.7 px (4.04rem) view for its 1.1rem line. The rules
      select `.status`, a child of the view container: an element never queries its own container. */
-  mv-view .status {
+  multiview-view .status {
     --status-top: calc(
       var(--chrome-inset) + var(--remove-size) + var(--chrome-gap) + var(--chrome-row) + var(--chrome-gap)
     );
   }
 
-  mv-view:has(> .badge:empty) .status,
-  mv-view:not([state='playing']) .status,
-  mv-player[badges-hidden] mv-view .status {
+  multiview-view:has(> .badge:empty) .status,
+  multiview-view:not([state='playing']) .status,
+  multiview-player[badges-hidden] multiview-view .status {
     --status-top: calc(var(--chrome-inset) + var(--remove-size) + var(--chrome-gap));
   }
 }
@@ -395,7 +395,7 @@ mv-player[badges-hidden] mv-view .badge {
    the chrome rows (`--status-top`), centred in the space left; in a view too short for it, it
    starts right under the chrome and the view clips it (the title has the full text). One line;
    it ends with an ellipsis when the view is narrow. */
-mv-view .status {
+multiview-view .status {
   position: absolute;
   inset-block-start: max(
     var(--status-top),
@@ -413,20 +413,20 @@ mv-view .status {
   @apply rounded-md bg-neutral-950/75 text-xs text-neutral-300;
 }
 
-mv-view .status:empty {
+multiview-view .status:empty {
   display: none;
 }
 
 /* red-300 and amber-300, not the tokens: the lighter shades keep 4.5:1 on the surface over a white frame. */
-mv-view[state='error'] .status {
+multiview-view[state='error'] .status {
   @apply text-red-300;
 }
 
-mv-view[state='left'] .status {
+multiview-view[state='left'] .status {
   @apply text-amber-300;
 }
 
-mv-view .remove {
+multiview-view .remove {
   position: absolute;
   inset-block-start: var(--chrome-inset);
   inset-inline-end: var(--chrome-inset);
@@ -440,15 +440,15 @@ mv-view .remove {
   @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
 }
 
-mv-view .remove .icon,
-mv-view .resize-handle .icon {
+multiview-view .remove .icon,
+multiview-view .resize-handle .icon {
   inline-size: 1rem;
   block-size: 1rem;
 }
 
 /* The resize handle: a chip like ×, in the bottom-right corner, with Lucide MoveDiagonal2. The
    icon takes no pointer, so a press always targets the handle. */
-mv-view .resize-handle {
+multiview-view .resize-handle {
   position: absolute;
   inset-block-end: var(--chrome-inset);
   inset-inline-end: var(--chrome-inset);
@@ -464,20 +464,20 @@ mv-view .resize-handle {
   @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
 }
 
-mv-view .resize-handle .icon {
+multiview-view .resize-handle .icon {
   pointer-events: none;
 }
 
 /* On the last row the control bar would cover the handle, so it sits above the bar. The rule
    has no idle condition: while the bar fades out the handle must not move. When idle, the idle
    rule hides the handle. */
-mv-view[bottom-row] .resize-handle {
+multiview-view[bottom-row] .resize-handle {
   inset-block-end: var(--bar-clearance);
 }
 
 /* Views take z-index 1 to MAX_VIEWS (6) from the player. The drag preview is above them, below
    the overlays. */
-mv-player .outline {
+multiview-player .outline {
   position: absolute;
   left: calc(var(--x) * 100% / 12);
   top: calc(var(--y) * 100% / 6);
@@ -497,7 +497,7 @@ mv-player .outline {
 /* The Video.js skin's backdrop under the control bar (`.video-controls-backdrop`): it keeps the
    bar's white text readable over a bright frame, and fades with the bar. Above the views, below
    the overlays; it takes no pointer. */
-mv-player::after {
+multiview-player::after {
   content: '';
   position: absolute;
   inset-inline: 0;
@@ -516,14 +516,14 @@ mv-player::after {
   transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
 }
 
-mv-player[controls-idle]::after {
+multiview-player[controls-idle]::after {
   opacity: 0;
 }
 
 /* Overlays and the control bar are appended before the views: they need an explicit stacking,
    above the views' 1..MAX_VIEWS. */
-mv-player .empty,
-mv-player .error {
+multiview-player .empty,
+multiview-player .error {
   position: absolute;
   inset: 0;
   z-index: 8;
@@ -536,30 +536,30 @@ mv-player .error {
   @apply bg-neutral-950/94;
 }
 
-mv-player .empty-text,
-mv-player .error-text {
+multiview-player .empty-text,
+multiview-player .error-text {
   margin: 0;
   max-inline-size: 40ch;
 }
 
 /* MOQtail apps/client-js VideoPlayer.tsx: the idle card's heading. */
-mv-player .empty-text {
+multiview-player .empty-text {
   @apply text-sm font-medium text-neutral-300;
 }
 
 /* MOQtail apps/client-js Sidebar.tsx: the connection error. */
-mv-player .error-text {
+multiview-player .error-text {
   @apply rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs leading-relaxed;
   color: var(--danger);
 }
 
-mv-player .source-form {
+multiview-player .source-form {
   display: flex;
   gap: 0.5rem;
 }
 
 /* The field's label and the field on one row. */
-mv-player .source-label {
+multiview-player .source-label {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -567,19 +567,19 @@ mv-player .source-label {
 
 /* The Publish card's `.label`: the uppercase field label. It is a span, so the field does not
    inherit its tracking. */
-mv-player .source-label-text {
+multiview-player .source-label-text {
   @apply text-[11px] font-semibold tracking-widest text-neutral-500 uppercase;
 }
 
 /* MOQtail apps/client-js Sidebar.tsx: `inputCls`. Its focus ring replaces the outline. */
-mv-player .source-name {
+multiview-player .source-name {
   @apply rounded-lg border border-neutral-700/80 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 transition-all placeholder:text-neutral-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none;
 }
 
 /* The control bar is a pill over the frame's bottom, as in the MOQtail player: the Video.js
    10.3.0 default video skin (Apache-2.0): white 10 %, blurred, a dark ring and shadow, white
    13 px text. Only its controls take the pointer, so the views under it can still be dragged. */
-mv-player .controls {
+multiview-player .controls {
   --focus: var(--color-blue-400);
   position: absolute;
   inset-inline: var(--bar-inset);
@@ -604,7 +604,7 @@ mv-player .controls {
    hidden` so its buttons leave the tab order. The resize handles hide the same way. The player
    sets `controls-idle` (3 s without activity); the transition is off under
    `prefers-reduced-motion` (block at the end). */
-mv-player[controls-idle] .controls {
+multiview-player[controls-idle] .controls {
   visibility: hidden;
   opacity: 0;
   transition:
@@ -612,12 +612,12 @@ mv-player[controls-idle] .controls {
     visibility 0s linear 0.18s;
 }
 
-mv-player[controls-idle] .controls > * {
+multiview-player[controls-idle] .controls > * {
   pointer-events: none;
 }
 
 /* The resize handles: the bar's idle rule. */
-mv-player[controls-idle] mv-view .resize-handle {
+multiview-player[controls-idle] multiview-view .resize-handle {
   visibility: hidden;
   opacity: 0;
   transition:
@@ -626,13 +626,13 @@ mv-player[controls-idle] mv-view .resize-handle {
 }
 
 /* Fullscreen and idle: no cursor over the frame, as Video.js does. */
-.stage:fullscreen mv-player[controls-idle],
-.stage:fullscreen mv-player[controls-idle] * {
+.stage:fullscreen multiview-player[controls-idle],
+.stage:fullscreen multiview-player[controls-idle] * {
   cursor: none;
 }
 
 /* One line: no control wraps or shrinks; only the delay text gives way (its title has it all). */
-mv-player .controls > * {
+multiview-player .controls > * {
   pointer-events: auto;
   white-space: nowrap;
 }
@@ -640,7 +640,7 @@ mv-player .controls > * {
 /* MOQtail apps/client-js/src/lib/videojs.css `.media-live-button` (Apache-2.0, The MOQtail
    Authors): layout, size, weight, case and tracking; the dot is always at the live edge, so it
    is always `--live`. */
-mv-player .live {
+multiview-player .live {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
@@ -652,7 +652,7 @@ mv-player .live {
   text-transform: uppercase;
 }
 
-mv-player .live::before {
+multiview-player .live::before {
   content: '';
   flex-shrink: 0;
   inline-size: 0.5rem;
@@ -661,7 +661,7 @@ mv-player .live::before {
   background-color: var(--live);
 }
 
-mv-player .delay {
+multiview-player .delay {
   min-inline-size: 0;
   padding-inline: 0.5rem;
   overflow: hidden;
@@ -670,13 +670,13 @@ mv-player .delay {
 }
 
 /* The buttons sit at the right, as the skin's settings and fullscreen buttons. */
-mv-player .badges {
+multiview-player .badges {
   margin-inline-start: auto;
 }
 
 /* The control bar's buttons: Video.js 10.3.0 default video skin (Apache-2.0), 36 px round icon
    buttons with 18 px icons and a white wash on hover. */
-mv-player .controls > button {
+multiview-player .controls > button {
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -693,23 +693,23 @@ mv-player .controls > button {
   @apply rounded-full hover:bg-white/10;
 }
 
-mv-player .controls .icon {
+multiview-player .controls .icon {
   inline-size: 1.125rem;
   block-size: 1.125rem;
 }
 
 /* Badges off: the icon dims, as the skin's inactive state. */
-mv-player .badges[aria-pressed='false'] {
+multiview-player .badges[aria-pressed='false'] {
   @apply text-white/50;
 }
 
 /* MOQtail apps/client-js Sidebar.tsx: the Connect button. */
-mv-player .source-open,
-mv-player .retry {
+multiview-player .source-open,
+multiview-player .retry {
   @apply cursor-pointer rounded-lg border-0 bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 active:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40;
 }
 
-mv-player .add-menu {
+multiview-player .add-menu {
   position: absolute;
   inset-block-end: calc(100% + 0.5rem);
   inset-inline-end: 0.5rem;
@@ -724,7 +724,7 @@ mv-player .add-menu {
   @apply rounded-lg border border-neutral-700/80 bg-neutral-900 shadow-2xl shadow-black/60;
 }
 
-mv-player .add-option {
+multiview-player .add-option {
   overflow: hidden;
   max-inline-size: 100%;
   text-overflow: ellipsis;
@@ -737,7 +737,7 @@ mv-player .add-option {
   @apply px-3 py-2.5 font-mono text-xs text-neutral-100 hover:bg-neutral-800;
 }
 
-mv-player .add-note {
+multiview-player .add-note {
   margin: 0;
   @apply px-3 py-2.5 text-xs text-neutral-500;
 }
@@ -776,46 +776,46 @@ mv-player .add-note {
 }
 
 /* MOQtail apps/client-js Advanced.tsx: the logs' `font-mono text-[11px] leading-5`. */
-mv-timeline,
-mv-wire-log {
+multiview-timeline,
+multiview-wire-log {
   display: block;
   flex: 1;
   min-block-size: 0;
   @apply font-mono text-[11px] leading-5;
 }
 
-mv-timeline {
+multiview-timeline {
   position: relative;
   overflow: auto;
 }
 
 /* MOQtail apps/meet/src/index.css `.pane-scroll`: a dark scrollbar that stays visible.
    Chrome and Safari use the ::-webkit-scrollbar rules, Firefox the standard properties. */
-mv-timeline::-webkit-scrollbar,
-mv-wire-log .rows::-webkit-scrollbar {
+multiview-timeline::-webkit-scrollbar,
+multiview-wire-log .rows::-webkit-scrollbar {
   inline-size: 8px;
   block-size: 8px;
 }
 
-mv-timeline::-webkit-scrollbar-track,
-mv-wire-log .rows::-webkit-scrollbar-track {
+multiview-timeline::-webkit-scrollbar-track,
+multiview-wire-log .rows::-webkit-scrollbar-track {
   background: transparent;
 }
 
-mv-timeline::-webkit-scrollbar-thumb,
-mv-wire-log .rows::-webkit-scrollbar-thumb {
+multiview-timeline::-webkit-scrollbar-thumb,
+multiview-wire-log .rows::-webkit-scrollbar-thumb {
   border-radius: 4px;
   @apply bg-white/15;
 }
 
-mv-timeline::-webkit-scrollbar-thumb:hover,
-mv-wire-log .rows::-webkit-scrollbar-thumb:hover {
+multiview-timeline::-webkit-scrollbar-thumb:hover,
+multiview-wire-log .rows::-webkit-scrollbar-thumb:hover {
   @apply bg-white/30;
 }
 
 @supports not selector(::-webkit-scrollbar) {
-  mv-timeline,
-  mv-wire-log .rows {
+  multiview-timeline,
+  multiview-wire-log .rows {
     scrollbar-width: thin;
     scrollbar-color: color-mix(in oklab, var(--color-white) 15%, transparent) transparent;
   }
@@ -823,12 +823,12 @@ mv-wire-log .rows::-webkit-scrollbar-thumb:hover {
 
 /* The canvas follows the host's width (the host never depends on the canvas, so it can shrink);
    the element sets only the backing store (width x DPR) and the height. */
-mv-timeline canvas {
+multiview-timeline canvas {
   display: block;
   inline-size: 100%;
 }
 
-mv-timeline .tip {
+multiview-timeline .tip {
   position: absolute;
   z-index: 1;
   max-inline-size: 28rem;
@@ -840,12 +840,12 @@ mv-timeline .tip {
   @apply rounded-md text-xs;
 }
 
-mv-timeline .tip[hidden] {
+multiview-timeline .tip[hidden] {
   display: none;
 }
 
-mv-timeline:not(:defined)::before,
-mv-wire-log:not(:defined)::before {
+multiview-timeline:not(:defined)::before,
+multiview-wire-log:not(:defined)::before {
   content: 'Not available yet';
   display: block;
   padding: 0.6rem;
@@ -853,12 +853,12 @@ mv-wire-log:not(:defined)::before {
 }
 
 /* Wire log: a toolbar, then the rows (the list scrolls, newest at the bottom). */
-mv-wire-log {
+multiview-wire-log {
   display: flex;
   flex-direction: column;
 }
 
-mv-wire-log .bar {
+multiview-wire-log .bar {
   display: flex;
   gap: 0.25rem;
   padding: 0.25rem 0.75rem;
@@ -867,15 +867,15 @@ mv-wire-log .bar {
 }
 
 /* MOQtail apps/client-js Advanced.tsx: the Clear button; a pressed toggle is a selected tab. */
-mv-wire-log button {
+multiview-wire-log button {
   @apply cursor-pointer rounded-md border-0 bg-transparent px-2 py-1 text-xs text-neutral-500 transition-colors hover:bg-white/6 hover:text-neutral-200 disabled:cursor-not-allowed disabled:opacity-40;
 }
 
-mv-wire-log button[aria-pressed='true'] {
+multiview-wire-log button[aria-pressed='true'] {
   @apply bg-white/8 text-neutral-100;
 }
 
-mv-wire-log .rows {
+multiview-wire-log .rows {
   flex: 1;
   min-block-size: 0;
   margin: 0;
@@ -884,7 +884,7 @@ mv-wire-log .rows {
   list-style: none;
 }
 
-mv-wire-log .row {
+multiview-wire-log .row {
   display: grid;
   /* 20ch fits the longest type, SUBSCRIBE_NAMESPACE (19 characters) */
   grid-template-columns: 6ch 1.5ch 20ch minmax(0, 1fr);
@@ -893,28 +893,28 @@ mv-wire-log .row {
   font-variant-numeric: tabular-nums;
 }
 
-mv-wire-log .time {
+multiview-wire-log .time {
   text-align: end;
   @apply text-neutral-600;
 }
 
-mv-wire-log .type {
+multiview-wire-log .type {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-mv-wire-log .detail {
+multiview-wire-log .detail {
   overflow-wrap: anywhere;
 }
 
 /* A viewer note is not a wire message: italic and muted. */
-mv-wire-log .row.note {
+multiview-wire-log .row.note {
   color: var(--muted);
   font-style: italic;
 }
 
-mv-wire-log .row.highlighted {
+multiview-wire-log .row.highlighted {
   box-shadow: inset 2px 0 0 var(--highlight);
   @apply bg-orange-400/18;
 }
@@ -1043,7 +1043,7 @@ mv-wire-log .row.highlighted {
 }
 
 /* A card: the panels' surface (`rounded-xl`, white 6 % border). */
-mv-stream-card {
+multiview-stream-card {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -1052,11 +1052,11 @@ mv-stream-card {
   @apply rounded-xl border border-white/6 bg-neutral-900/60;
 }
 
-mv-stream-card[state='live'] {
+multiview-stream-card[state='live'] {
   @apply border-green-500/30;
 }
 
-mv-stream-card .preview {
+multiview-stream-card .preview {
   position: relative;
   display: grid;
   place-items: center;
@@ -1066,24 +1066,24 @@ mv-stream-card .preview {
   @apply rounded-lg;
 }
 
-mv-stream-card .preview video,
-mv-stream-card .preview canvas {
+multiview-stream-card .preview video,
+multiview-stream-card .preview canvas {
   inline-size: 100%;
   block-size: 100%;
   object-fit: contain;
 }
 
-mv-stream-card .placeholder-icon {
+multiview-stream-card .placeholder-icon {
   display: flex;
   @apply text-neutral-600;
 }
 
-mv-stream-card .placeholder-icon .icon {
+multiview-stream-card .placeholder-icon .icon {
   inline-size: 2rem;
   block-size: 2rem;
 }
 
-mv-stream-card .remove {
+multiview-stream-card .remove {
   position: absolute;
   inset-block-start: 0.375rem;
   inset-inline-end: 0.375rem;
@@ -1097,29 +1097,29 @@ mv-stream-card .remove {
   @apply rounded-full bg-black/60 text-neutral-300 transition-colors hover:bg-black/80 hover:text-white;
 }
 
-mv-stream-card .source-row {
+multiview-stream-card .source-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
-mv-stream-card .kind-icon {
+multiview-stream-card .kind-icon {
   display: flex;
   @apply text-blue-400;
 }
 
-mv-stream-card .kind-icon .icon {
+multiview-stream-card .kind-icon .icon {
   inline-size: 1rem;
   block-size: 1rem;
 }
 
-mv-stream-card .namespace {
+multiview-stream-card .namespace {
   margin: 0;
   overflow-wrap: anywhere;
   @apply text-[11px] text-neutral-500;
 }
 
-mv-stream-card .error {
+multiview-stream-card .error {
   margin: 0;
   @apply text-xs text-red-400;
 }
@@ -1133,12 +1133,12 @@ mv-stream-card .error {
   @apply border-neutral-700 text-neutral-300;
 }
 
-mv-stream-card .health {
+multiview-stream-card .health {
   margin: 0;
   @apply text-[11px] text-neutral-400 tabular-nums;
 }
 
-mv-stream-card .footer {
+multiview-stream-card .footer {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -1146,7 +1146,7 @@ mv-stream-card .footer {
 }
 
 /* PublisherPanel.tsx: the green Go Live and red Stop button. */
-mv-stream-card .action {
+multiview-stream-card .action {
   display: flex;
   flex: 1;
   align-items: center;
@@ -1157,30 +1157,30 @@ mv-stream-card .action {
   @apply rounded-lg px-3 py-2 text-sm font-medium text-white transition-colors disabled:cursor-not-allowed disabled:opacity-40;
 }
 
-mv-stream-card .action.go {
+multiview-stream-card .action.go {
   @apply bg-green-600 enabled:hover:bg-green-500 enabled:active:bg-green-700;
 }
 
-mv-stream-card .action.stop {
+multiview-stream-card .action.stop {
   @apply bg-red-600 enabled:hover:bg-red-500 enabled:active:bg-red-700;
 }
 
-mv-stream-card .state {
+multiview-stream-card .state {
   @apply text-xs text-neutral-400;
 }
 
-mv-stream-card[state='draft'] .state {
+multiview-stream-card[state='draft'] .state {
   @apply text-red-400;
 }
 
-mv-stream-card[state='live'] .state {
+multiview-stream-card[state='live'] .state {
   display: flex;
   align-items: center;
   gap: 0.375rem;
   @apply font-semibold tracking-wide text-green-400;
 }
 
-mv-stream-card[state='live'] .state::before {
+multiview-stream-card[state='live'] .state::before {
   content: '';
   inline-size: 0.5rem;
   block-size: 0.5rem;
@@ -1224,7 +1224,7 @@ mv-stream-card[state='live'] .state::before {
     container-type: normal;
   }
 
-  mv-player {
+  multiview-player {
     inline-size: 100%;
   }
 

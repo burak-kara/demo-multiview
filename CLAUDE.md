@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-The MOQtail multi-view demo: one or more publishers send several camera tracks over MOQT, and a
+The MOQtail multiview demo: one or more publishers send several camera tracks over MOQT, and a
 viewer shows them as a grid and can switch the main view. It is a new project, written from
 scratch.
 
@@ -26,6 +26,8 @@ switching.
 - Every `.ts`, `.tsx`, `.rs`, `.sql`, `.mjs`, `.yaml` and `.yml` file starts with the Apache-2.0
   header (`Copyright 2026 The MOQtail Authors`); copy it from a neighbouring file, and keep it
   when rewriting a file.
+- Name the demo `multiview`, one word, in code and docs: `Multiview*` classes, `multiview_*.ts`
+  files, `<multiview-*>` elements. Use `mv` only as a prefix for CSS class names and IDs.
 - Conventional commits (`type(scope): subject`), signed off (`git commit -s`), hooks on, never
   `--no-verify`.
 - Branches are `<type>/<topic>` with a conventional commit type. No git worktrees: branch in this

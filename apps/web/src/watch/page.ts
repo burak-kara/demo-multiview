@@ -23,9 +23,9 @@ import { sessionPrefix, watchSession } from '../shell/session'
 import { EMPTY_TEXT, MultiviewApp } from './app'
 import { parseViewerConfig } from './config'
 import { type DiscoveryClient, SourceDirectory } from './discovery'
-import './elements/mv_player'
-import './elements/mv_timeline'
-import './elements/mv_wire_log'
+import './elements/multiview_player'
+import './elements/multiview_timeline'
+import './elements/multiview_wire_log'
 import { sessionStatus } from './sessions'
 import { SourceView } from './source_view'
 import { TimelineModel } from './timeline_model'
@@ -37,19 +37,19 @@ const LOG = 'watch/page'
 const STAGE = `
   <div class="watch">
     <div class="stage">
-      <mv-player
+      <multiview-player
         role="group"
         aria-label="Player: keys 1–6 select a view, arrows move it, Shift+arrows resize it"
-      ></mv-player>
+      ></multiview-player>
     </div>
     <aside class="side">
       <section class="panel" aria-labelledby="timeline-title">
         <h2 id="timeline-title">Data timeline <span class="panel-note">last 20 s</span></h2>
-        <mv-timeline></mv-timeline>
+        <multiview-timeline></multiview-timeline>
       </section>
       <section class="panel" aria-labelledby="log-title">
         <h2 id="log-title">Wire log <span class="panel-note">control messages</span></h2>
-        <mv-wire-log></mv-wire-log>
+        <multiview-wire-log></multiview-wire-log>
       </section>
     </aside>
   </div>`
@@ -76,7 +76,7 @@ export interface WatchSettings {
 }
 
 /**
- * The multi-view viewer as a page. `mount` sets the header bar, builds the stage and the panels
+ * The multiview viewer as a page. `mount` sets the header bar, builds the stage and the panels
  * and starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else
  * the page's own. The bar names that session (`Your session` or `Shared session`); on a shared
  * session, while the page has a live stream, `Watch mine` calls `watchMine`. The session count
@@ -123,9 +123,9 @@ export class WatchPage implements Page {
     header.setSessions(NO_SESSIONS)
     root.replaceChildren(fragment(STAGE))
 
-    const player = required(root, 'mv-player')
-    const timeline = required(root, 'mv-timeline')
-    const wireLog = required(root, 'mv-wire-log')
+    const player = required(root, 'multiview-player')
+    const timeline = required(root, 'multiview-timeline')
+    const wireLog = required(root, 'multiview-wire-log')
     const log = new WireLog()
     wireLog.log = log
     const model = new TimelineModel({ timeOrigin: performance.timeOrigin })

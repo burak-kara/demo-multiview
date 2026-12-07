@@ -17,8 +17,8 @@
 import type { Tuple } from 'moqtail/model'
 import { liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
 import { Emitter, logger } from 'moqtail/util'
-import type { MvView, ViewState } from './elements/mv_view'
-import './elements/mv_view'
+import type { MultiviewView, ViewState } from './elements/multiview_view'
+import './elements/multiview_view'
 import type { Choice, RenditionInfo } from './ladder'
 import { SubscriberPriority } from './subscriber_priority'
 
@@ -54,7 +54,7 @@ const STATUS_TEXT: Record<SourceState, string> = {
 }
 
 /**
- * One source: a MOQtailPlayer drawing to the canvas of an `<mv-view>`, at a SUBSCRIBER_PRIORITY
+ * One source: a MOQtailPlayer drawing to the canvas of a `<multiview-view>`, at a SUBSCRIBER_PRIORITY
  * and a pinned rendition that `apply` sets. Every view's player shares the page's one MOQT
  * session. The caller places `element` on the page and removes it.
  *
@@ -66,7 +66,7 @@ const STATUS_TEXT: Record<SourceState, string> = {
  */
 export class SourceView {
   readonly sourceId: string
-  readonly element: MvView
+  readonly element: MultiviewView
   readonly #catalogUrl: string
   readonly #createPlayer: () => MOQtailPlayer
   readonly #events = new Emitter<SourceViewEvents>()
@@ -100,7 +100,7 @@ export class SourceView {
       this.#showBadge()
       this.#events.emit('priorityupdate', requestId, priority)
     })
-    this.element = document.createElement('mv-view')
+    this.element = document.createElement('multiview-view')
     this.element.label = sourceId
     this.#setState('loading')
   }
