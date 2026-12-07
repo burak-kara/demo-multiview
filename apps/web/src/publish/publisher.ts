@@ -150,7 +150,13 @@ export class Publisher {
     const dropped = () => this.#streams.get(m.id) !== stream
     const { signal } = stream.abort
     const aborted = new Promise<never>((_, reject) =>
-      signal.addEventListener('abort', () => reject(new Error(errorMessage(signal.reason)))),
+      signal.addEventListener('abort', () =>
+        reject(
+          signal.reason instanceof Error
+            ? signal.reason
+            : new Error(errorMessage(signal.reason), { cause: signal.reason }),
+        ),
+      ),
     )
     // Only the races read it
     aborted.catch(() => undefined)
