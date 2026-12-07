@@ -158,6 +158,24 @@ test('keys select, move, resize and remove', () => {
   expect(b.selected).toBe(false)
 })
 
+test('Escape on the focused player closes the open menu first, then clears the selection', () => {
+  const { element } = twoViews()
+  element.setAvailable(['cam-3'], false)
+  element.select('cam-2')
+  const add = element.querySelector<HTMLButtonElement>('.add')!
+  const menu = element.querySelector<HTMLElement>('.add-menu')!
+  add.click()
+  expect(menu.hidden).toBe(false)
+
+  press(element, 'Escape')
+  expect(menu.hidden).toBe(true)
+  expect(element.selected).toBe('cam-2')
+  expect(document.activeElement).toBe(add)
+
+  press(element, 'Escape')
+  expect(element.selected).toBeUndefined()
+})
+
 test('keys do nothing without a selection or from inside a control', () => {
   const { element } = twoViews()
   const layouts = listen(element, 'layoutrequest')
