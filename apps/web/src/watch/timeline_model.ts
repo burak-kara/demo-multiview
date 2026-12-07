@@ -56,10 +56,13 @@ export interface Lane {
   endedAt?: number | undefined
 }
 
+/** How far back the timeline reaches (ms): the model's default window, and the canvas's. */
+export const TIMELINE_WINDOW_MS = 20_000
+
 export interface TimelineOptions {
   /** How far back bars, delays and markers reach (ms). */
   windowMs?: number
-  /** How long a lane stays after its subscription ended or its data stopped (ms). */
+  /** How long a lane stays after its subscription ended or its data stopped (ms); by default one window, so its last data has scrolled out when it goes. */
   lingerMs?: number
   /** `performance.timeOrigin`: turns an event's `at` into wall-clock ms. */
   timeOrigin: number
@@ -104,7 +107,7 @@ export class TimelineModel {
   readonly #streams = new Map<number, { lane: RawLane; bar: RawBar }>()
   #baseline: number | undefined
 
-  constructor({ windowMs = 20_000, lingerMs = 20_000, timeOrigin }: TimelineOptions) {
+  constructor({ windowMs = TIMELINE_WINDOW_MS, lingerMs = TIMELINE_WINDOW_MS, timeOrigin }: TimelineOptions) {
     this.#windowMs = windowMs
     this.#lingerMs = lingerMs
     this.#timeOrigin = timeOrigin

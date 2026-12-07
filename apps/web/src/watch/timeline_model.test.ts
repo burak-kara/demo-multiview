@@ -16,7 +16,7 @@
 
 import type { DataHeaderEvent, DataObjectEvent, DataStreamEndEvent } from 'moqtail/client'
 import { expect, test } from 'vitest'
-import { TimelineModel } from './timeline_model'
+import { TIMELINE_WINDOW_MS, TimelineModel } from './timeline_model'
 
 const cam1 = { sourceId: 'cam-1', track: 'high' }
 const cam2 = { sourceId: 'cam-2', track: 'high' }
@@ -114,6 +114,16 @@ test('old bars go after the window, ended lanes after the linger', () => {
   expect(late?.delays).toEqual([])
   expect(model.lanes(20_012)).toHaveLength(1)
   expect(model.lanes(20_013)).toEqual([])
+})
+
+test('the window and the linger default to TIMELINE_WINDOW_MS', () => {
+  const model = new TimelineModel({ timeOrigin: 0 })
+  model.marker('cam-1', 'high', 5, 'SUBSCRIBE')
+  model.ended('cam-1', 'high', 10)
+  expect(model.lanes(TIMELINE_WINDOW_MS + 5)[0]?.markers).toHaveLength(1)
+  expect(model.lanes(TIMELINE_WINDOW_MS + 6)[0]?.markers).toEqual([])
+  expect(model.lanes(TIMELINE_WINDOW_MS + 10)).toHaveLength(1)
+  expect(model.lanes(TIMELINE_WINDOW_MS + 11)).toEqual([])
 })
 
 test('old markers go after the window', () => {

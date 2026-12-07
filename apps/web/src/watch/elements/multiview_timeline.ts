@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 
-import type { Bar, Lane, Marker, TimelineModel } from '../timeline_model'
+import { logger } from 'moqtail/util'
+import { type Bar, type Lane, type Marker, TIMELINE_WINDOW_MS, type TimelineModel } from '../timeline_model'
 
-/** How far back the canvas reaches (ms); the model keeps the same window by default. */
-const WINDOW_MS = 20_000
 /** The smallest text drawn (CSS px): the MOQtail apps' smallest text, `text-[10px]`. */
 const MIN_FONT_PX = 10
 /** Delay above the baseline (ms) from which the delay line turns red. */
@@ -26,6 +25,8 @@ const HIGH_DELAY_MS = 250
 const MIN_SCALE_MS = 50
 /** Redraw interval under `prefers-reduced-motion` (ms): steps instead of a smooth scroll. */
 const REDUCED_FRAME_MS = 1000
+/** The gap (CSS px) between a marker and the top and bottom of its lane. */
+const MARKER_INSET_PX = 2
 /** How near (CSS px) a pointer must be to a marker to pick it. */
 const MARKER_REACH_PX = 5
 
@@ -58,9 +59,29 @@ export function delayToY(delay: number, maxDelay: number, laneTop: number, laneH
   return laneTop + laneHeight - ratio * laneHeight
 }
 
+/** The y of the parts of one lane, in CSS px: drawing and hit testing both read it. */
+export interface LaneLayout {
+  barTop: number
+  barHeight: number
+  markerTop: number
+  /** The bar row, where a pointer picks a bar: from `hitTop` up to, not including, `hitBottom`. */
+  hitTop: number
+  hitBottom: number
+}
+
+/** The layout of the lane that starts at `top` and is `laneHeight` high. */
+export function laneLayout(top: number, laneHeight: number): LaneLayout {
+  return {
+    barTop: top + laneHeight * 0.1,
+    barHeight: laneHeight * 0.26,
+    markerTop: top + MARKER_INSET_PX,
+    hitTop: top,
+    hitBottom: top + laneHeight * 0.4,
+  }
+}
+
 /** Where the canvas puts things, in CSS px. */
 interface Geometry {
-  fontPx: number
   labelWidth: number
   laneHeight: number
   plotWidth: number
@@ -115,6 +136,12 @@ export class MultiviewTimeline extends HTMLElement {
   /** The lanes of the latest draw, for hit tests. */
   #lanes: Lane[] = []
   #now = 0
+  /** The palette and font size, read from the page's CSS when the element connects. */
+  #palette: Palette | undefined
+  #fontPx = MIN_FONT_PX
+  #paletteLogged = false
+  /** The lane count in the canvas's `aria-label`, so that the label is set only when it changes. */
+  #labelledLanes = -1
 
   constructor() {
     super()
@@ -126,17 +153,28 @@ export class MultiviewTimeline extends HTMLElement {
     if (!this.#built) {
       this.#built = true
       this.#canvas.setAttribute('role', 'img')
-      this.#canvas.setAttribute('aria-label', 'Data timeline of the last 20 seconds')
       this.#tip.className = 'tip'
       this.#tip.hidden = true
       this.append(this.#canvas, this.#tip)
     }
+    this.#readStyle()
     this.#dirty = true
     this.#frame = requestAnimationFrame(this.#tick)
   }
 
   disconnectedCallback(): void {
     cancelAnimationFrame(this.#frame)
+  }
+
+  /** Reads the palette and the font size once; a missing token is logged once per element. */
+  #readStyle(): void {
+    const style = getComputedStyle(this)
+    this.#fontPx = Math.max(MIN_FONT_PX, parseFloat(style.fontSize) || MIN_FONT_PX)
+    this.#palette = readPalette(style)
+    if (!this.#palette && !this.#paletteLogged) {
+      this.#paletteLogged = true
+      logger.error('multiview-timeline: a CSS token of the palette is missing; nothing is drawn')
+    }
   }
 
   get model(): TimelineModel | undefined {
@@ -183,13 +221,12 @@ export class MultiviewTimeline extends HTMLElement {
   }
 
   #geometry(laneCount: number): Geometry {
-    const fontPx = Math.max(MIN_FONT_PX, parseFloat(getComputedStyle(this).fontSize) || MIN_FONT_PX)
+    const fontPx = this.#fontPx
     const width = this.clientWidth
     const hostHeight = this.clientHeight
     const laneHeight = Math.min(Math.max(hostHeight / Math.max(laneCount, 1), fontPx * 2.6), fontPx * 4.5)
     const labelWidth = Math.min(fontPx * 14, width * 0.45)
     return {
-      fontPx,
       labelWidth,
       laneHeight,
       plotWidth: Math.max(width - labelWidth, 0),
@@ -197,15 +234,19 @@ export class MultiviewTimeline extends HTMLElement {
     }
   }
 
-  #palette(): Palette {
-    return readPalette(getComputedStyle(this))
-  }
-
   #draw(now: number): void {
     this.#now = now
+    const palette = this.#palette
+    if (!palette) return
     this.#lanes = this.#model?.lanes(now) ?? []
     const geometry = this.#geometry(this.#lanes.length)
-    this.#canvas.setAttribute('aria-label', `Data timeline of the last 20 seconds, ${this.#lanes.length} lanes`)
+    if (this.#labelledLanes !== this.#lanes.length) {
+      this.#labelledLanes = this.#lanes.length
+      this.#canvas.setAttribute(
+        'aria-label',
+        `Data timeline of the last ${TIMELINE_WINDOW_MS / 1000} seconds, ${this.#lanes.length} lanes`,
+      )
+    }
     const dpr = window.devicePixelRatio || 1
     const width = this.clientWidth
     const pixelWidth = Math.round(width * dpr)
@@ -218,17 +259,16 @@ export class MultiviewTimeline extends HTMLElement {
     const ctx = this.#canvas.getContext('2d')
     if (!ctx) return
 
-    const palette = this.#palette()
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, width, geometry.height)
-    ctx.font = `${geometry.fontPx}px ${palette.font}`
+    ctx.font = `${this.#fontPx}px ${palette.font}`
     ctx.textBaseline = 'middle'
     if (this.#lanes.length === 0) {
       ctx.fillStyle = palette.muted
-      ctx.fillText('Waiting for data…', geometry.fontPx * 0.6, geometry.fontPx * 1.2)
+      ctx.fillText('Waiting for data…', this.#fontPx * 0.6, this.#fontPx * 1.2)
       return
     }
-    const maxDelay = delayScale(this.#lanes, now, WINDOW_MS)
+    const maxDelay = delayScale(this.#lanes, now, TIMELINE_WINDOW_MS)
     this.#lanes.forEach((lane, index) => this.#drawLane(ctx, lane, index, geometry, palette, maxDelay, width))
   }
 
@@ -245,8 +285,7 @@ export class MultiviewTimeline extends HTMLElement {
     const now = this.#now
     const plotX = g.labelWidth
     const ended = lane.endedAt !== undefined
-    const barTop = top + g.laneHeight * 0.1
-    const barHeight = g.laneHeight * 0.26
+    const { barTop, barHeight, markerTop } = laneLayout(top, g.laneHeight)
     const lineTop = top + g.laneHeight * 0.42
     const lineHeight = g.laneHeight * 0.5
 
@@ -287,8 +326,8 @@ export class MultiviewTimeline extends HTMLElement {
 
     ctx.fillStyle = barColor(lane, palette)
     for (const bar of lane.bars) {
-      const x0 = plotX + timeToX(bar.start, now, g.plotWidth, WINDOW_MS)
-      const x1 = plotX + timeToX(bar.end ?? now, now, g.plotWidth, WINDOW_MS)
+      const x0 = plotX + timeToX(bar.start, now, g.plotWidth, TIMELINE_WINDOW_MS)
+      const x1 = plotX + timeToX(bar.end ?? now, now, g.plotWidth, TIMELINE_WINDOW_MS)
       ctx.fillRect(x0, barTop, Math.max(x1 - x0, 2), barHeight)
     }
 
@@ -297,17 +336,17 @@ export class MultiviewTimeline extends HTMLElement {
     ctx.globalAlpha = 1
     ctx.lineWidth = 1
     for (const marker of lane.markers) {
-      const x = Math.round(plotX + timeToX(marker.at, now, g.plotWidth, WINDOW_MS)) + 0.5
+      const x = Math.round(plotX + timeToX(marker.at, now, g.plotWidth, TIMELINE_WINDOW_MS)) + 0.5
       ctx.strokeStyle = palette.text
       ctx.beginPath()
-      ctx.moveTo(x, top + 2)
-      ctx.lineTo(x, top + g.laneHeight - 2)
+      ctx.moveTo(x, markerTop)
+      ctx.lineTo(x, top + g.laneHeight - MARKER_INSET_PX)
       ctx.stroke()
       ctx.fillStyle = palette.text
       ctx.beginPath()
-      ctx.moveTo(x - 4, top + 2)
-      ctx.lineTo(x + 4, top + 2)
-      ctx.lineTo(x, top + 8)
+      ctx.moveTo(x - 4, markerTop)
+      ctx.lineTo(x + 4, markerTop)
+      ctx.lineTo(x, markerTop + 6)
       ctx.fill()
     }
     ctx.restore()
@@ -328,7 +367,7 @@ export class MultiviewTimeline extends HTMLElement {
     let previous: { x: number; y: number } | undefined
     for (const { at, delay } of lane.delays) {
       const point = {
-        x: g.labelWidth + timeToX(at, this.#now, g.plotWidth, WINDOW_MS),
+        x: g.labelWidth + timeToX(at, this.#now, g.plotWidth, TIMELINE_WINDOW_MS),
         y: delayToY(delay, maxDelay, lineTop, lineHeight),
       }
       if (previous) {
@@ -347,9 +386,10 @@ export class MultiviewTimeline extends HTMLElement {
     const x = event.clientX - rect.left
     const y = event.clientY - rect.top
     const geometry = this.#geometry(this.#lanes.length)
-    const lane = this.#lanes[Math.floor(y / geometry.laneHeight)]
+    const index = Math.floor(y / geometry.laneHeight)
+    const lane = this.#lanes[index]
     this.#setHovered(lane?.sourceId)
-    this.#showTip(lane ? this.#hit(lane, x, y, geometry) : undefined, event)
+    this.#showTip(lane ? this.#hit(lane, index, x, y, geometry) : undefined, event)
   }
 
   #onPointerLeave(): void {
@@ -363,19 +403,19 @@ export class MultiviewTimeline extends HTMLElement {
     this.dispatchEvent(new CustomEvent('hoversource', { bubbles: true, detail: { sourceId } }))
   }
 
-  /** The marker, else the bar, under the point of `lane`, if any. */
-  #hit(lane: Lane, x: number, y: number, g: Geometry): Hit | undefined {
+  /** The marker, else the bar, under the point of `lane` (the lane at `index`), if any. */
+  #hit(lane: Lane, index: number, x: number, y: number, g: Geometry): Hit | undefined {
     const plotX = x - g.labelWidth
     if (plotX < 0) return undefined
     const marker = lane.markers.find(
-      (m) => Math.abs(timeToX(m.at, this.#now, g.plotWidth, WINDOW_MS) - plotX) <= MARKER_REACH_PX,
+      (m) => Math.abs(timeToX(m.at, this.#now, g.plotWidth, TIMELINE_WINDOW_MS) - plotX) <= MARKER_REACH_PX,
     )
     if (marker) return { kind: 'marker', lane, marker }
-    const inBars = y - this.#lanes.indexOf(lane) * g.laneHeight < g.laneHeight * 0.4
-    if (!inBars) return undefined
+    const { hitTop, hitBottom } = laneLayout(index * g.laneHeight, g.laneHeight)
+    if (y < hitTop || y >= hitBottom) return undefined
     const bar = lane.bars.find((b) => {
-      const x0 = timeToX(b.start, this.#now, g.plotWidth, WINDOW_MS)
-      const x1 = timeToX(b.end ?? this.#now, this.#now, g.plotWidth, WINDOW_MS)
+      const x0 = timeToX(b.start, this.#now, g.plotWidth, TIMELINE_WINDOW_MS)
+      const x1 = timeToX(b.end ?? this.#now, this.#now, g.plotWidth, TIMELINE_WINDOW_MS)
       return plotX >= x0 && plotX <= Math.max(x1, x0 + 2)
     })
     return bar ? { kind: 'bar', lane, bar } : undefined
@@ -418,23 +458,24 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): str
 
 /**
  * The palette from the CSS alias tokens of `style`. A token is any CSS colour the canvas accepts
- * (such as `oklch(...)`), passed through trimmed; an unset token gives the Tailwind 4.3.5 value
- * of the colour the stylesheet maps it to.
+ * (such as `oklch(...)`), passed through trimmed. It returns `undefined` when a token or the font
+ * is not set: the stylesheet defines them all, so a missing one is a bug to show, not to hide.
  */
-export function readPalette(style: Pick<CSSStyleDeclaration, 'getPropertyValue' | 'fontFamily'>): Palette {
-  const token = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
-  return {
-    text: token('--text', 'oklch(92.2% 0 none)'),
-    muted: token('--muted', 'oklch(70.8% 0 none)'),
-    hairline: token('--hairline', 'oklch(26.9% 0 none)'),
-    high: token('--rendition-high', 'oklch(62.3% 0.214 259.815)'),
-    mid: token('--rendition-mid', 'oklch(82.8% 0.111 230.318)'),
-    low: token('--rendition-low', 'oklch(72.3% 0.219 149.579)'),
-    delay: token('--delay', 'oklch(76.9% 0.188 70.08)'),
-    delayHigh: token('--delay-high', 'oklch(63.7% 0.237 25.331)'),
-    highlight: token('--highlight', 'oklch(75% 0.183 55.934)'),
-    font: style.fontFamily || 'monospace',
+export function readPalette(style: Pick<CSSStyleDeclaration, 'getPropertyValue' | 'fontFamily'>): Palette | undefined {
+  const token = (name: string): string => style.getPropertyValue(name).trim()
+  const palette = {
+    text: token('--text'),
+    muted: token('--muted'),
+    hairline: token('--hairline'),
+    high: token('--rendition-high'),
+    mid: token('--rendition-mid'),
+    low: token('--rendition-low'),
+    delay: token('--delay'),
+    delayHigh: token('--delay-high'),
+    highlight: token('--highlight'),
+    font: style.fontFamily.trim(),
   }
+  return Object.values(palette).every(Boolean) ? palette : undefined
 }
 
 declare global {
