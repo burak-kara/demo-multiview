@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-import { SubscribeRequest, type ClientEvents, type DataEvent, type MOQtailRequest } from 'moqtail/client'
-import type { FullTrackName, Message, Tuple } from 'moqtail/model'
-import type { PublishDone } from 'moqtail/model'
-import { logger } from 'moqtail/util'
+import type { ClientEvents, DataEvent, MOQtailRequest } from 'moqtail/client'
+import type { Message, PublishDone, Tuple } from 'moqtail/model'
 import type { TimelineModel } from './timeline_model'
-
-const LOG = 'viewer/timeline'
-const decoder = new TextDecoder()
+import { requestTrack, trackOf, type TrackRef } from './track_ref'
 
 /** What {@link TimelineFeed} uses of a `MOQtailClient` (the `PriorityClient` subset). */
 export interface FeedClient {
@@ -40,7 +36,7 @@ export class TimelineFeed {
   readonly #prefix: string
   /** Incoming streams whose track was unknown at their header, by stream id. */
   readonly #unresolved = new Map<number, Extract<DataEvent, { kind: 'header' }>>()
-  readonly #onTrack: ((track: TrackId) => void) | undefined
+  readonly #onTrack: ((track: TrackRef) => void) | undefined
   /** The SUBSCRIBER_PRIORITY last seen for each track (`sourceId`, NUL, track), to restore a lane that was pruned. */
   readonly #priorities = new Map<string, number>()
   #client: FeedClient | undefined
@@ -49,7 +45,7 @@ export class TimelineFeed {
    * `onTrack` is called each time the feed puts a header or a marker on a track's lane (which
    * may be new): the place to describe the lane, see `TimelineModel.describe`.
    */
-  constructor(model: TimelineModel, prefix: Tuple, onTrack?: (track: TrackId) => void) {
+  constructor(model: TimelineModel, prefix: Tuple, onTrack?: (track: TrackRef) => void) {
     this.#model = model
     this.#prefix = prefix.toUtf8Path()
     this.#onTrack = onTrack
@@ -115,7 +111,7 @@ export class TimelineFeed {
   readonly #onMessageSent = (message: Message): void => {
     const at = performance.now()
     if (message.kind === 'subscribe') {
-      const track = this.#trackOf(message.fullTrackName)
+      const track = trackOf(this.#prefix, message.fullTrackName)
       if (track)
         this.#mark(
           track,
@@ -132,7 +128,7 @@ export class TimelineFeed {
    * sender of the update calls this, see `SubscriberPriority`.
    */
   requestUpdated(requestId: bigint, priority: number): void {
-    const track = this.#requestTrack(requestId)
+    const track = this.#track(requestId)
     if (track) this.#mark(track, performance.now(), `REQUEST_UPDATE ${priority}`, priority)
   }
 
@@ -145,61 +141,44 @@ export class TimelineFeed {
   }
 
   readonly #onPublishDone = (_message: PublishDone, requestId: bigint): void => {
-    const track = this.#requestTrack(requestId)
+    const track = this.#track(requestId)
     if (!track) return
     const at = performance.now()
     this.#mark(track, at, 'PUBLISH_DONE')
     this.#model.ended(track.sourceId, track.track, at)
   }
 
-  #header(header: Extract<DataEvent, { kind: 'header' }>, track: TrackId): void {
+  #header(header: Extract<DataEvent, { kind: 'header' }>, track: TrackRef): void {
     this.#model.header(header, track)
     this.#touch(track)
   }
 
   /** Puts a marker on the lane; `priority`, when given, is the one now in force on the subscription. */
-  #mark(track: TrackId, at: number, label: string, priority?: number): void {
+  #mark(track: TrackRef, at: number, label: string, priority?: number): void {
     if (priority !== undefined) this.#priorities.set(priorityKey(track), priority)
     this.#model.marker(track.sourceId, track.track, at, label)
     this.#touch(track)
   }
 
   /** The lane of `track` exists (maybe new): gives it its priority and lets the owner describe it. */
-  #touch(track: TrackId): void {
+  #touch(track: TrackRef): void {
     const priority = this.#priorities.get(priorityKey(track))
     if (priority !== undefined) this.#model.describe(track.sourceId, track.track, { priority })
     this.#onTrack?.(track)
   }
 
-  #headerTrack(event: Extract<DataEvent, { kind: 'header' }>): TrackId | undefined {
-    if (event.fullTrackName) return this.#trackOf(event.fullTrackName)
+  #headerTrack(event: Extract<DataEvent, { kind: 'header' }>): TrackRef | undefined {
+    if (event.fullTrackName) return trackOf(this.#prefix, event.fullTrackName)
     const client = this.#client
     if (!client || event.trackAlias === undefined) return undefined
     const requestId = client.subscriptions.get(event.trackAlias)?.requestId
-    return requestId === undefined ? undefined : this.#requestTrack(requestId)
+    return requestId === undefined ? undefined : this.#track(requestId)
   }
 
   /** The track of a SUBSCRIBE request. */
-  #requestTrack(requestId: bigint): TrackId | undefined {
-    const request = this.#client?.requests.get(requestId)
-    return request instanceof SubscribeRequest ? this.#trackOf(request.fullTrackName) : undefined
-  }
-
-  /** The source and track of a full track name, or `undefined` outside the prefix. */
-  #trackOf({ namespace, name }: FullTrackName): TrackId | undefined {
-    const path = namespace.toUtf8Path()
-    if (!path.startsWith(`${this.#prefix}/`)) {
-      logger.debug(LOG, `track outside ${this.#prefix}: ${path}`)
-      return undefined
-    }
-    return { sourceId: path.slice(this.#prefix.length + 1), track: decoder.decode(name) }
+  #track(requestId: bigint): TrackRef | undefined {
+    return this.#client && requestTrack(this.#client.requests, this.#prefix, requestId)
   }
 }
 
-/** A track as the timeline names it. */
-export interface TrackId {
-  sourceId: string
-  track: string
-}
-
-const priorityKey = ({ sourceId, track }: TrackId): string => `${sourceId}\0${track}`
+const priorityKey = ({ sourceId, track }: TrackRef): string => `${sourceId}\0${track}`

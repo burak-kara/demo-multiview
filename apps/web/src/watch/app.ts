@@ -28,7 +28,8 @@ import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from '
 import { layoutKey, restoreLayout, savedRect, saveLayout } from './layout_store'
 import { PanelLink } from './panel_link'
 import type { SourceState, SourceViewEvents, ViewClient } from './source_view'
-import { type TrackId, TimelineFeed } from './timeline_feed'
+import { TimelineFeed } from './timeline_feed'
+import type { TrackRef } from './track_ref'
 import type { TimelineModel } from './timeline_model'
 import type { WireLog } from './wire_log'
 import { WireLogFeed, type WireLogClient } from './wire_log_feed'
@@ -548,7 +549,7 @@ export class MultiviewApp {
   }
 
   /** Gives a lane the rank and tier of its track, once it exists. */
-  #describe({ sourceId, track }: TrackId): void {
+  #describe({ sourceId, track }: TrackRef): void {
     const info = this.#views.get(sourceId)?.tracks?.get(track)
     if (info) this.#deps.model.describe(sourceId, track, info)
   }

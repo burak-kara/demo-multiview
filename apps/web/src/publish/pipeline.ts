@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { errorMessage } from '../shell/errors'
 import type { StreamBroadcast } from './broadcast'
 import { LADDERS, type Ladder, type Rendition, type SourceKind } from './config'
 import { RenditionEncoder, type EncodedFrame } from './encoder'
@@ -149,7 +150,7 @@ export class StreamPipeline {
         this.#latest = value
       }
     } catch (e) {
-      this.#fail(`frames: ${describe(e)}`)
+      this.#fail(`frames: ${errorMessage(e)}`)
     }
   }
 
@@ -183,7 +184,7 @@ export class StreamPipeline {
       this.#frameIndex++
       this.#encodedSinceStats++
     } catch (e) {
-      this.#fail(`tick: ${describe(e)}`)
+      this.#fail(`tick: ${errorMessage(e)}`)
     }
   }
 
@@ -224,8 +225,4 @@ export class StreamPipeline {
     this.#latest = undefined
     for (const rung of this.#rungs) rung.encoder.close()
   }
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }

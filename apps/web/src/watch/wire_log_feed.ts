@@ -18,8 +18,7 @@ import { SubscribeRequest } from 'moqtail/client'
 import type { FullTrackName, Message, PublishDone, RequestError, Setup, SubscribeOk, Tuple } from 'moqtail/model'
 import { describe, describeSetup, messageType, type LogRow, type WireLog } from './wire_log'
 import type { FeedClient } from './timeline_feed'
-
-const decoder = new TextDecoder()
+import { requestTrack, trackOf, type TrackRef } from './track_ref'
 
 /** What {@link WireLogFeed} uses of a `MOQtailClient`: the {@link FeedClient} subset and the server's SETUP. */
 export type WireLogClient = FeedClient & { readonly serverSetup?: Setup }
@@ -54,16 +53,10 @@ interface Update {
   reply?: LogRow
 }
 
-/** A source and track of the namespace prefix. */
-interface Sent {
-  sourceId: string
-  track: string
-}
-
 /** A SUBSCRIBE the viewer sent: its row, to pair its reply, and whether it was accepted. */
 interface Subscription {
   row: LogRow
-  track: Sent | undefined
+  track: TrackRef | undefined
   accepted: boolean
   /** A PUBLISH_DONE arrived for it: the publisher ended it. */
   publishDone: boolean
@@ -141,7 +134,7 @@ export class WireLogFeed {
    * without a source, so they cannot block a later update.
    */
   requestUpdated(subscribeRequestId: bigint, priority: number): void {
-    const track = this.#requestTrack(subscribeRequestId)
+    const track = this.#track(subscribeRequestId)
     const candidates = this.#updates.filter((update) => update.priority === priority)
     const [update] = candidates
     const calls = (this.#updateCalls.get(priority) ?? 0) + 1
@@ -240,7 +233,7 @@ export class WireLogFeed {
    */
   #follow(requestId: bigint, fullTrackName: FullTrackName, row: LogRow): boolean {
     const client = this.#client
-    const track = this.#trackOf(fullTrackName)
+    const track = trackOf(this.#prefix, fullTrackName)
     if (track) this.#log.update(row, { sourceId: track.sourceId })
     const request = client?.requests.get(requestId)
     if (!client || !(request instanceof SubscribeRequest)) return false
@@ -330,15 +323,7 @@ export class WireLogFeed {
     return this.#log.add({ at: performance.now() - (this.#origin ?? 0), ...row })
   }
 
-  #requestTrack(requestId: bigint): Sent | undefined {
-    const request = this.#client?.requests.get(requestId)
-    return request instanceof SubscribeRequest ? this.#trackOf(request.fullTrackName) : undefined
-  }
-
-  /** The source and track of a full track name, or `undefined` outside the prefix. */
-  #trackOf({ namespace, name }: FullTrackName): Sent | undefined {
-    const path = namespace.toUtf8Path()
-    if (!path.startsWith(`${this.#prefix}/`)) return undefined
-    return { sourceId: path.slice(this.#prefix.length + 1), track: decoder.decode(name) }
+  #track(requestId: bigint): TrackRef | undefined {
+    return this.#client && requestTrack(this.#client.requests, this.#prefix, requestId)
   }
 }

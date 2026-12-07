@@ -16,6 +16,7 @@
 
 import type { MOQtailClient } from 'moqtail/client'
 import { logger } from 'moqtail/util'
+import { errorMessage } from '../shell/errors'
 import type { BroadcastClient } from './broadcast'
 
 const LOG = 'publisher/connection'
@@ -109,7 +110,7 @@ export class PublishConnection {
       this.#onLost(message)
     }
     client.on('goaway', () => lose('the relay sent GOAWAY'))
-    client.on('sessionterminated', (reason) => lose(`the session ended: ${describe(reason)}`))
+    client.on('sessionterminated', (reason) => lose(`the session ended: ${errorMessage(reason)}`))
 
     const connect = async (): Promise<ConnectionClient> => {
       try {
@@ -130,8 +131,4 @@ export class PublishConnection {
     connect().then(resolve, reject)
     return attempt
   }
-}
-
-function describe(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason)
 }

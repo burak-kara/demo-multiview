@@ -16,6 +16,7 @@
 
 import { logger } from 'moqtail/util'
 import { CHANNEL_PATTERN } from '../shell/channels'
+import { MAX_VIEWS } from './grid'
 
 const LOG = 'viewer/config'
 
@@ -25,10 +26,8 @@ export interface ViewerConfig {
   sources: string[]
 }
 
-const MAX_SOURCES = 6
-
 /**
- * Reads `?sources=` (comma-separated: trimmed, unique, the first six kept). A name that is not a
+ * Reads `?sources=` (comma-separated: trimmed, unique, the first `MAX_VIEWS` kept). A name that is not a
  * channel name (`CHANNEL_PATTERN`) is dropped and logged.
  */
 export function parseViewerConfig(search: string): ViewerConfig {
@@ -39,5 +38,5 @@ export function parseViewerConfig(search: string): ViewerConfig {
   const invalid = names.filter((name) => !CHANNEL_PATTERN.test(name))
   if (invalid.length > 0) logger.warn(LOG, '?sources= names that are not channel names, ignored:', invalid)
   const valid = names.filter((name) => CHANNEL_PATTERN.test(name))
-  return { sources: [...new Set(valid)].slice(0, MAX_SOURCES) }
+  return { sources: [...new Set(valid)].slice(0, MAX_VIEWS) }
 }

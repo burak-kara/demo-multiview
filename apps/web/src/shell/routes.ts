@@ -14,13 +14,12 @@
  * limitations under the License.
  */
 
+import { SHARE_PARAMS } from './session'
+
 /** A page of the app: `/` is Watch, `/publish` is Publish. */
 export type Route = 'watch' | 'publish'
 
 const PATHS: Record<Route, string> = { watch: '/', publish: '/publish' }
-
-/** The parameters a tab keeps when it changes the page: those of a share link. */
-const KEPT = ['session', 'sources', 'relay'] as const
 
 export function isRoute(value: string | undefined): value is Route {
   return value === 'watch' || value === 'publish'
@@ -34,7 +33,7 @@ export function routeOf(pathname: string): Route {
 /** The URL of `route` with only the `session`, `sources` and `relay` parameters of `search`. */
 export function hrefFor(route: Route, search: string): string {
   const params = new URLSearchParams(search)
-  const kept = KEPT.flatMap((name): [string, string][] => {
+  const kept = SHARE_PARAMS.flatMap((name): [string, string][] => {
     const value = params.get(name)
     return value === null ? [] : [[name, value]]
   })

@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { errorMessage } from '../shell/errors'
 import { StreamBroadcast } from './broadcast'
 import { LADDERS } from './config'
 import { PublishConnection, type ConnectionClient } from './connection'
@@ -123,7 +124,7 @@ export class Publisher {
       await stopping
       this.#end(id, stream, { type: 'stopped' })
     } catch (e) {
-      this.#end(id, stream, failed(`stop: ${describe(e)}`, true))
+      this.#end(id, stream, failed(`stop: ${errorMessage(e)}`, true))
     }
   }
 
@@ -177,8 +178,8 @@ export class Publisher {
       }
       // Announced before the failure: withdraw it, so viewers see the stream end
       const { broadcast } = stream
-      if (broadcast?.announceSent) this.#end(m.id, stream, failed(describe(e), true), broadcast.stop())
-      else this.#end(m.id, stream, failed(describe(e), false))
+      if (broadcast?.announceSent) this.#end(m.id, stream, failed(errorMessage(e), true), broadcast.stop())
+      else this.#end(m.id, stream, failed(errorMessage(e), false))
       return
     }
     clearTimeout(deadline)
@@ -208,7 +209,7 @@ export class Publisher {
       pipeline = this.#createPipeline(spec, broadcast, onFailed)
     } catch (e) {
       void release(m.frames)
-      this.#end(m.id, stream, failed(describe(e), true), broadcast.stop())
+      this.#end(m.id, stream, failed(errorMessage(e), true), broadcast.stop())
       return
     }
     this.#streams.set(m.id, { phase: 'live', hold: stream.hold, pipeline })
@@ -241,8 +242,4 @@ async function release(frames: ReadableStream<VideoFrame> | undefined): Promise<
   } catch (e) {
     logger.warn(LOG, 'frames cancel:', e)
   }
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }

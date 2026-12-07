@@ -20,14 +20,12 @@ import { Emitter, logger } from 'moqtail/util'
 import type { MultiviewView, ViewState } from './elements/multiview_view'
 import './elements/multiview_view'
 import type { DirectoryClient } from './discovery'
-import type { Choice, RenditionInfo } from './ladder'
+import { PRIORITY_LOW, type Choice, type RenditionInfo } from './ladder'
 import { SubscriberPriority } from './subscriber_priority'
 import type { FeedClient } from './timeline_feed'
 import type { WireLogClient } from './wire_log_feed'
 
 const LOG = 'viewer/source'
-/** SUBSCRIBER_PRIORITY until the first `apply`: the lowest of the ladder (see `ladder.ts`). */
-const INITIAL_PRIORITY = 192
 
 /**
  * How long a view waits for media data from each new client of its player (the first one, and
@@ -134,7 +132,7 @@ export class SourceView {
     this.#catalogUrl = catalogUrl
     this.#namespace = namespace
     this.#createPlayer = createPlayer
-    this.#priority = new SubscriberPriority(namespace, INITIAL_PRIORITY, (requestId, priority) => {
+    this.#priority = new SubscriberPriority(namespace, PRIORITY_LOW, (requestId, priority) => {
       this.#lastPriority = priority
       this.#showBadge()
       this.#events.emit('priorityupdate', requestId, priority)

@@ -15,6 +15,7 @@
  */
 
 import { Emitter, logger } from 'moqtail/util'
+import { errorMessage } from '../shell/errors'
 import { DEFAULT_RELAY, streamNamespace } from '../shell/session'
 import type { captureCamera, captureScreen, videoFrames } from './capture'
 import type { FromWorker, ToWorker } from './protocol'
@@ -257,7 +258,7 @@ export class PublishService extends Emitter<{
     if (this.#captures.get(id) !== pending) return
     this.#captures.delete(id)
     logger.warn(LOG, 'capture failed:', e)
-    const message = e instanceof DOMException && e.name === 'NotAllowedError' ? 'Permission denied' : describe(e)
+    const message = e instanceof DOMException && e.name === 'NotAllowedError' ? 'Permission denied' : errorMessage(e)
     this.table.markFailed(id, message, false)
   }
 
@@ -318,8 +319,4 @@ export function cardsHoldRelay(cards: readonly Readonly<StreamCard>[]): boolean 
 
 function stopTracks(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop())
-}
-
-function describe(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }
