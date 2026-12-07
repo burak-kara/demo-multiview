@@ -40,8 +40,8 @@ interface Attempt {
  * The publish connection of a page: one client for every stream, opened by the first start.
  * Each stream holds the connection from its start until it released it; when the last holder
  * releases it, the client is closed, and the next start connects anew to the URL it gives.
- * When the relay sends GOAWAY or the session ends, the client is disconnected (so the relay ends
- * its namespaces), forgotten and reported lost; the next start connects anew.
+ * When the relay sends GOAWAY or the session ends, the client is disconnected (the relay then
+ * drops its announcements), forgotten and reported lost; the next start connects anew.
  */
 export class PublishConnection {
   readonly #create: (url: string) => ConnectionClient

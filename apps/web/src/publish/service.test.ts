@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { logger } from 'moqtail/util'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { DEFAULT_RELAY } from '../shell/session'
 import type { SourceKind } from './config'
@@ -223,6 +224,22 @@ describe('PublishService', () => {
     workers[1]!.dispatchEvent(new Event(type))
     expect(createWorker).toHaveBeenCalledTimes(2)
     expect(card.message).toBe('The publish worker failed.')
+  })
+
+  test('a stop from a change listener while a worker fails posts nothing to it and ends the card', async () => {
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined)
+    const { service, worker } = setup()
+    const cam = draft(service, 'cam', 'camera')
+    service.start(cam.id)
+    await settle()
+    worker.reply({ type: 'live', id: cam.id })
+    // Releasing the capture emits `change` while the card is still live
+    service.on('change', () => service.stop(cam.id))
+    worker.dispatchEvent(new Event('error'))
+    expect(worker.posted.filter((m) => m.type === 'stop')).toEqual([])
+    expect(cam).toMatchObject({ state: 'stopped', message: 'The publish worker failed.' })
+    expect(error).toHaveBeenCalledWith('publisher/service', 'stop with no publish worker:', cam.id)
+    error.mockRestore()
   })
 
   test('a worker that cannot be made fails the card, asks for no capture, and the next start tries again', () => {

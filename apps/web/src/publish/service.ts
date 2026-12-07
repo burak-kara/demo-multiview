@@ -92,8 +92,9 @@ export class PublishService extends Emitter<{
       worker.removeEventListener('error', failed)
       worker.removeEventListener('messageerror', failed)
       worker.terminate()
-      this.#endAll('The publish worker failed.')
+      // Before `#endAll`: its `change` listeners must not reach the terminated worker
       this.#worker = undefined
+      this.#endAll('The publish worker failed.')
     }
     worker.addEventListener('message', onMessage)
     worker.addEventListener('error', failed)
@@ -198,9 +199,15 @@ export class PublishService extends Emitter<{
       this.table.markFailed(id, 'Stopped before the capture started.', false)
       return
     }
-    // A starting or live card has a worker: when a worker fails, `#endAll` ends every card
+    // No worker: it failed, and `#endAll` is ending the cards. A `change` listener can stop a card
+    // that it has not yet reached
     const worker = this.#worker
-    if (worker === undefined) return
+    if (worker === undefined) {
+      logger.error(LOG, 'stop with no publish worker:', id)
+      this.#release(id)
+      this.table.markStopped(id, 'The publish worker failed.')
+      return
+    }
     worker.postMessage({ type: 'stop', id } satisfies ToWorker)
     this.#release(id)
   }

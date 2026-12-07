@@ -79,7 +79,9 @@ export class Publisher {
     this.#createPipeline =
       createPipeline ?? ((spec, broadcast, onFailed) => new StreamPipeline(spec, broadcast, post, onFailed))
     this.#connection = new PublishConnection(connect, (message) => {
-      // The session is gone: nothing can be withdrawn, and the relay ends the namespaces itself.
+      // The session is gone: nothing can be withdrawn. When the relay sees the session close, it
+      // drops this session's announcements and sends NAMESPACE_DONE; it may still serve the cached
+      // objects of its tracks (finding #34).
       // The streams are forgotten first, so a start that settles later finds itself dropped.
       const streams = [...this.#streams.values()]
       this.#streams.clear()
