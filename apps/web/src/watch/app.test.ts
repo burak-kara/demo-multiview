@@ -1108,6 +1108,33 @@ test("a view's shared client replaces the discovery session, which closes once t
   expect(shared.namespacePrefixes).toEqual(['/multiview'])
   expect(discovery.cancelCount).toBe(1)
   expect(discovery.disconnectCount).toBe(1)
+  expect(discovery.listenerCount('sessionterminated')).toBe(0)
+})
+
+test('a discovery session that ends detaches the directory and both feeds and its listener', async () => {
+  const { connect, open } = discoverySessions()
+  const { app, directory } = rig([], { announced: 'offer', connect })
+  const detach = vi.spyOn(directory, 'detach')
+  await app.start()
+  const discovery = await open()
+  const events = ['messagesent', 'messagereceived', 'sessionterminated'] as const
+  for (const event of events) expect(discovery.listenerCount(event)).toBeGreaterThan(0)
+
+  discovery.terminate()
+  await settle()
+  expect(detach).toHaveBeenCalled()
+  for (const event of events) expect(discovery.listenerCount(event)).toBe(0)
+})
+
+test('stop removes the discovery session listener', async () => {
+  const { connect, open } = discoverySessions()
+  const { app } = rig([], { announced: 'offer', connect })
+  await app.start()
+  const discovery = await open()
+  await app.stop()
+  for (const event of ['messagesent', 'messagereceived', 'sessionterminated'] as const) {
+    expect(discovery.listenerCount(event)).toBe(0)
+  }
 })
 
 test('removing the last view opens a new discovery session', async () => {

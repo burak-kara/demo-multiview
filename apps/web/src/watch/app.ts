@@ -103,6 +103,12 @@ export interface AppDeps {
   connect?(): Promise<DiscoveryClient>
 }
 
+/** The discovery session from its open to its end; `client` and its `sessionterminated` listener once set up. */
+interface DiscoverySession {
+  client?: DiscoveryClient
+  ended?: (reason?: unknown) => void
+}
+
 /** A rendition switch that a resize started, until its first frame. */
 interface PendingSwitch {
   readonly renditionId: string
@@ -169,8 +175,7 @@ export class MultiviewApp {
   /** The admitted sources of `#discovered`. */
   #announced: readonly string[] = []
   #client: DirectoryClient | undefined
-  /** The discovery session from its open to its end; `client` once it is set up. */
-  #discovery: { client?: DiscoveryClient } | undefined
+  #discovery: DiscoverySession | undefined
   #touched = false
   #errorShown = false
   #started = false
@@ -324,6 +329,7 @@ export class MultiviewApp {
     this.#wireFeed.detach()
     this.#client = undefined
     const discovery = this.#discovery?.client
+    if (discovery && this.#discovery?.ended) discovery.off('sessionterminated', this.#discovery.ended)
     this.#discovery = undefined
     // The pending `start` runs are not awaited: a view still starting may never settle
     await Promise.all([
@@ -477,7 +483,10 @@ export class MultiviewApp {
     if (this.#stopping) return
     const discovery = this.#discovery
     const replaced = discovery !== undefined && client !== discovery.client
-    if (replaced) this.#discovery = undefined
+    if (replaced) {
+      if (discovery.client && discovery.ended) discovery.client.off('sessionterminated', discovery.ended)
+      this.#discovery = undefined
+    }
     this.#showSessions()
     // Every player emits the same shared instance: only a new one (a reconnect) is attached
     if (client === this.#client) {
@@ -503,15 +512,12 @@ export class MultiviewApp {
   #discover(): void {
     const { connect } = this.#deps
     if (!connect || this.#stopping || this.#views.size > 0 || this.#discovery) return
-    const discovery: { client?: DiscoveryClient } = {}
+    const discovery: DiscoverySession = {}
     this.#discovery = discovery
     void this.#openDiscovery(connect, discovery)
   }
 
-  async #openDiscovery(
-    connect: () => Promise<DiscoveryClient>,
-    discovery: { client?: DiscoveryClient },
-  ): Promise<void> {
+  async #openDiscovery(connect: () => Promise<DiscoveryClient>, discovery: DiscoverySession): Promise<void> {
     let client: DiscoveryClient
     try {
       client = await connect()
@@ -526,12 +532,22 @@ export class MultiviewApp {
       return
     }
     discovery.client = client
-    client.on('sessionterminated', (reason) => {
+    const ended = (reason?: unknown): void => {
       if (this.#discovery !== discovery) return
       logger.warn(LOG, 'the discovery session ended', reason)
+      client.off('sessionterminated', ended)
       this.#discovery = undefined
+      // The ended session is the one attached now: leave it
+      if (this.#client === client) {
+        this.#feed.detach()
+        this.#wireFeed.detach()
+        void this.#deps.directory.detach()
+        this.#client = undefined
+      }
       this.#showSessions()
-    })
+    }
+    discovery.ended = ended
+    client.on('sessionterminated', ended)
     this.#onClient(client)
   }
 
