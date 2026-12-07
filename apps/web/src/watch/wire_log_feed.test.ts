@@ -280,9 +280,11 @@ test('a switched-away SUBSCRIBE ends with its own done, the new one stays', asyn
   client.emit('messagesent', switchTo)
   answer(client, 15n, okReply())
   await settle()
+  client.request(14n).publishDone = publishDone
   client.request(14n).finish()
   await settle()
   expect(notes(log).map((row) => row.requestId)).toEqual([14n])
+  expect(notes(log)[0]?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
   expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low')
   client.request(15n).finish()
   await settle()
@@ -313,7 +315,7 @@ test('a request stream that closes says request stream closed', async () => {
   expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low')
 })
 
-test('a session close adds no SUBSCRIPTION ENDED note', async () => {
+test('a local session close adds no SUBSCRIPTION ENDED note', async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
   client.subscribe(14n, 'low', cameraTuple(2))

@@ -76,8 +76,8 @@ const STATUS_TEXT: Record<SourceState, string> = {
  * - `playing`: entered from `loading` or `left/silent` on the player's `playing` event or on the
  *   first media data of the player's current client.
  * - `error` (detail: the message): entered on the player's `error` event or a failed `start`, from
- *   any phase except `left/done`. The player's `error` is final, so only Retry (a new view) or
- *   `destroy` ends this phase.
+ *   any phase except `left/done`. The player's `error` is final, so only Retry (a new view),
+ *   `destroy` or `markLeft` (to `left/done`) ends this phase.
  * - `left`, with a reason:
  *   - `done`: the publisher's namespace ended (`markLeft`). It is final: no later event changes it.
  *   - `silent`: no media data came from the player's current client within

@@ -199,6 +199,16 @@ function rig(
 
 /** Lets pending promises and the directory's subscription settle. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/** Every event the app's feeds and the directory listen to on a client. */
+const DISCOVERY_EVENTS = [
+  'messagesent',
+  'messagereceived',
+  'sessionterminated',
+  'dataevent',
+  'peerpublishdone',
+  'peernamespace',
+  'peernamespacedone',
+] as const
 /** Lets settled requests' callbacks run, without a timer (for tests on fake timers). */
 const settleRequests = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await Promise.resolve()
@@ -799,7 +809,7 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
   }
 })
 
-test('a session close adds no SUBSCRIPTION ENDED note and no lane end', async () => {
+test('a local session close adds no SUBSCRIPTION ENDED note and no lane end', async () => {
   vi.useFakeTimers()
   try {
     const { app, log, model, view } = rig(['cam-1'])
@@ -1117,7 +1127,7 @@ test('a discovery session that ends detaches the directory and both feeds and it
   const detach = vi.spyOn(directory, 'detach')
   await app.start()
   const discovery = await open()
-  const events = ['messagesent', 'messagereceived', 'sessionterminated'] as const
+  const events = DISCOVERY_EVENTS
   for (const event of events) expect(discovery.listenerCount(event)).toBeGreaterThan(0)
 
   discovery.terminate()
@@ -1132,9 +1142,7 @@ test('stop removes the discovery session listener', async () => {
   await app.start()
   const discovery = await open()
   await app.stop()
-  for (const event of ['messagesent', 'messagereceived', 'sessionterminated'] as const) {
-    expect(discovery.listenerCount(event)).toBe(0)
-  }
+  for (const event of DISCOVERY_EVENTS) expect(discovery.listenerCount(event)).toBe(0)
 })
 
 test('removing the last view opens a new discovery session', async () => {
