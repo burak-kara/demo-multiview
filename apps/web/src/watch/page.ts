@@ -80,10 +80,11 @@ export interface WatchSettings {
  * and starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else
  * the page's own. The bar names that session (`Your session` or `Shared session`); on a shared
  * session, while the page has a live stream, `Watch mine` calls `watchMine`. The session count
- * is {@link NO_SESSIONS} until the app reports one ({@link sessionStatus}). While no view is
- * shown, the app discovers sources on a session of its own (`openDiscovery`) on the players'
- * relay URL. A shared session without `?sources=` (a share link) shows no view at first: "+"
- * offers each announced channel. On the own session without `?sources=` it starts with the live
+ * is {@link NO_SESSIONS} until the app reports one ({@link sessionStatus}). On a shared
+ * session, while no view is shown, the app discovers sources on a session of its own
+ * (`openDiscovery`) on the players' relay URL; the own session needs none, since the page knows
+ * its live channels. A shared session without `?sources=` (a share link) shows no view at first:
+ * "+" offers each announced channel. On the own session without `?sources=` it starts with the live
  * channels, and while it shows no view it adds each channel that goes live. On the own session it
  * admits only the live channels: the relay can still announce a channel that stopped (MOQtail
  * finding #34), and a channel that goes live after its NAMESPACE came is admitted then. `unmount`
@@ -151,7 +152,7 @@ export class WatchPage implements Page {
           return new SourceView(sourceId, formatMsfUrl(relayUrl, namespace, 'catalog'), namespace)
         },
         now: () => performance.now(),
-        connect: () => this.#settings.openDiscovery(origin),
+        ...(!session.own && { connect: () => this.#settings.openDiscovery(origin) }),
         ...(session.own && { admit: (sourceId: string) => this.#settings.liveChannels().includes(sourceId) }),
       },
     )
