@@ -177,10 +177,10 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
 - **Publish ignores `?relay=`.** A crafted link cannot send your camera to another relay. Set the
   relay in the RELAY URL field, before the first Go Live.
 - **The relay announces streams that stopped (finding #34).** After a stream with a viewer
-  stops, the relay still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its tracks gets
-  SUBSCRIBE_OK and no media (the catalog can still arrive). A view that receives no media data
-  within 6 s of each connection says "Publisher left"; media that comes later brings it back. Watch on the own session
-  shows and offers only the streams that this page has live.
+  stops, the relay still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its
+  tracks gets SUBSCRIBE_OK and no media (the catalog can still arrive). A view that receives no
+  media data within 6 s of each connection says "Publisher left"; media that comes later brings
+  it back. Watch on the own session shows and offers only the streams that this page has live.
 - **No SSTS yet.** The rendition follows the view's size, not the relay.
 - **Discovery uses a second session while no view is shown.** The players' shared client is not
   exported by moqtail-ts, so the viewer reaches it only from a started player (finding #31).
@@ -191,8 +191,9 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   cannot tell which announced channels are still live, so "+" can offer a channel that stopped;
   its view says "Publisher left".
 - **Replies are paired only when certain.** The client reports a reply without its request id.
-  SUBSCRIBE_OK is matched through its request; REQUEST_OK and REQUEST_ERROR only while one
-  request waits for such a reply. Other replies show no request id and no round-trip time.
+  SUBSCRIBE_OK, and a REQUEST_ERROR to a SUBSCRIBE, are matched through the request. REQUEST_OK
+  and the other REQUEST_ERRORs are matched only while one request waits for such a reply. Other
+  replies show no request id and no round-trip time.
 - **A view whose publisher left keeps retrying.** Its player retries its subscriptions until
   you remove the view: a player cannot stop one source's requests without `destroy()`, which
   also releases the shared session.
