@@ -55,6 +55,11 @@ if recorded_relay_running; then
   exit 1
 fi
 
+command -v lsof >/dev/null || {
+  echo "lsof not found: the relay start check needs it (install lsof)" >&2
+  exit 1
+}
+
 cargo build --release --manifest-path vendor/moqtail/Cargo.toml -p relay
 mkdir -p relay/logs
 "$binary" --config relay/relay.yaml >relay/relay.log 2>&1 &
