@@ -178,8 +178,8 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   relay in the RELAY URL field, before the first Go Live.
 - **The relay announces streams that stopped (finding #34).** After a stream with a viewer
   stops, the relay still answers SUBSCRIBE_NAMESPACE with its namespace, and a SUBSCRIBE to its tracks gets
-  SUBSCRIBE_OK and no media (the catalog can still arrive). A view that draws no frame within
-  6 s says "Publisher left"; a frame that comes later brings it back. Watch on the own session
+  SUBSCRIBE_OK and no media (the catalog can still arrive). A view that receives no media data
+  within 6 s of each connection says "Publisher left"; media that comes later brings it back. Watch on the own session
   shows and offers only the streams that this page has live.
 - **No SSTS yet.** The rendition follows the view's size, not the relay.
 - **Discovery uses a second session while no view is shown.** The players' shared client is not
