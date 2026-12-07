@@ -14,8 +14,16 @@
  * limitations under the License.
  */
 
-import { MOQtailClient } from 'moqtail/client'
-import { FullTrackName, Tuple, type Message, type Setup } from 'moqtail/model'
+import { MOQtailClient, SubscribeRequest } from 'moqtail/client'
+import {
+  FullTrackName,
+  Tuple,
+  type Message,
+  type PublishDone,
+  type RequestError,
+  type Setup,
+  type SubscribeOk,
+} from 'moqtail/model'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { WireLog } from './wire_log'
 import { WireLogFeed, type WireLogClient } from './wire_log_feed'
@@ -29,7 +37,7 @@ beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 const prefix = Tuple.fromUtf8Path('multiview')
-const setup = (onEnded?: (sourceId: string, track: string, at: number) => void) => {
+const setup = (onEnded?: (sourceId: string, track: string) => void) => {
   const log = new WireLog()
   const feed = new WireLogFeed(log, prefix, onEnded)
   const client = new FakeClient()
@@ -37,7 +45,19 @@ const setup = (onEnded?: (sourceId: string, track: string, at: number) => void) 
   return { log, feed, client }
 }
 const okMessage: Message = { kind: 'requestOk', parameters: {}, trackProperties: [] }
-const errorMessage: Message = { kind: 'requestError', errorCode: 1, retryInterval: 0n, reasonPhrase: 'no' }
+const errorMessage: RequestError = { kind: 'requestError', errorCode: 1, retryInterval: 0n, reasonPhrase: 'no' }
+const okReply = (): SubscribeOk => ({ kind: 'subscribeOk', trackAlias: 77n, parameters: {}, trackProperties: [] })
+const publishDone: PublishDone = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: '' }
+/** The relay answers SUBSCRIBE `requestId`: the client emits the reply, then settles the request with it. */
+const answer = (client: FakeClient, requestId: bigint, reply: SubscribeOk | RequestError): void => {
+  client.emit('messagereceived', reply)
+  client.request(requestId).resolve(reply)
+}
+/** Lets the settled requests' callbacks run, without advancing any timer. */
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
+const notes = (log: WireLog) => log.rows().filter((row) => row.type === 'SUBSCRIPTION ENDED')
 const update = (client: FakeClient, requestId: bigint, priority: number): void => {
   client.emit('messagesent', { kind: 'requestUpdate', requestId, parameters: { subscriberPriority: priority } })
 }
@@ -72,21 +92,20 @@ test('messages are logged with their direction, request id and track', () => {
   })
 })
 
-test('SUBSCRIBE_OK pairs through its alias', () => {
+test('pairs SUBSCRIBE_OK with its SUBSCRIBE through the reply object', async () => {
   const { log, client } = setup()
   client.subscribe(5n, 'high', cameraTuple(1))
-  vi.advanceTimersByTime(22)
-  client.emit('messagereceived', { kind: 'subscribeOk', trackAlias: 77n, parameters: {}, trackProperties: [] })
-  client.recordAlias(5n, 77n)
-  vi.advanceTimersByTime(0)
-  expect(log.rows().at(-1)).toMatchObject({ type: 'SUBSCRIBE_OK', requestId: 5n, sourceId: 'cam-1', rttMs: 22 })
+  answer(client, 5n, okReply())
+  await settle()
+  expect(log.rows().at(-1)).toMatchObject({ type: 'SUBSCRIBE_OK', requestId: 5n, sourceId: 'cam-1' })
+  expect(log.rows().at(-1)?.rttMs).toBeDefined()
 })
 
-test('SUBSCRIBE_OK stays unpaired when its alias is unknown', () => {
+test('a SUBSCRIBE_OK whose request never settles stays unpaired', async () => {
   const { log, client } = setup()
   client.subscribe(5n, 'high', cameraTuple(1))
-  client.emit('messagereceived', { kind: 'subscribeOk', trackAlias: 77n, parameters: {}, trackProperties: [] })
-  vi.advanceTimersByTime(0)
+  client.emit('messagereceived', okReply())
+  await settle()
   expect(log.rows().at(-1)?.requestId).toBeUndefined()
   expect(log.rows().at(-1)?.rttMs).toBeUndefined()
 })
@@ -200,55 +219,79 @@ test('attach replaces the earlier client', () => {
   expect(log.rows()).toHaveLength(3)
 })
 
-test('a cancelled SUBSCRIBE gets one SUBSCRIPTION ENDED note', () => {
+test("notes SUBSCRIPTION ENDED when the request's done resolves", async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
   client.subscribe(14n, 'low', cameraTuple(2))
-  client.recordAlias(14n, 114n)
-  client.end(14n)
-  vi.advanceTimersByTime(100)
-  const notes = log.rows().filter((row) => row.type === 'SUBSCRIPTION ENDED')
-  expect(notes).toHaveLength(1)
-  expect(notes[0]).toMatchObject({
+  answer(client, 14n, okReply())
+  await settle()
+  client.request(14n).finish()
+  await settle()
+  expect(notes(log)).toHaveLength(1)
+  expect(notes(log)[0]).toMatchObject({
     direction: 'note',
     type: 'SUBSCRIPTION ENDED',
-    approximate: true,
+    requestId: 14n,
+    sourceId: 'cam-2',
     text: 'cam-2/low · STOP_SENDING (subscriber)',
   })
-  expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low', notes[0]?.at)
-  vi.advanceTimersByTime(100)
-  expect(log.rows().filter((row) => row.type === 'SUBSCRIPTION ENDED')).toHaveLength(1)
+  expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low')
+  expect(vi.getTimerCount()).toBe(0)
 })
 
-test('a SUBSCRIBE ended by PUBLISH_DONE names the publisher', () => {
+test('a done with PUBLISH_DONE says publisher', async () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
-  client.recordAlias(14n, 114n)
+  answer(client, 14n, okReply())
+  await settle()
   const request = client.request(14n)
-  request.publishDone = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: '' }
-  request.isCanceled = true
-  vi.advanceTimersByTime(100)
+  request.publishDone = publishDone
+  request.finish()
+  await settle()
   expect(log.rows().at(-1)?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
 })
 
-test('a SUBSCRIBE whose PUBLISH_DONE arrived and whose request then went names the publisher', () => {
+test('a SUBSCRIBE whose PUBLISH_DONE arrived and whose request then ended names the publisher', async () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
-  client.recordAlias(14n, 114n)
+  answer(client, 14n, okReply())
+  await settle()
   const done = { kind: 'publishDone', statusCode: 2, streamCount: 1n, errorReason: 'switched' } as const
   client.emit('messagereceived', done as never)
   client.emit('peerpublishdone', done as never, 14n)
-  client.end(14n)
-  vi.advanceTimersByTime(100)
+  client.request(14n).finish()
+  await settle()
   expect(log.rows().at(-1)?.text).toBe('cam-2/low · PUBLISH_DONE (publisher)')
 })
 
-test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', () => {
+test('a switched-away SUBSCRIBE ends with its own done, the new one stays', async () => {
+  const onEnded = vi.fn()
+  const { log, client } = setup(onEnded)
+  client.subscribe(14n, 'low', cameraTuple(2))
+  answer(client, 14n, okReply())
+  const switchTo = {
+    kind: 'subscribe',
+    requestId: 15n,
+    fullTrackName: FullTrackName.tryNew(cameraTuple(2), 'high'),
+    parameters: { switchFrom: { requestId: 14n, mode: 0, publishDone: true } },
+  } as const
+  client.requests.set(15n, new SubscribeRequest(switchTo))
+  client.emit('messagesent', switchTo)
+  answer(client, 15n, okReply())
+  await settle()
+  client.request(14n).finish()
+  await settle()
+  expect(notes(log).map((row) => row.requestId)).toEqual([14n])
+  expect(onEnded).toHaveBeenCalledExactlyOnceWith('cam-2', 'low')
+})
+
+test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', async () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
-  client.recordAlias(14n, 114n)
-  client.end(14n)
-  vi.advanceTimersByTime(100)
+  answer(client, 14n, okReply())
+  await settle()
+  client.request(14n).finish()
+  await settle()
   const note = log.rows().at(-1)
   expect(note?.requestId).toBe(14n)
   expect(note?.text).not.toContain('req')
@@ -271,51 +314,58 @@ test('a PUBLISH_DONE row gets the source and track of its subscription', () => {
   expect(log.rows().at(-1)?.sourceId).toBeUndefined()
 })
 
-test('the interval stops on detach', () => {
-  const { log, feed, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
-  feed.detach()
-  client.end(14n)
-  vi.advanceTimersByTime(300)
-  expect(types(log)).toEqual(['SESSION', 'SUBSCRIBE'])
-})
-
-test('a refused SUBSCRIBE gets no SUBSCRIPTION ENDED note', () => {
+test('a SUBSCRIBE refused or cancelled before its reply adds no note', async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
   client.subscribe(14n, 'low', cameraTuple(2))
-  client.emit('messagereceived', errorMessage)
-  client.end(14n)
-  vi.advanceTimersByTime(100)
+  answer(client, 14n, errorMessage)
+  await settle()
+  client.request(14n).finish()
+  client.subscribe(15n, 'low', cameraTuple(3))
+  client.request(15n).finish()
+  await settle()
+  expect(log.rows().find((row) => row.type === 'REQUEST_ERROR')?.requestId).toBe(14n)
   expect(types(log)).not.toContain('SUBSCRIPTION ENDED')
   expect(onEnded).not.toHaveBeenCalled()
 })
 
-test('a SUBSCRIBE that vanishes without an alias gets no note', () => {
-  const onEnded = vi.fn()
-  const { log, client } = setup(onEnded)
-  client.subscribe(14n, 'low', cameraTuple(2))
-  client.end(14n)
-  vi.advanceTimersByTime(100)
-  expect(types(log)).not.toContain('SUBSCRIPTION ENDED')
-  expect(onEnded).not.toHaveBeenCalled()
-})
-
-test('a SUBSCRIBE accepted before the check but never paired still gets its note', () => {
+test('a SUBSCRIBE accepted without a logged reply still gets its note', async () => {
   const { log, client } = setup()
   client.subscribe(14n, 'low', cameraTuple(2))
-  client.recordAlias(14n, 114n)
-  vi.advanceTimersByTime(100)
-  client.end(14n)
-  vi.advanceTimersByTime(100)
-  expect(types(log)).toContain('SUBSCRIPTION ENDED')
+  // The reply settles the request, but no SUBSCRIBE_OK row was logged for it
+  client.request(14n).resolve(okReply())
+  await settle()
+  client.request(14n).finish()
+  await settle()
+  expect(types(log)).toEqual(['SESSION', 'SUBSCRIBE', 'SUBSCRIPTION ENDED'])
 })
 
-test('an ended request no longer makes a later REQUEST_ERROR ambiguous', () => {
+test('a REQUEST_ERROR for a SUBSCRIBE is not paired with a waiting REQUEST_UPDATE', async () => {
   const { log, client } = setup()
   client.subscribe(5n, 'high', cameraTuple(1))
-  client.end(5n)
-  vi.advanceTimersByTime(100)
+  update(client, 11n, 64)
+  answer(client, 5n, errorMessage)
+  await settle()
+  expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 5n, sourceId: 'cam-1' })
+})
+
+test('an ambiguous REQUEST_OK keeps a SUBSCRIBE waiting', async () => {
+  const { log, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  update(client, 11n, 64)
+  update(client, 12n, 64)
+  client.emit('messagereceived', okMessage)
+  update(client, 13n, 64)
+  answer(client, 5n, errorMessage)
+  await settle()
+  expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 5n })
+})
+
+test('an ended request no longer makes a later REQUEST_ERROR ambiguous', async () => {
+  const { log, client } = setup()
+  client.subscribe(5n, 'high', cameraTuple(1))
+  client.request(5n).finish()
+  await settle()
   update(client, 11n, 64)
   client.emit('messagereceived', errorMessage)
   expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 11n })
@@ -334,16 +384,40 @@ test('a FETCH never makes a later REQUEST_ERROR ambiguous', () => {
   expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 11n })
 })
 
-test('SUBSCRIBE_OK still pairs after an ambiguous reply cleared the waiting set', () => {
+test('SUBSCRIBE_OK still pairs after an ambiguous reply cleared the waiting set', async () => {
   const { log, client } = setup()
   client.subscribe(5n, 'high', cameraTuple(1))
-  client.emit('messagereceived', { kind: 'subscribeOk', trackAlias: 77n, parameters: {}, trackProperties: [] })
+  const reply = okReply()
+  client.emit('messagereceived', reply)
   const ok = log.rows().at(-1)
   update(client, 11n, 64)
   update(client, 12n, 64)
   client.emit('messagereceived', okMessage)
-  client.recordAlias(5n, 77n)
-  vi.advanceTimersByTime(0)
+  client.request(5n).resolve(reply)
+  await settle()
   expect(ok).toMatchObject({ type: 'SUBSCRIBE_OK', requestId: 5n, sourceId: 'cam-1' })
   expect(ok?.rttMs).toBeDefined()
+})
+
+test('settlements of a replaced client are ignored', async () => {
+  const { log, feed, client } = setup()
+  client.subscribe(14n, 'low', cameraTuple(2))
+  // The next session numbers its requests from the start too, so it reuses the id
+  const next = new FakeClient()
+  feed.attach(next)
+  expect(log.rows().at(-1)?.type).toBe('SESSION')
+  next.subscribe(14n, 'low', cameraTuple(2))
+  answer(next, 14n, okReply())
+  await settle()
+  const count = log.rows().length
+
+  const request = client.request(14n)
+  request.resolve(errorMessage)
+  request.finish()
+  await settle()
+  expect(log.rows()).toHaveLength(count)
+
+  next.request(14n).finish()
+  await settle()
+  expect(notes(log)).toHaveLength(1)
 })

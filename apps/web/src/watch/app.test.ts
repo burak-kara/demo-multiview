@@ -199,6 +199,10 @@ function rig(
 
 /** Lets pending promises and the directory's subscription settle. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+/** Lets settled requests' callbacks run, without a timer (for tests on fake timers). */
+const settleRequests = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+}
 
 const ids = (player: MultiviewPlayer) => [...player.querySelectorAll('multiview-view')].map((v) => v.label)
 
@@ -770,10 +774,12 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
     view('cam-1').player.connect(client)
     clock.now = 4321
     client.subscribe(7n, 'high', cameraTuple(1))
+    client.request(7n).resolve({ kind: 'subscribeOk', trackAlias: 107n, parameters: {}, trackProperties: [] })
     client.accept(7n)
     client.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
-    client.requests.delete(7n)
-    vi.advanceTimersByTime(100)
+    await settleRequests()
+    client.request(7n).finish()
+    await settleRequests()
     const lane = lanes(model).find((l) => l.key === 'cam-1/high')
     expect(lane?.markers.map((marker) => marker.label)).toContain('ENDED')
     expect(lane?.endedAt).toBe(clock.now)
@@ -785,11 +791,12 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
 test('a subscription the publisher ended keeps its PUBLISH_DONE end, with no ENDED marker', async () => {
   vi.useFakeTimers()
   try {
-    const { app, model, view, clock } = rig(['cam-1'])
+    const { app, log, model, view, clock } = rig(['cam-1'])
     await app.start()
     const client = new FakeClient()
     view('cam-1').player.connect(client)
     client.subscribe(7n, 'high', cameraTuple(1))
+    client.request(7n).resolve({ kind: 'subscribeOk', trackAlias: 107n, parameters: {}, trackProperties: [] })
     client.accept(7n)
     client.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
     client.emit(
@@ -800,9 +807,10 @@ test('a subscription the publisher ended keeps its PUBLISH_DONE end, with no END
     const done = lanes(model).find((l) => l.key === 'cam-1/high')?.endedAt
     expect(done).toBeDefined()
     clock.now = 99_999
-    client.requests.delete(7n)
-    vi.advanceTimersByTime(100)
+    client.request(7n).finish()
+    await settleRequests()
     const lane = lanes(model).find((l) => l.key === 'cam-1/high')
+    expect(log.rows().at(-1)?.text).toBe('cam-1/high · PUBLISH_DONE (publisher)')
     expect(lane?.endedAt).toBe(done)
     expect(lane?.markers.map((marker) => marker.label)).not.toContain('ENDED')
   } finally {

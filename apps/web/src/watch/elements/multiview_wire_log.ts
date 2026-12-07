@@ -193,7 +193,7 @@ export class MultiviewWireLog extends HTMLElement {
     element.className = `row ${row.direction}`
     const time = document.createElement('span')
     time.className = 'time'
-    time.textContent = `${row.approximate ? '≈' : ''}${Math.round(row.at)}`
+    time.textContent = `${Math.round(row.at)}`
     const dir = document.createElement('span')
     dir.className = 'dir'
     dir.textContent = ARROWS[row.direction]
