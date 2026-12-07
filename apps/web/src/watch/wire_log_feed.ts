@@ -198,14 +198,19 @@ export class WireLogFeed {
         this.#pairReply(row, (kind) => OK_ANSWERED.has(kind))
         return
       case 'requestError':
-        // A SUBSCRIBE's own request pairs it when it settles; the heuristic serves the other requests
+        // A followed SUBSCRIBE's own request pairs it when it settles. The heuristic pairs the other
+        // requests, and also a followed SUBSCRIBE that is the only candidate, with the same result.
         this.#replyRows.set(message, row)
         this.#pairReply(row, () => true)
         return
     }
   }
 
-  /** The session ended: `closeSession` finishes every request in the same task, before their `done` callbacks run. */
+  /**
+   * The session ended: `closeSession` finishes every request in the same task, before their `done`
+   * callbacks run. This holds for a local close only: when the relay closes the session, a request
+   * stream can end before `sessionterminated`, so it may be noted as "request stream closed".
+   */
   readonly #onTerminated = (): void => {
     this.#terminated = true
   }
