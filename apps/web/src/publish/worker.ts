@@ -19,9 +19,9 @@ import { MOQtailClient } from 'moqtail/client'
 import type { FromWorker, ToWorker } from './protocol'
 import { Publisher } from './publisher'
 
-const publisher = new Publisher(
-  (url) => new MOQtailClient({ url, enableDatagrams: false }),
-  (message: FromWorker) => self.postMessage(message),
-)
+const publisher = new Publisher({
+  connect: (url) => new MOQtailClient({ url, enableDatagrams: false }),
+  post: (message: FromWorker) => self.postMessage(message),
+})
 
 self.onmessage = (event: MessageEvent<ToWorker>) => publisher.handle(event.data)
