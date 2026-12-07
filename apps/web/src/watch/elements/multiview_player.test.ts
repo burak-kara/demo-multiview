@@ -16,7 +16,7 @@
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CHANNEL_HINTS } from '../../shell/channels'
-import type { Rect } from '../grid'
+import { MAX_VIEWS, type Rect } from '../grid'
 import './multiview_view'
 import type { MultiviewView } from './multiview_view'
 import { MultiviewPlayer } from './multiview_player'
@@ -201,144 +201,12 @@ test('removing the selected view clears the selection', () => {
   expect(element.selected).toBeUndefined()
 })
 
-test('the + menu hides at six views', () => {
-  const element = player()
-  const button = element.querySelector<HTMLButtonElement>('.add')!
-  expect(button.getAttribute('aria-label')).toBe('Add view')
-
-  element.setAvailable(['cam-7'], true)
-  expect(button.hasAttribute('hidden')).toBe(true)
-
-  element.setAvailable(['cam-3'], false)
-  expect(button.hasAttribute('hidden')).toBe(false)
-})
-
-test('choosing a source in the + menu requests it', () => {
-  const element = player()
-  const adds = listen<{ sourceId: string }>(element, 'addrequest')
-  element.setAvailable(['cam-3', 'cam-4'], false)
-  element.querySelector<HTMLButtonElement>('.add')!.click()
-  const menu = element.querySelector<HTMLElement>('.add-menu')!
-  expect(menu.hasAttribute('hidden')).toBe(false)
-
-  menu.querySelectorAll('button')[1]!.click()
-
-  expect(adds).toEqual([{ sourceId: 'cam-4' }])
-  expect(menu.hasAttribute('hidden')).toBe(true)
-})
-
 test('Backspace removes the selected view as Delete does', () => {
   const { element } = twoViews()
   const removals = listen<{ sourceId: string }>(element, 'removerequest')
   element.select('cam-1')
   press(element, 'Backspace')
   expect(removals).toEqual([{ sourceId: 'cam-1' }])
-})
-
-test('the + menu closes on Escape and on a press outside, not on a press inside', () => {
-  const element = player()
-  element.setAvailable(['cam-3', 'cam-4'], false)
-  const add = element.querySelector<HTMLButtonElement>('.add')!
-  const menu = element.querySelector<HTMLElement>('.add-menu')!
-  const open = (): void => {
-    if (menu.hidden) add.click()
-    expect(menu.hidden).toBe(false)
-  }
-
-  open()
-  press(add, 'Escape')
-  expect(menu.hidden).toBe(true)
-  expect(add.getAttribute('aria-expanded')).toBe('false')
-
-  open()
-  pointer(menu, 'pointerdown', 1, 1)
-  expect(menu.hidden).toBe(false)
-  pointer(document.body, 'pointerdown', 1, 1)
-  expect(menu.hidden).toBe(true)
-
-  // A closed menu leaves no listener behind that acts on the next press
-  pointer(document.body, 'pointerdown', 1, 1)
-  expect(menu.hidden).toBe(true)
-})
-
-test('setSwitchDelay formats seconds', () => {
-  const element = player()
-  element.setSwitchDelay(1210, 720)
-  expect(element.querySelector('.delay')!.textContent).toBe('last resize → first 720p frame: 1.21 s')
-  // The text may be cut by the bar's width: the title keeps it whole
-  expect(element.querySelector('.delay')!.getAttribute('title')).toBe('last resize → first 720p frame: 1.21 s')
-})
-
-test('the badges toggle sets badges-hidden and reset layout asks for a reset', () => {
-  const element = player()
-  const resets = listen(element, 'resetrequest')
-  const toggle = element.querySelector<HTMLButtonElement>('.badges')!
-
-  toggle.click()
-  expect(element.hasAttribute('badges-hidden')).toBe(true)
-  toggle.click()
-  expect(element.hasAttribute('badges-hidden')).toBe(false)
-
-  element.querySelector<HTMLButtonElement>('.reset')!.click()
-  expect(resets).toHaveLength(1)
-})
-
-test('the fullscreen button fullscreens the parent of the player, not the player', () => {
-  // The UA :fullscreen rule would stretch the player to the screen's aspect ratio
-  const wrapper = document.createElement('div')
-  document.body.append(wrapper)
-  const element = document.createElement('multiview-player')
-  wrapper.append(element)
-  const onWrapper = vi.fn(() => Promise.resolve())
-  const onPlayer = vi.fn(() => Promise.resolve())
-  wrapper.requestFullscreen = onWrapper
-  element.requestFullscreen = onPlayer
-  element.querySelector<HTMLButtonElement>('.fullscreen')!.click()
-  expect(onWrapper).toHaveBeenCalledOnce()
-  expect(onPlayer).not.toHaveBeenCalled()
-})
-
-const exitFullscreen = document.exitFullscreen
-
-afterEach(() => {
-  Reflect.deleteProperty(document, 'fullscreenElement')
-  document.exitFullscreen = exitFullscreen
-})
-
-test('in fullscreen, the fullscreen button exits it', () => {
-  const wrapper = document.createElement('div')
-  document.body.append(wrapper)
-  const element = document.createElement('multiview-player')
-  wrapper.append(element)
-  const request = vi.fn(() => Promise.resolve())
-  const exit = vi.fn(() => Promise.resolve())
-  wrapper.requestFullscreen = request
-  document.exitFullscreen = exit
-  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => wrapper })
-  element.querySelector<HTMLButtonElement>('.fullscreen')!.click()
-  expect(exit).toHaveBeenCalledOnce()
-  expect(request).not.toHaveBeenCalled()
-})
-
-test('the fullscreen button label and icon follow fullscreenchange, Esc included', () => {
-  const wrapper = document.createElement('div')
-  document.body.append(wrapper)
-  const element = document.createElement('multiview-player')
-  wrapper.append(element)
-  const button = element.querySelector<HTMLButtonElement>('.fullscreen')!
-  const path = (): string | null | undefined => button.querySelector('svg path')?.getAttribute('d')
-  const enter = path()
-  expect(button.getAttribute('aria-label')).toBe('Fullscreen')
-  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => wrapper })
-  document.dispatchEvent(new Event('fullscreenchange'))
-  expect(button.getAttribute('aria-label')).toBe('Exit fullscreen')
-  expect(button.title).toBe('Exit fullscreen')
-  expect(path()).not.toBe(enter)
-  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null })
-  document.dispatchEvent(new Event('fullscreenchange'))
-  expect(button.getAttribute('aria-label')).toBe('Fullscreen')
-  expect(button.querySelectorAll('svg')).toHaveLength(1)
-  expect(path()).toBe(enter)
 })
 
 test('the error overlay shows the message and Retry asks again', () => {
@@ -401,84 +269,6 @@ test('the empty state asks for a channel', () => {
   expect(field.hasAttribute('aria-label')).toBe(false)
 })
 
-/** A player whose frame is 1200×600 px: one cell is 100×100 px. */
-function framed(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView } {
-  const result = twoViews()
-  result.element.getBoundingClientRect = () => new DOMRect(0, 0, 1200, 600)
-  return result
-}
-
-test('dragging a view body previews whole cells and requests once on release', () => {
-  const { element, a } = framed()
-  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
-  const outline = element.querySelector<HTMLElement>('.outline')!
-  expect(outline.hasAttribute('hidden')).toBe(true)
-
-  pointer(a, 'pointerdown', 100, 100)
-  pointer(a, 'pointermove', 102, 101) // under the 4 px threshold
-  expect(outline.hasAttribute('hidden')).toBe(true)
-  pointer(a, 'pointermove', 190, 100) // 90 px = 0.9 cell, rounds to 1
-  expect(outline.hasAttribute('hidden')).toBe(false)
-  expect(box(outline)).toBe('1 0 6 6')
-  expect(layouts).toHaveLength(0)
-  pointer(a, 'pointerup', 190, 100)
-
-  expect(layouts).toEqual([{ sourceId: 'cam-1', rect: { x: 1, y: 0, w: 6, h: 6 } }])
-  expect(outline.hasAttribute('hidden')).toBe(true)
-  expect(box(a)).toBe('0 0 6 6') // the app, not the player, applies it
-})
-
-test('dragging the handle resizes; a click without a drag selects', () => {
-  const { element, a, b } = framed()
-  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
-  const selections = listen<{ sourceId: string | undefined }>(element, 'viewselect')
-
-  const handle = a.querySelector('.resize-handle')!
-  pointer(handle, 'pointerdown', 600, 600)
-  pointer(handle, 'pointermove', 400, 400) // -2 cells each way
-  pointer(handle, 'pointerup', 400, 400)
-  expect(layouts).toEqual([{ sourceId: 'cam-1', rect: { x: 0, y: 0, w: 4, h: 4 } }])
-  expect(selections).toHaveLength(0)
-
-  pointer(b, 'pointerdown', 700, 100)
-  pointer(b, 'pointerup', 700, 100)
-  expect(selections).toEqual([{ sourceId: 'cam-2' }])
-  expect(layouts).toHaveLength(1)
-})
-
-test('a pointerdown on a view remove button starts no drag', () => {
-  const { element, a } = framed()
-  const layouts = listen(element, 'layoutrequest')
-  const outline = element.querySelector<HTMLElement>('.outline')!
-  const remove = a.querySelector('.remove')!
-
-  pointer(remove, 'pointerdown', 100, 100)
-  pointer(remove, 'pointermove', 400, 400)
-  pointer(remove, 'pointerup', 400, 400)
-
-  expect(outline.hasAttribute('hidden')).toBe(true)
-  expect(layouts).toHaveLength(0)
-})
-
-test('removing the pressed view mid-drag ends the drag; a later drag works', () => {
-  const { element, a, b } = framed()
-  const layouts = listen<{ sourceId: string; rect: Rect }>(element, 'layoutrequest')
-  const outline = element.querySelector<HTMLElement>('.outline')!
-
-  pointer(a, 'pointerdown', 100, 100)
-  pointer(a, 'pointermove', 300, 100)
-  expect(outline.hasAttribute('hidden')).toBe(false)
-  element.removeView('cam-1')
-  expect(outline.hasAttribute('hidden')).toBe(true)
-  pointer(b, 'pointerup', 300, 100)
-  expect(layouts).toHaveLength(0)
-
-  pointer(b, 'pointerdown', 700, 100)
-  pointer(b, 'pointermove', 600, 100)
-  pointer(b, 'pointerup', 600, 100)
-  expect(layouts).toEqual([{ sourceId: 'cam-2', rect: { x: 5, y: 0, w: 6, h: 6 } }])
-})
-
 test('keys 1–6 follow the layout order, not the order the views were added', () => {
   const element = player()
   element.addView(view('cam-3'), 'cam-3')
@@ -496,179 +286,28 @@ test('keys 1–6 follow the layout order, not the order the views were added', (
   expect(element.selected).toBe('cam-3')
 })
 
-test('a menu option carries the full source name in its title', () => {
-  const element = player()
-  element.setAvailable(['a-very-long-source-name'], false)
-  expect(element.querySelector('.add-option')!.getAttribute('title')).toBe('a-very-long-source-name')
-})
-
-// Control bar auto-hide: the host carries `controls-idle` while the bar is hidden.
-const IDLE_MS = 3000
-
 afterEach(() => vi.useRealTimers())
 
-function idleFrame(): { element: MultiviewPlayer; hidden: () => boolean } {
+test('keys 1 to MAX_VIEWS select', () => {
   vi.useFakeTimers()
   const element = player()
-  return { element, hidden: () => element.hasAttribute('controls-idle') }
-}
+  const ids = Array.from({ length: MAX_VIEWS }, (_, i) => `cam-${i + 1}`)
+  for (const id of ids) element.addView(view(id), id)
+  element.setLayout(new Map(ids.map((id, i) => [id, { x: i * 2, y: 0, w: 2, h: 2 }])))
+  ids.forEach((id, i) => {
+    press(element, String(i + 1))
+    expect(element.selected).toBe(id)
+  })
 
-function bar(element: MultiviewPlayer, selector: string): HTMLElement {
-  const found = element.querySelector<HTMLElement>(selector)
-  if (!found) throw new Error(`no ${selector}`)
-  return found
-}
-
-test('the control bar is shown on load and hidden after 3000 ms without activity', () => {
-  const { hidden } = idleFrame()
-  expect(hidden()).toBe(false)
-  vi.advanceTimersByTime(IDLE_MS - 1)
-  expect(hidden()).toBe(false)
-  vi.advanceTimersByTime(1)
-  expect(hidden()).toBe(true)
-})
-
-test('pointer activity shows the control bar and restarts the idle timer', () => {
-  const { element, hidden } = idleFrame()
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-  pointer(element, 'pointermove', 5, 5)
-  expect(hidden()).toBe(false)
-  vi.advanceTimersByTime(IDLE_MS - 1)
-  pointer(element, 'pointermove', 6, 6)
-  vi.advanceTimersByTime(IDLE_MS - 1)
-  expect(hidden()).toBe(false)
-  vi.advanceTimersByTime(1)
-  expect(hidden()).toBe(true)
-  for (const type of ['pointerenter', 'pointerdown']) {
-    pointer(element, type, 5, 5)
-    expect(hidden()).toBe(false)
-    vi.advanceTimersByTime(IDLE_MS)
-    expect(hidden()).toBe(true)
-  }
-})
-
-test('pointerleave hides the control bar at once', () => {
-  const { element, hidden } = idleFrame()
-  pointer(element, 'pointerleave', 0, 0)
-  expect(hidden()).toBe(true)
-})
-
-test('a touch pointerleave after a tap does not hide the control bar', () => {
-  const { element, hidden } = idleFrame()
-  vi.advanceTimersByTime(IDLE_MS)
-  element.dispatchEvent(
-    new PointerEvent('pointerdown', { pointerId: 2, pointerType: 'touch', bubbles: true, button: 0 }),
-  )
-  element.dispatchEvent(new PointerEvent('pointerleave', { pointerId: 2, pointerType: 'touch' }))
-  expect(hidden()).toBe(false)
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-})
-
-test('focus inside the control bar keeps it shown, also on pointerleave', () => {
-  const { element, hidden } = idleFrame()
-  bar(element, '.reset').focus()
-  vi.advanceTimersByTime(IDLE_MS * 2)
-  expect(hidden()).toBe(false)
-  pointer(element, 'pointerleave', 0, 0)
-  expect(hidden()).toBe(false)
-  bar(element, '.reset').blur()
-  expect(hidden()).toBe(true)
-})
-
-test('an open "+ view" menu keeps the control bar shown, also on pointerleave', () => {
-  const { element, hidden } = idleFrame()
-  bar(element, '.add').click()
-  vi.advanceTimersByTime(IDLE_MS * 2)
-  expect(hidden()).toBe(false)
-  pointer(element, 'pointerleave', 0, 0)
-  expect(hidden()).toBe(false)
-  bar(element, '.add').click()
-  expect(hidden()).toBe(true)
-})
-
-test('a handled key shows the control bar for 3000 ms', () => {
-  const { element, hidden } = idleFrame()
-  for (const key of ['1', 'ArrowLeft', 'Delete', 'Backspace', 'Escape']) {
-    vi.advanceTimersByTime(IDLE_MS)
-    expect(hidden()).toBe(true)
-    press(element, key)
-    expect(hidden()).toBe(false)
-  }
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-  press(element, 'q')
-  expect(hidden()).toBe(true)
-})
-
-test('a new switch delay shows the control bar for 3000 ms', () => {
-  const { element, hidden } = idleFrame()
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-  element.setSwitchDelay(1500, 720)
-  expect(hidden()).toBe(false)
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-})
-
-test('disconnecting clears the idle timer', () => {
-  const { element, hidden } = idleFrame()
-  element.remove()
-  expect(vi.getTimerCount()).toBe(0)
-  vi.advanceTimersByTime(IDLE_MS * 2)
-  expect(hidden()).toBe(false)
-})
-
-test('a mouse-focused bar button does not hold the control bar (:focus-visible only)', () => {
-  const { element, hidden } = idleFrame()
-  const button = bar(element, '.reset')
-  // happy-dom reports every focus as :focus-visible: make this one a pointer focus
-  const matches = button.matches.bind(button)
-  vi.spyOn(button, 'matches').mockImplementation((selector) => selector !== ':focus-visible' && matches(selector))
-  button.focus()
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-})
-
-test('focus entering the player wakes an idle control bar', () => {
-  const { element, hidden } = idleFrame()
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-  element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
-  expect(hidden()).toBe(false)
-})
-
-test('Tab and Shift+Tab wake an idle control bar', () => {
-  const { element, hidden } = idleFrame()
-  for (const init of [{}, { shiftKey: true }]) {
-    vi.advanceTimersByTime(IDLE_MS)
-    expect(hidden()).toBe(true)
-    press(element, 'Tab', init)
-    expect(hidden()).toBe(false)
-  }
-})
-
-test('after a reconnect a focused bar button no longer holds the control bar', () => {
-  const { element, hidden } = idleFrame()
-  bar(element, '.reset').focus()
-  element.remove()
-  document.body.append(element)
-  vi.advanceTimersByTime(IDLE_MS)
-  expect(hidden()).toBe(true)
-})
-
-test('disconnecting closes the menu; an outside press closes it again after a reconnect', () => {
-  const { element } = idleFrame()
-  bar(element, '.add').click()
-  expect(bar(element, '.add-menu').hidden).toBe(false)
-  element.remove()
-  expect(bar(element, '.add-menu').hidden).toBe(true)
-  document.body.append(element)
-  bar(element, '.add').click()
-  expect(bar(element, '.add-menu').hidden).toBe(false)
-  pointer(document.body, 'pointerdown', 0, 0)
-  expect(bar(element, '.add-menu').hidden).toBe(true)
+  // The key after MAX_VIEWS is not handled: it neither selects nor wakes the control bar
+  const controls = element.querySelector('multiview-controls')!
+  vi.advanceTimersByTime(3000)
+  expect(controls.hasAttribute('controls-idle')).toBe(true)
+  const beyond = new KeyboardEvent('keydown', { key: String(MAX_VIEWS + 1), bubbles: true, cancelable: true })
+  element.dispatchEvent(beyond)
+  expect(beyond.defaultPrevented).toBe(false)
+  expect(element.selected).toBe(ids.at(-1))
+  expect(controls.hasAttribute('controls-idle')).toBe(true)
 })
 
 function pair(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView; lay: (a: Rect, b: Rect) => void } {

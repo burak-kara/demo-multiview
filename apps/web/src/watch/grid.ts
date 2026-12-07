@@ -70,6 +70,11 @@ export function isValid(rect: Rect): boolean {
   )
 }
 
+/** True when `a` and `b` are the same rect. */
+export function sameRect(a: Rect, b: Rect): boolean {
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+}
+
 /** True when `a` and `b` share at least one cell. */
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
