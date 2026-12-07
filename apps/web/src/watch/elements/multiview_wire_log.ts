@@ -15,43 +15,32 @@
  */
 
 import { logger } from 'moqtail/util'
-import type { LogRow, WireLog } from '../wire_log'
+import { formatRow, type LogRow, type WireLog } from '../wire_log'
 
 const LOG = 'viewer/wire-log'
 /** How near the bottom (CSS px) the list counts as scrolled to the bottom. */
 const BOTTOM_REACH_PX = 4
 
-const ARROWS = { out: '→', in: '←', note: '·' } as const
-
-/** The text after the type: request id, fields and round-trip time. */
-const detailOf = (row: LogRow): string =>
-  [
-    row.requestId === undefined ? '' : `req ${row.requestId}`,
-    row.text,
-    row.rttMs === undefined ? '' : `${Math.round(row.rttMs)} ms`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
-
-/** What a row shows; a row that the feed changed later (pairing, source) differs from this. */
-const signature = (row: LogRow): string => `${row.sourceId ?? ''}|${detailOf(row)}`
-
 /** A rendered row. */
 interface Shown {
   element: HTMLLIElement
+  time: HTMLSpanElement
+  dir: HTMLSpanElement
+  type: HTMLSpanElement
   detail: HTMLSpanElement
-  signature: string
 }
 
 /**
  * `<multiview-wire-log>`: the control messages of a {@link WireLog} as rows (time with tabular figures,
- * direction, type, detail), in light DOM. Rows are drawn at most once per animation frame; the
+ * direction, type, detail), in light DOM. The element draws when the log emits `change`, at most
+ * once per animation frame for a burst of changes, and not at all while the log is quiet. The
  * list stays at the bottom unless the user scrolled up. The feed changes rows after adding them
- * (a reply's round-trip time, a REQUEST_UPDATE's source), so each frame also redraws changed rows.
+ * (a reply's round-trip time, a REQUEST_UPDATE's source): the rows that `change` named are redrawn.
  *
  * Buttons: "only <selected>" (disabled with no selection) filters to the owner's `selected`
- * source; "pause" freezes the log (`pausechange {paused}`, bubbling, for the owner to pause
- * the timeline too); "copy" puts the shown rows on the clipboard as text.
+ * source; "pause" asks the owner to freeze the log (`pausechange {paused}`, bubbling: the owner
+ * sets `log.paused` and pauses the timeline too, and the button shows the state after that);
+ * "copy" puts the shown rows on the clipboard as text.
  *
  * Events (bubbling): `hoversource {sourceId}`, `sourceId` undefined when the pointer leaves the
  * rows or is over a row of no source. The owner sets `log`, `selected`, and `highlight(sourceId)`
@@ -63,7 +52,9 @@ export class MultiviewWireLog extends HTMLElement {
   readonly #pause = document.createElement('button')
   readonly #copy = document.createElement('button')
   readonly #shown = new Map<LogRow, Shown>()
-  #rendered: LogRow[] = []
+  /** The rows that `change` named since the last draw. */
+  readonly #changed = new Set<LogRow>()
+  #rendered: readonly LogRow[] = []
   #log: WireLog | undefined
   #filter: string | undefined
   #selected: string | undefined
@@ -87,8 +78,10 @@ export class MultiviewWireLog extends HTMLElement {
     this.#list.addEventListener('pointerleave', () => this.#hover(undefined))
     this.#only.addEventListener('click', () => this.filter(this.#filter === undefined ? this.#selected : undefined))
     this.#pause.addEventListener('click', () => {
-      this.paused = !this.paused
-      this.dispatchEvent(new CustomEvent('pausechange', { bubbles: true, detail: { paused: this.paused } }))
+      this.dispatchEvent(new CustomEvent('pausechange', { bubbles: true, detail: { paused: !this.paused } }))
+      // The owner has set `log.paused` by now: show it, and draw the rows it releases.
+      this.#updateButtons()
+      this.#render()
     })
     this.#copy.addEventListener('click', () => this.#copyText())
   }
@@ -108,11 +101,14 @@ export class MultiviewWireLog extends HTMLElement {
       this.append(bar, this.#list)
       this.#updateButtons()
     }
-    this.#frame = requestAnimationFrame(this.#tick)
+    this.#log?.on('change', this.#onChange)
+    this.#render()
   }
 
   disconnectedCallback(): void {
+    this.#log?.off('change', this.#onChange)
     cancelAnimationFrame(this.#frame)
+    this.#frame = 0
   }
 
   get log(): WireLog | undefined {
@@ -120,8 +116,11 @@ export class MultiviewWireLog extends HTMLElement {
   }
 
   set log(log: WireLog | undefined) {
+    if (this.isConnected) this.#log?.off('change', this.#onChange)
     this.#log = log
+    if (this.isConnected) log?.on('change', this.#onChange)
     this.#updateButtons()
+    if (this.isConnected) this.#render()
   }
 
   /** The source "only" would filter to, if any. */
@@ -139,15 +138,11 @@ export class MultiviewWireLog extends HTMLElement {
     return this.#log?.paused ?? false
   }
 
-  set paused(paused: boolean) {
-    if (this.#log) this.#log.paused = paused
-    this.#updateButtons()
-  }
-
   /** Shows only the rows of `sourceId`; `undefined` shows all rows. */
   filter(sourceId: string | undefined): void {
     this.#filter = sourceId
     this.#updateButtons()
+    if (this.isConnected) this.#render()
   }
 
   /** Marks the rows of `sourceId` (hovered or selected in another panel); `undefined` clears it. */
@@ -157,9 +152,14 @@ export class MultiviewWireLog extends HTMLElement {
     for (const [row, { element }] of this.#shown) element.classList.toggle('highlighted', this.#marked(row))
   }
 
-  readonly #tick = (): void => {
-    this.#frame = requestAnimationFrame(this.#tick)
-    this.#render()
+  /** A row was added or changed: draws it in the next animation frame, once for a burst. */
+  readonly #onChange = (row: LogRow): void => {
+    this.#changed.add(row)
+    if (this.#frame) return
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = 0
+      this.#render()
+    })
   }
 
   #marked(row: LogRow): boolean {
@@ -190,60 +190,69 @@ export class MultiviewWireLog extends HTMLElement {
 
   #create(row: LogRow): Shown {
     const element = document.createElement('li')
-    element.className = `row ${row.direction}`
     const time = document.createElement('span')
     time.className = 'time'
-    time.textContent = `${Math.round(row.at)}`
     const dir = document.createElement('span')
     dir.className = 'dir'
-    dir.textContent = ARROWS[row.direction]
     const type = document.createElement('span')
     type.className = 'type'
-    type.textContent = row.type
-    type.title = row.type
     const detail = document.createElement('span')
     detail.className = 'detail'
     element.append(time, dir, type, detail)
-    return { element, detail, signature: '' }
+    const shown = { element, time, dir, type, detail }
+    this.#shown.set(row, shown)
+    this.#draw(row, shown)
+    return shown
   }
 
-  /** Draws the rows to show: new rows appended, dropped and filtered rows removed, changed rows redrawn. */
+  /** Writes a row's fields into its element. */
+  #draw(row: LogRow, { element, time, dir, type, detail }: Shown): void {
+    const parts = formatRow(row)
+    element.className = `row ${row.direction}`
+    time.textContent = parts.time
+    dir.textContent = parts.arrow
+    type.textContent = parts.type
+    type.title = parts.type
+    detail.textContent = parts.detail
+    if (row.sourceId === undefined) delete element.dataset['source']
+    else element.dataset['source'] = row.sourceId
+    element.classList.toggle('highlighted', this.#marked(row))
+  }
+
+  /**
+   * Draws the rows to show. Rows that left the head of the log are removed from the head of the
+   * list and new rows are appended; a different set (a filter, another log) is drawn anew.
+   * Then the changed rows are redrawn.
+   */
   #render(): void {
+    const changed = [...this.#changed]
+    this.#changed.clear()
     if (!this.#log) return
     const rows = this.#log.rows(this.#filter)
-    const grew = rows.length >= this.#rendered.length && this.#rendered.every((row, i) => rows[i] === row)
-    const same = grew && rows.length === this.#rendered.length
-    if (!same) {
-      const keep = new Set(rows)
-      for (const row of this.#rendered) {
-        if (keep.has(row)) continue
-        this.#shown.get(row)?.element.remove()
-        this.#shown.delete(row)
-      }
-      const fresh = grew ? rows.slice(this.#rendered.length) : rows
-      const elements = fresh.map((row) => {
-        let shown = this.#shown.get(row)
-        if (!shown) {
-          shown = this.#create(row)
-          this.#shown.set(row, shown)
+    const present = new Set(rows)
+    let dropped = 0
+    while (dropped < this.#rendered.length && !present.has(this.#rendered[dropped]!)) dropped++
+    const kept = this.#rendered.slice(dropped)
+    const appends = kept.length <= rows.length && kept.every((row, i) => rows[i] === row)
+    const unchanged = appends && dropped === 0 && kept.length === rows.length
+    if (!unchanged) {
+      if (appends) {
+        for (let i = 0; i < dropped; i++) {
+          this.#list.firstElementChild?.remove()
+          this.#shown.delete(this.#rendered[i]!)
         }
-        return shown.element
-      })
-      if (grew) this.#list.append(...elements)
-      else this.#list.replaceChildren(...elements)
+        this.#list.append(...rows.slice(kept.length).map((row) => this.#create(row).element))
+      } else {
+        for (const row of this.#rendered) if (!present.has(row)) this.#shown.delete(row)
+        this.#list.replaceChildren(...rows.map((row) => (this.#shown.get(row) ?? this.#create(row)).element))
+      }
       this.#rendered = rows
     }
-    for (const row of rows) {
-      const shown = this.#shown.get(row)!
-      const next = signature(row)
-      if (shown.signature === next) continue
-      shown.signature = next
-      shown.detail.textContent = detailOf(row)
-      if (row.sourceId === undefined) delete shown.element.dataset['source']
-      else shown.element.dataset['source'] = row.sourceId
-      shown.element.classList.toggle('highlighted', this.#marked(row))
+    for (const row of changed) {
+      const shown = this.#shown.get(row)
+      if (shown) this.#draw(row, shown)
     }
-    if (!same && this.#stick) this.#list.scrollTop = this.#list.scrollHeight
+    if (!unchanged && this.#stick) this.#list.scrollTop = this.#list.scrollHeight
   }
 }
 

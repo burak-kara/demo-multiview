@@ -146,9 +146,11 @@ export class WireLogFeed {
     const [update] = candidates
     const calls = (this.#updateCalls.get(priority) ?? 0) + 1
     if (track && update && candidates.length === 1) {
-      update.row.sourceId = track.sourceId
-      update.row.text += ` · ${track.sourceId}/${track.track}`
-      if (update.reply) update.reply.sourceId = track.sourceId
+      this.#log.update(update.row, {
+        sourceId: track.sourceId,
+        text: `${update.row.text} · ${track.sourceId}/${track.track}`,
+      })
+      if (update.reply) this.#log.update(update.reply, { sourceId: track.sourceId })
     }
     if (update && calls < candidates.length) {
       this.#updateCalls.set(priority, calls)
@@ -223,9 +225,11 @@ export class WireLogFeed {
     if (subscription) subscription.publishDone = true
     const track = subscription?.track
     if (!row || !track) return
-    row.requestId = requestId
-    row.sourceId = track.sourceId
-    row.text = [row.text, `${track.sourceId}/${track.track}`].filter(Boolean).join(' · ')
+    this.#log.update(row, {
+      requestId,
+      sourceId: track.sourceId,
+      text: [row.text, `${track.sourceId}/${track.track}`].filter(Boolean).join(' · '),
+    })
   }
 
   /**
@@ -237,7 +241,7 @@ export class WireLogFeed {
   #follow(requestId: bigint, fullTrackName: FullTrackName, row: LogRow): boolean {
     const client = this.#client
     const track = this.#trackOf(fullTrackName)
-    if (track) row.sourceId = track.sourceId
+    if (track) this.#log.update(row, { sourceId: track.sourceId })
     const request = client?.requests.get(requestId)
     if (!client || !(request instanceof SubscribeRequest)) return false
     this.#subscriptions.set(requestId, { row, track, accepted: false, publishDone: false })
@@ -315,15 +319,15 @@ export class WireLogFeed {
   }
 
   #pair(reply: LogRow, request: LogRow): void {
-    if (request.requestId !== undefined) reply.requestId = request.requestId
-    if (request.sourceId !== undefined) reply.sourceId = request.sourceId
-    reply.rttMs = reply.at - request.at
+    this.#log.update(reply, {
+      ...(request.requestId !== undefined && { requestId: request.requestId }),
+      ...(request.sourceId !== undefined && { sourceId: request.sourceId }),
+      rttMs: reply.at - request.at,
+    })
   }
 
   #add(row: Omit<LogRow, 'at'>): LogRow {
-    const full: LogRow = { at: performance.now() - (this.#origin ?? 0), ...row }
-    this.#log.add(full)
-    return full
+    return this.#log.add({ at: performance.now() - (this.#origin ?? 0), ...row })
   }
 
   #requestTrack(requestId: bigint): Sent | undefined {

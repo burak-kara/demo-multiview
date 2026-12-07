@@ -899,12 +899,14 @@ test('hovering a lane highlights its rows in the wire log', async () => {
   expect(spy).toHaveBeenLastCalledWith('cam-2')
 })
 
-test('pausing the wire log pauses the timeline too, and resuming resumes it', async () => {
-  const { app, timeline, wireLog } = rig(['cam-1'])
+test('pausing the wire log pauses the log and the timeline, and resuming resumes both', async () => {
+  const { app, timeline, wireLog, log } = rig(['cam-1'])
   await app.start()
   wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: true } }))
+  expect(log.paused).toBe(true)
   expect(timeline.paused).toBe(true)
   wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: false } }))
+  expect(log.paused).toBe(false)
   expect(timeline.paused).toBe(false)
 })
 

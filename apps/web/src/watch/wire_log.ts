@@ -22,6 +22,7 @@ import {
   type MessageKind,
   type Setup,
 } from 'moqtail/model'
+import { Emitter } from 'moqtail/util'
 
 const decoder = new TextDecoder()
 
@@ -150,13 +151,30 @@ export function describe(message: Message, prefix = ''): string {
   return parts.join(' ')
 }
 
-/** The last rows of the wire log; see {@link WireLog.rows}. */
-export class WireLog {
+/** The parts of a row as the log shows it, in the element and in {@link WireLog.toText}. */
+export function formatRow(row: Readonly<LogRow>): { time: string; arrow: string; type: string; detail: string } {
+  const arrow = row.direction === 'out' ? '→' : row.direction === 'in' ? '←' : '·'
+  const detail = [
+    row.requestId === undefined ? '' : `req ${row.requestId}`,
+    row.text,
+    row.rttMs === undefined ? '' : `${Math.round(row.rttMs)} ms`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return { time: `${Math.round(row.at)}`, arrow, type: row.type, detail }
+}
+
+/**
+ * The last rows of the wire log; see {@link WireLog.rows}. It emits `change` with the row that
+ * {@link WireLog.add} added or {@link WireLog.update} changed.
+ */
+export class WireLog extends Emitter<{ change: (row: LogRow) => void }> {
   readonly #limit: number
   readonly #rows: LogRow[] = []
   #frozen: LogRow[] | undefined
 
   constructor(limit = 500) {
+    super()
     this.#limit = limit
   }
 
@@ -169,13 +187,21 @@ export class WireLog {
     this.#frozen = paused ? [...this.#rows] : undefined
   }
 
-  add(row: LogRow): void {
+  add(row: LogRow): LogRow {
     this.#rows.push(row)
     if (this.#rows.length > this.#limit) this.#rows.shift()
+    this.emit('change', row)
+    return row
+  }
+
+  /** Changes the fields of a row that the log shows later (a reply's pairing, a source), then emits `change`. */
+  update(row: LogRow, patch: Partial<Pick<LogRow, 'sourceId' | 'requestId' | 'rttMs' | 'text'>>): void {
+    Object.assign(row, patch)
+    this.emit('change', row)
   }
 
   /** The rows to show, oldest first; with `sourceId`, only the rows of that source. */
-  rows(sourceId?: string): LogRow[] {
+  rows(sourceId?: string): readonly Readonly<LogRow>[] {
     const rows = this.#frozen ?? this.#rows
     return sourceId === undefined ? [...rows] : rows.filter((row) => row.sourceId === sourceId)
   }
@@ -184,14 +210,8 @@ export class WireLog {
   toText(sourceId?: string): string {
     return this.rows(sourceId)
       .map((row) => {
-        const arrow = row.direction === 'out' ? '→' : row.direction === 'in' ? '←' : '·'
-        const parts = [`${Math.round(row.at)}`, arrow, row.type]
-        const detail = [
-          row.requestId === undefined ? '' : `req ${row.requestId}`,
-          row.text,
-          row.rttMs === undefined ? '' : `${Math.round(row.rttMs)} ms`,
-        ].filter(Boolean)
-        return [...parts, detail.join(' · ')].join('  ').trimEnd()
+        const { time, arrow, type, detail } = formatRow(row)
+        return [time, arrow, type, detail].join('  ').trimEnd()
       })
       .join('\n')
   }
