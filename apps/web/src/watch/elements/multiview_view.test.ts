@@ -56,10 +56,10 @@ test('the label, badge and remove button share one top row in that order', () =>
   expect(view.querySelector(':scope > canvas')).not.toBeNull()
 })
 
-test('the remove button dispatches removerequest on the view', () => {
+test('the remove button dispatches viewremoverequest on the view', () => {
   const view = connected()
   let requests = 0
-  view.addEventListener('removerequest', () => (requests += 1))
+  view.addEventListener('viewremoverequest', () => (requests += 1))
 
   view.querySelector<HTMLButtonElement>('.remove')?.click()
 
