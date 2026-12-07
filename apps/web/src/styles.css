@@ -734,19 +734,39 @@ multiview-player .retry {
   @apply cursor-pointer rounded-lg border-0 bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 active:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40;
 }
 
+/* The + button shows its open menu with the hover wash (Modern Web Guidance `menu`: an expanded
+   trigger has a visible active style). */
+multiview-player .add[aria-expanded='true'] {
+  @apply bg-white/10;
+}
+
+/* The "+ view" menu is a popover: it is in the top layer, above the views and a fullscreen stage,
+   and out of the player's `overflow: hidden`. Anchor positioning places it from its implicit
+   anchor, the + button (its invoker): above it, its end edge on the button's end edge, as the bar
+   sits at the frame's bottom; it flips where it would overflow. The UA popover box is centred
+   (`inset: 0`, `margin: auto`); preflight already zeroes its margin, padding and border. */
 multiview-player .add-menu {
-  position: absolute;
-  inset-block-end: calc(100% + 0.5rem);
-  inset-inline-end: 0.5rem;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
+  position-area: block-start span-inline-start;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  inset: auto;
+  /* 0.5rem from the bar's edge, as before: the bar's padding lies between its edge and the button. */
+  margin-block-end: calc(var(--bar-padding) + 0.5rem);
   min-inline-size: 12rem;
-  /* The bar's width less the menu's own offset: a long option name ends with an ellipsis. */
+  /* The room beside the button less 0.5rem: a long option name ends with an ellipsis. */
   max-inline-size: calc(100% - 0.5rem);
   overflow: hidden;
+  /* The UA gives a popover CanvasText; the menu keeps the bar's text colour. */
+  color: inherit;
   /* MOQtail apps/client-js Sidebar.tsx: the preset menu. */
   @apply rounded-lg border border-neutral-700/80 bg-neutral-900 shadow-2xl shadow-black/60;
+}
+
+multiview-player .add-items {
+  display: flex;
+  flex-direction: column;
 }
 
 multiview-player .add-option {

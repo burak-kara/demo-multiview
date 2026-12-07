@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { CHANNEL_HINTS } from '../../shell/channels'
 import { COLUMNS, MAX_VIEWS, type Rect, ROWS } from '../grid'
+import { installPopoverShim } from '../testing'
 import './multiview_view'
 import type { MultiviewView } from './multiview_view'
 import { MultiviewPlayer } from './multiview_player'
@@ -178,22 +179,39 @@ test('keys select, move, resize and remove', () => {
   expect(b.selected).toBe(false)
 })
 
-test('Escape on the focused player closes the open menu first, then clears the selection', () => {
+test('Escape in the open menu closes it and keeps the selection; Escape on the player then clears it', () => {
+  onTestFinished(installPopoverShim())
   const { element } = twoViews()
   element.setAvailable(['cam-3'], false)
-  element.select('cam-2')
   const add = element.querySelector<HTMLButtonElement>('.add')!
   const menu = element.querySelector<HTMLElement>('.add-menu')!
-  add.click()
-  expect(menu.hidden).toBe(false)
+  const opens = {
+    // Focus moves to the first item
+    keyboard: (): void => {
+      add.focus()
+      press(add, 'ArrowDown')
+    },
+    // Focus stays on the button
+    pointer: (): void => {
+      pointer(add, 'pointerdown', 1, 1)
+      add.click()
+    },
+  }
 
-  press(element, 'Escape')
-  expect(menu.hidden).toBe(true)
-  expect(element.selected).toBe('cam-2')
-  expect(document.activeElement).toBe(add)
+  for (const open of Object.values(opens)) {
+    element.select('cam-2')
+    open()
+    expect(menu.matches(':popover-open')).toBe(true)
 
-  press(element, 'Escape')
-  expect(element.selected).toBeUndefined()
+    // The key goes to the focused control; the browser's close request (the stand-in) closes the menu
+    press(document.activeElement as HTMLElement, 'Escape')
+    expect(menu.matches(':popover-open')).toBe(false)
+    expect(element.selected).toBe('cam-2')
+    expect(document.activeElement).toBe(add)
+
+    press(element, 'Escape')
+    expect(element.selected).toBeUndefined()
+  }
 })
 
 test('keys do nothing without a selection or from inside a control', () => {

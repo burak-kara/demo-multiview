@@ -262,3 +262,61 @@ export class FakeView implements ViewHandle {
     this.#events.emit('rendition', renditionId)
   }
 }
+
+/**
+ * A stand-in for the browser parts of a popover menu that happy-dom lacks: `hidePopover()`,
+ * `:popover-open`, the `toggle` event (fired at once; the browser queues it), the
+ * `command="toggle-popover"` invoker, and the Escape close request (not when the keydown is
+ * cancelled; focus inside the popover goes back to the element focused when it opened). A popover
+ * out of the document is closed, as removal hides it without a `toggle` event. Light dismiss on an
+ * outside press is not modelled. Returns the function that removes the stand-in.
+ */
+export function installPopoverShim(): () => void {
+  const open = new Set<Element>()
+  const focusedAtOpen = new Map<Element, Element | null>()
+  const isOpen = (popover: Element): boolean => {
+    if (!popover.isConnected) open.delete(popover)
+    return open.has(popover)
+  }
+  const setOpen = (popover: HTMLElement, show: boolean): void => {
+    if (isOpen(popover) === show) return
+    if (show) {
+      focusedAtOpen.set(popover, document.activeElement)
+      open.add(popover)
+    } else {
+      open.delete(popover)
+      const previous = focusedAtOpen.get(popover)
+      if (popover.contains(document.activeElement) && previous instanceof HTMLElement) previous.focus()
+    }
+    popover.dispatchEvent(new Event('toggle'))
+  }
+  const onClick = (event: MouseEvent): void => {
+    const invoker = event.target instanceof Element ? event.target.closest('button[commandfor]') : null
+    if (event.defaultPrevented || invoker?.getAttribute('command') !== 'toggle-popover') return
+    const popover = document.getElementById(invoker.getAttribute('commandfor') ?? '')
+    if (popover?.hasAttribute('popover')) setOpen(popover, !isOpen(popover))
+  }
+  const onKey = (event: KeyboardEvent): void => {
+    const top = [...open].filter(isOpen).at(-1)
+    if (event.key === 'Escape' && !event.defaultPrevented && top instanceof HTMLElement) setOpen(top, false)
+  }
+
+  const { matches } = Element.prototype
+  const setMatches = (value: (this: Element, selectors: string) => boolean): void => {
+    Object.defineProperty(Element.prototype, 'matches', { configurable: true, writable: true, value })
+  }
+  setMatches(function (selectors) {
+    return selectors === ':popover-open' ? isOpen(this) : matches.call(this, selectors)
+  })
+  HTMLElement.prototype.hidePopover = function (this: HTMLElement): void {
+    setOpen(this, false)
+  }
+  document.addEventListener('click', onClick)
+  document.addEventListener('keydown', onKey)
+  return () => {
+    document.removeEventListener('click', onClick)
+    document.removeEventListener('keydown', onKey)
+    setMatches(matches)
+    Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover')
+  }
+}

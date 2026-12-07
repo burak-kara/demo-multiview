@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { installPopoverShim } from '../testing'
 import { MultiviewControls } from './multiview_controls'
 import type { MultiviewPlayer } from './multiview_player'
 import './multiview_player'
@@ -58,44 +59,234 @@ test('the + menu hides at six views', () => {
   expect(button.hasAttribute('hidden')).toBe(false)
 })
 
-test('choosing a source in the + menu requests it', () => {
+// The "+ view" menu is a popover menu (the Modern Web Guidance `menu` guide); happy-dom has no
+// Popover API nor invoker commands, so a stand-in models them.
+let removePopoverShim: (() => void) | undefined
+
+beforeEach(() => {
+  removePopoverShim = installPopoverShim()
+})
+
+afterEach(() => {
+  removePopoverShim?.()
+  removePopoverShim = undefined
+})
+
+function addButton(element: MultiviewPlayer): HTMLButtonElement {
+  return element.querySelector<HTMLButtonElement>('.add')!
+}
+
+function addMenu(element: MultiviewPlayer): HTMLElement {
+  return element.querySelector<HTMLElement>('.add-menu')!
+}
+
+function options(element: MultiviewPlayer): HTMLButtonElement[] {
+  return [...element.querySelectorAll<HTMLButtonElement>('.add-option')]
+}
+
+const isOpen = (menu: HTMLElement): boolean => menu.matches(':popover-open')
+
+/** Tab to the + button, then ArrowDown: a keyboard open. */
+function keyboardOpen(element: MultiviewPlayer): void {
+  addButton(element).focus()
+  press(addButton(element), 'ArrowDown')
+}
+
+/** A press and a click on the + button: a pointer open (or close). */
+function pointerClick(element: MultiviewPlayer): void {
+  pointer(addButton(element), 'pointerdown', 1, 1)
+  addButton(element).click()
+}
+
+/** happy-dom reports every focus as :focus-visible: make focus on `target` a pointer focus. */
+function pointerFocus(target: HTMLElement): void {
+  const matches = target.matches.bind(target)
+  vi.spyOn(target, 'matches').mockImplementation((selector) => selector !== ':focus-visible' && matches(selector))
+}
+
+test('the add button controls a popover menu', () => {
+  const element = player()
+  element.setAvailable(['cam-3'], false)
+  const add = addButton(element)
+  const menu = addMenu(element)
+
+  expect(menu.getAttribute('popover')).toBe('auto')
+  expect(add.getAttribute('commandfor')).toBe(menu.id)
+  expect(add.getAttribute('command')).toBe('toggle-popover')
+  expect(add.getAttribute('aria-haspopup')).toBe('menu')
+  expect(add.getAttribute('aria-expanded')).toBe('false')
+  // Right after its trigger: browsers add no implicit aria-details
+  expect(add.nextElementSibling).toBe(menu)
+  for (const name of ['popovertarget', 'popovertargetaction', 'aria-details'])
+    expect(add.hasAttribute(name)).toBe(false)
+
+  const list = menu.firstElementChild!
+  expect(list.getAttribute('focusgroup')).toBe('menu nomemory')
+  expect(list.getAttribute('aria-labelledby')).toBe(add.id)
+
+  // Each bar has its own ids
+  const other = player()
+  expect(addButton(other).id).not.toBe(add.id)
+  expect(addMenu(other).id).not.toBe(menu.id)
+  expect(addButton(other).getAttribute('commandfor')).toBe(addMenu(other).id)
+})
+
+test('without native focusgroup, the menu and its items carry explicit roles', () => {
+  const element = player()
+  element.setAvailable(['cam-3', 'cam-4'], false)
+  expect(addMenu(element).querySelector('[focusgroup]')!.getAttribute('role')).toBe('menu')
+  expect(options(element).map((option) => option.getAttribute('role'))).toEqual(['menuitem', 'menuitem'])
+})
+
+test('ArrowDown on the add button opens the menu and focuses the first item', () => {
+  const element = player()
+  element.setAvailable(['cam-3', 'cam-4'], false)
+  keyboardOpen(element)
+  expect(isOpen(addMenu(element))).toBe(true)
+  expect(addButton(element).getAttribute('aria-expanded')).toBe('true')
+  expect(document.activeElement).toBe(options(element)[0])
+})
+
+test('a pointer open keeps focus on the add button; ArrowDown then enters; a click closes', () => {
+  const element = player()
+  element.setAvailable(['cam-3', 'cam-4'], false)
+  const menu = addMenu(element)
+
+  pointerClick(element)
+  expect(isOpen(menu)).toBe(true)
+  expect(document.activeElement).toBe(addButton(element))
+
+  press(addButton(element), 'ArrowDown')
+  expect(isOpen(menu)).toBe(true)
+  expect(document.activeElement).toBe(options(element)[0])
+
+  pointerClick(element)
+  expect(isOpen(menu)).toBe(false)
+  expect(addButton(element).getAttribute('aria-expanded')).toBe('false')
+})
+
+test('arrows, Home and End move focus among the items, the arrows wrapping', () => {
+  const element = player()
+  element.setAvailable(['cam-3', 'cam-4', 'cam-5'], false)
+  const [first, second, third] = options(element)
+  keyboardOpen(element)
+
+  press(first!, 'ArrowDown')
+  expect(document.activeElement).toBe(second)
+  press(second!, 'ArrowUp')
+  expect(document.activeElement).toBe(first)
+  press(first!, 'ArrowUp')
+  expect(document.activeElement).toBe(third)
+  press(third!, 'ArrowDown')
+  expect(document.activeElement).toBe(first)
+  press(first!, 'End')
+  expect(document.activeElement).toBe(third)
+  press(third!, 'Home')
+  expect(document.activeElement).toBe(first)
+})
+
+test('with native focusgroup, no explicit roles and no script arrow keys; Home and End still move', () => {
+  Object.defineProperty(HTMLElement.prototype, 'focusGroup', { configurable: true, value: '' })
+  try {
+    const element = player()
+    element.setAvailable(['cam-3', 'cam-4', 'cam-5'], false)
+    const [first, , third] = options(element)
+    expect(addMenu(element).querySelector('[focusgroup]')!.hasAttribute('role')).toBe(false)
+    expect(options(element).some((option) => option.hasAttribute('role'))).toBe(false)
+
+    keyboardOpen(element)
+    expect(document.activeElement).toBe(first)
+    const arrow = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    first!.dispatchEvent(arrow)
+    expect(arrow.defaultPrevented).toBe(false)
+    expect(document.activeElement).toBe(first)
+
+    press(first!, 'End')
+    expect(document.activeElement).toBe(third)
+    press(third!, 'Home')
+    expect(document.activeElement).toBe(first)
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, 'focusGroup')
+  }
+})
+
+test('Escape in the menu closes it and focuses the add button', () => {
+  const element = player()
+  element.setAvailable(['cam-3', 'cam-4'], false)
+  keyboardOpen(element)
+  expect(isOpen(addMenu(element))).toBe(true)
+  press(options(element)[0]!, 'End')
+  expect(document.activeElement).toBe(options(element)[1])
+
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  options(element)[1]!.dispatchEvent(escape)
+  // The bar leaves Escape to the browser's close request: cancelling it would keep the menu open
+  expect(escape.defaultPrevented).toBe(false)
+  expect(isOpen(addMenu(element))).toBe(false)
+  expect(addButton(element).getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(addButton(element))
+})
+
+test('choosing an item dispatches addrequest and closes the menu', () => {
   const element = player()
   const adds = listen<{ sourceId: string }>(element, 'addrequest')
   element.setAvailable(['cam-3', 'cam-4'], false)
-  element.querySelector<HTMLButtonElement>('.add')!.click()
-  const menu = element.querySelector<HTMLElement>('.add-menu')!
-  expect(menu.hasAttribute('hidden')).toBe(false)
+  keyboardOpen(element)
+  expect(isOpen(addMenu(element))).toBe(true)
 
-  menu.querySelectorAll('button')[1]!.click()
+  options(element)[1]!.click()
 
   expect(adds).toEqual([{ sourceId: 'cam-4' }])
-  expect(menu.hasAttribute('hidden')).toBe(true)
+  expect(isOpen(addMenu(element))).toBe(false)
+  expect(document.activeElement).toBe(addButton(element))
 })
 
-test('the + menu closes on Escape and on a press outside, not on a press inside', () => {
+test('Tab in the menu closes it and leaves from the add button', () => {
   const element = player()
   element.setAvailable(['cam-3', 'cam-4'], false)
-  const add = element.querySelector<HTMLButtonElement>('.add')!
-  const menu = element.querySelector<HTMLElement>('.add-menu')!
-  const open = (): void => {
-    if (menu.hidden) add.click()
-    expect(menu.hidden).toBe(false)
-  }
+  keyboardOpen(element)
+  expect(document.activeElement).toBe(options(element)[0])
+  press(options(element)[0]!, 'Tab')
+  expect(isOpen(addMenu(element))).toBe(false)
+  expect(document.activeElement).toBe(addButton(element))
+})
 
-  open()
-  press(add, 'Escape')
-  expect(menu.hidden).toBe(true)
-  expect(add.getAttribute('aria-expanded')).toBe('false')
+test('focus outside the menu and its button closes the menu', () => {
+  const element = player()
+  element.setAvailable(['cam-3'], false)
+  pointerClick(element)
+  // Focus on the button is inside the menu system
+  addButton(element).focus()
+  expect(isOpen(addMenu(element))).toBe(true)
+  element.querySelector<HTMLButtonElement>('.reset')!.focus()
+  expect(isOpen(addMenu(element))).toBe(false)
+})
 
-  open()
-  pointer(menu, 'pointerdown', 1, 1)
-  expect(menu.hidden).toBe(false)
-  pointer(document.body, 'pointerdown', 1, 1)
-  expect(menu.hidden).toBe(true)
+test('the note for no source is a paragraph outside the menu list', () => {
+  const element = player()
+  element.setAvailable([], false)
+  const menu = addMenu(element)
+  const note = menu.querySelector('.add-note')!
+  expect(note.tagName).toBe('P')
+  expect(note.hasAttribute('tabindex')).toBe(false)
+  expect(note.closest('[focusgroup]')).toBeNull()
+  // No empty menu list is left behind
+  expect(menu.querySelector('[focusgroup], [role="menu"]')).toBeNull()
 
-  // A closed menu leaves no listener behind that acts on the next press
-  pointer(document.body, 'pointerdown', 1, 1)
-  expect(menu.hidden).toBe(true)
+  // A keyboard open with no item leaves focus on the button
+  keyboardOpen(element)
+  expect(isOpen(menu)).toBe(true)
+  expect(document.activeElement).toBe(addButton(element))
+})
+
+test('six views close the open menu', () => {
+  const element = player()
+  element.setAvailable(['cam-3'], false)
+  keyboardOpen(element)
+  expect(isOpen(addMenu(element))).toBe(true)
+  element.setAvailable(['cam-3'], true)
+  expect(isOpen(addMenu(element))).toBe(false)
+  expect(addButton(element).getAttribute('aria-expanded')).toBe('false')
 })
 
 test('setSwitchDelay formats seconds', () => {
@@ -262,7 +453,9 @@ test('focus inside the control bar keeps it shown, also on pointerleave', () => 
 
 test('an open "+ view" menu keeps the control bar shown, also on pointerleave', () => {
   const { element, hidden } = idleFrame()
-  bar(element, '.add').click()
+  // A pointer open: focus on the button does not hold the bar, the open menu does
+  pointerFocus(bar(element, '.add'))
+  pointerClick(element)
   vi.advanceTimersByTime(IDLE_MS * 2)
   expect(hidden()).toBe(false)
   pointer(element, 'pointerleave', 0, 0)
@@ -341,15 +534,18 @@ test('after a reconnect a focused bar button no longer holds the control bar', (
   expect(hidden()).toBe(true)
 })
 
-test('disconnecting closes the menu; an outside press closes it again after a reconnect', () => {
+test('disconnecting closes the menu without a toggle event; focus outside closes it again after a reconnect', () => {
   const { element } = idleFrame()
-  bar(element, '.add').click()
-  expect(bar(element, '.add-menu').hidden).toBe(false)
+  element.setAvailable(['cam-3'], false)
+  keyboardOpen(element)
+  expect(isOpen(addMenu(element))).toBe(true)
+  // Removal hides a popover and fires no toggle event: the button must not stay expanded
   element.remove()
-  expect(bar(element, '.add-menu').hidden).toBe(true)
+  expect(isOpen(addMenu(element))).toBe(false)
+  expect(addButton(element).getAttribute('aria-expanded')).toBe('false')
   document.body.append(element)
-  bar(element, '.add').click()
-  expect(bar(element, '.add-menu').hidden).toBe(false)
-  pointer(document.body, 'pointerdown', 0, 0)
-  expect(bar(element, '.add-menu').hidden).toBe(true)
+  keyboardOpen(element)
+  expect(isOpen(addMenu(element))).toBe(true)
+  bar(element, '.reset').focus()
+  expect(isOpen(addMenu(element))).toBe(false)
 })
