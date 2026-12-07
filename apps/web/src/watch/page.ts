@@ -28,7 +28,7 @@ import './elements/multiview_timeline'
 import './elements/multiview_wire_log'
 import { sessionStatus } from './sessions'
 import { SourceView } from './source_view'
-import { TimelineModel } from './timeline_model'
+import { TIMELINE_WINDOW_MS, TimelineModel } from './timeline_model'
 import { WireLog } from './wire_log'
 
 const LOG = 'watch/page'
@@ -44,7 +44,7 @@ const STAGE = `
     </div>
     <aside class="side">
       <section class="panel" aria-labelledby="timeline-title">
-        <h2 id="timeline-title">Data timeline <span class="panel-note">last 20 s</span></h2>
+        <h2 id="timeline-title">Data timeline <span class="panel-note">last ${TIMELINE_WINDOW_MS / 1000} s</span></h2>
         <multiview-timeline></multiview-timeline>
       </section>
       <section class="panel" aria-labelledby="log-title">

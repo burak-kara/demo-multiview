@@ -14,16 +14,17 @@
  * limitations under the License.
  */
 
-import { beforeEach, expect, test, vi } from 'vitest'
-import { TimelineModel } from '../timeline_model'
-import { delayScale, delayToY, MultiviewTimeline, readPalette, timeToX } from './multiview_timeline'
+import { logger } from 'moqtail/util'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { TIMELINE_WINDOW_MS, TimelineModel } from '../timeline_model'
+import { delayScale, delayToY, laneLayout, MultiviewTimeline, readPalette, timeToX } from './multiview_timeline'
 
 const NOW = 100_000
 
 test('timeToX maps now to the right edge and the window start to the left edge', () => {
-  expect(timeToX(NOW, NOW, 400, 20_000)).toBe(400)
-  expect(timeToX(NOW - 20_000, NOW, 400, 20_000)).toBe(0)
-  expect(timeToX(NOW - 10_000, NOW, 400, 20_000)).toBe(200)
+  expect(timeToX(NOW, NOW, 400, TIMELINE_WINDOW_MS)).toBe(400)
+  expect(timeToX(NOW - TIMELINE_WINDOW_MS, NOW, 400, TIMELINE_WINDOW_MS)).toBe(0)
+  expect(timeToX(NOW - 10_000, NOW, 400, TIMELINE_WINDOW_MS)).toBe(200)
 })
 
 test('delayToY maps 0 to the bottom of the line area and the maximum to its top', () => {
@@ -41,13 +42,13 @@ test('delayScale counts only the delays inside the window up to now, and has a f
       { at: NOW + 1, delay: 700 },
     ]),
   ]
-  expect(delayScale(lanes, NOW, 20_000)).toBe(120)
-  expect(delayScale([lane([{ at: NOW, delay: 3 }])], NOW, 20_000)).toBe(50)
+  expect(delayScale(lanes, NOW, TIMELINE_WINDOW_MS)).toBe(120)
+  expect(delayScale([lane([{ at: NOW, delay: 3 }])], NOW, TIMELINE_WINDOW_MS)).toBe(50)
 })
 
 test('delayScale copes with more points than a call can spread', () => {
   const delays = Array.from({ length: 200_000 }, (_, i) => ({ at: NOW - 1_000, delay: i }))
-  expect(delayScale([{ delays } as never], NOW, 20_000)).toBe(199_999)
+  expect(delayScale([{ delays } as never], NOW, TIMELINE_WINDOW_MS)).toBe(199_999)
 })
 
 test('delayToY clamps into the line area and copes with no maximum', () => {
@@ -62,7 +63,42 @@ function timeline(): MultiviewTimeline {
   return element
 }
 
-beforeEach(() => document.body.replaceChildren())
+const TOKENS: Record<string, string> = {
+  '--text': 'oklch(92.2% 0 none)',
+  '--muted': 'oklch(70.8% 0 none)',
+  '--hairline': 'oklch(26.9% 0 none)',
+  '--rendition-high': 'oklch(62.3% 0.214 259.815)',
+  '--rendition-mid': 'oklch(82.8% 0.111 230.318)',
+  '--rendition-low': 'oklch(72.3% 0.219 149.579)',
+  '--delay': 'oklch(76.9% 0.188 70.08)',
+  '--delay-high': 'oklch(63.7% 0.237 25.331)',
+  '--highlight': 'oklch(75% 0.183 55.934)',
+}
+
+/** Sets the palette tokens and the font on `:root`, as styles.css does (happy-dom loads none). */
+function setPalette(tokens: Record<string, string> = TOKENS): void {
+  const root = document.documentElement.style
+  for (const [name, value] of Object.entries(tokens)) root.setProperty(name, value)
+  root.fontFamily = 'monospace'
+}
+
+function clearPalette(): void {
+  const root = document.documentElement.style
+  for (const name of Object.keys(TOKENS)) root.removeProperty(name)
+  root.removeProperty('font-family')
+}
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
+
+beforeEach(() => {
+  document.body.replaceChildren()
+  setPalette()
+})
+
+afterEach(() => {
+  clearPalette()
+  vi.restoreAllMocks()
+})
 
 test('multiview-timeline is defined and holds one canvas once connected', () => {
   const element = timeline()
@@ -117,33 +153,110 @@ test('hovering a lane dispatches hoversource with its source, leaving clears it'
   expect(seen).toEqual(['cam-1', undefined])
 })
 
+test('a missing token draws nothing and logs once', async () => {
+  clearPalette()
+  const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined)
+  const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+  const element = timeline()
+  element.model = new TimelineModel({ timeOrigin: 0 })
+  await frame()
+  await frame()
+  await frame()
+  expect(error).toHaveBeenCalledTimes(1)
+  expect(context).not.toHaveBeenCalled()
+  expect(element.querySelector('canvas')!.hasAttribute('aria-label')).toBe(false)
+})
+
+test('reads the palette once, not per frame', async () => {
+  const spy = vi.spyOn(window, 'getComputedStyle')
+  const element = timeline()
+  const model = new TimelineModel({ timeOrigin: 0 })
+  model.marker('cam-1', 'high', performance.now(), 'SUBSCRIBE')
+  element.model = model
+  await frame()
+  await frame()
+  await frame()
+  expect(spy).toHaveBeenCalledTimes(1)
+})
+
+test('the aria-label names the window and the lane count, and is set only when the count changes', async () => {
+  const element = timeline()
+  const canvas = element.querySelector('canvas')!
+  const set = vi.spyOn(canvas, 'setAttribute')
+  const model = new TimelineModel({ timeOrigin: 0 })
+  model.marker('cam-1', 'high', performance.now(), 'SUBSCRIBE')
+  element.model = model
+  await frame()
+  await frame()
+  await frame()
+  expect(canvas.getAttribute('aria-label')).toBe(
+    `Data timeline of the last ${TIMELINE_WINDOW_MS / 1000} seconds, 1 lanes`,
+  )
+  expect(set.mock.calls.filter(([name]) => name === 'aria-label')).toHaveLength(1)
+})
+
+test("a click on a lane's bar row hits that lane, not the first one", async () => {
+  const element = document.createElement('multiview-timeline')
+  element.style.fontSize = '10px'
+  document.body.append(element)
+  const model = new TimelineModel({ timeOrigin: 0 })
+  const at = performance.now()
+  model.marker('cam-1', 'high', at, 'SUBSCRIBE')
+  model.marker('cam-2', 'high', at, 'SUBSCRIBE')
+  element.model = model
+  await frame()
+  const canvas = element.querySelector('canvas')!
+  const seen: (string | undefined)[] = []
+  element.addEventListener('hoversource', (event) =>
+    seen.push((event as CustomEvent<{ sourceId?: string }>).detail.sourceId),
+  )
+  // happy-dom has no layout: the host is 0 high, so a lane is the font-sized minimum, 2.6 em
+  const { barTop } = laneLayout(0, 26)
+  const second = laneLayout(26, 26)
+  canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: barTop }))
+  canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: second.barTop }))
+  expect(seen).toEqual(['cam-1', 'cam-2'])
+})
+
 const stub = (tokens: Record<string, string>, fontFamily = '') => ({
   getPropertyValue: (name: string) => tokens[name] ?? '',
   fontFamily,
 })
 
 test('readPalette passes CSS colour tokens through unchanged, oklch included', () => {
-  const palette = readPalette(
-    stub({ '--rendition-high': ' oklch(62.3% 0.214 259.815) ', '--text': 'oklch(92.2% 0 none)' }, 'ui-monospace'),
-  )
-  expect(palette.high).toBe('oklch(62.3% 0.214 259.815)')
-  expect(palette.text).toBe('oklch(92.2% 0 none)')
-  expect(palette.font).toBe('ui-monospace')
+  const palette = readPalette(stub({ ...TOKENS, '--rendition-high': ' oklch(62.3% 0.214 259.815) ' }, 'ui-monospace'))
+  expect(palette?.high).toBe('oklch(62.3% 0.214 259.815)')
+  expect(palette?.text).toBe('oklch(92.2% 0 none)')
+  expect(palette?.font).toBe('ui-monospace')
 })
 
-test('readPalette falls back to the Tailwind 4.3.5 values when a token is not set', () => {
-  expect(readPalette(stub({}))).toEqual({
-    text: 'oklch(92.2% 0 none)',
-    muted: 'oklch(70.8% 0 none)',
-    hairline: 'oklch(26.9% 0 none)',
-    high: 'oklch(62.3% 0.214 259.815)',
-    mid: 'oklch(82.8% 0.111 230.318)',
-    low: 'oklch(72.3% 0.219 149.579)',
-    delay: 'oklch(76.9% 0.188 70.08)',
-    delayHigh: 'oklch(63.7% 0.237 25.331)',
-    highlight: 'oklch(75% 0.183 55.934)',
-    font: 'monospace',
-  })
+test('readPalette gives undefined when a token or the font is missing', () => {
+  const tokens = {
+    '--text': 'white',
+    '--muted': 'grey',
+    '--hairline': 'black',
+    '--rendition-high': 'blue',
+    '--rendition-mid': 'cyan',
+    '--rendition-low': 'green',
+    '--delay': 'orange',
+    '--delay-high': 'red',
+    '--highlight': 'gold',
+  }
+  expect(readPalette(stub(tokens, 'monospace'))).toBeDefined()
+  expect(readPalette(stub(tokens))).toBeUndefined()
+  expect(readPalette(stub({ ...tokens, '--delay': '  ' }, 'monospace'))).toBeUndefined()
+  expect(readPalette(stub({}, 'monospace'))).toBeUndefined()
+})
+
+test('laneLayout puts the bar row in the upper part of the lane and the hit rows over it', () => {
+  const layout = laneLayout(100, 40)
+  expect(layout.barTop).toBeCloseTo(104)
+  expect(layout.barHeight).toBeCloseTo(10.4)
+  expect(layout.markerTop).toBe(102)
+  expect(layout.hitTop).toBe(100)
+  expect(layout.hitBottom).toBeCloseTo(116)
+  expect(layout.hitTop).toBeLessThanOrEqual(layout.barTop)
+  expect(layout.hitBottom).toBeGreaterThanOrEqual(layout.barTop + layout.barHeight)
 })
 
 interface Fill {
