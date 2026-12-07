@@ -17,7 +17,7 @@
 import type { MOQtailPlayer } from 'moqtail/player'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { NO_SESSIONS, renderFacts, sessionsText } from '../shell/facts'
-import { EMPTY_TEXT, MultiviewApp } from './app'
+import { EMPTY_TEXT, MultiviewApp, offerText } from './app'
 import { type WatchSettings, WatchPage } from './page'
 import { SourceView } from './source_view'
 import { FakeClient } from './testing'
@@ -49,6 +49,8 @@ function settings(overrides: Partial<WatchSettings> = {}) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+    // No relay in tests: the discovery session never opens unless a test gives one
+    openDiscovery: () => new Promise(() => {}),
     ...overrides,
   }
   const fire = (channel: string) => listeners.forEach((listener) => listener(channel))
@@ -133,6 +135,28 @@ test('mount builds the stage and the panels and sets the bar; unmount empties ro
   await page.unmount()
   expect(root.childNodes).toHaveLength(0)
   expect(facts.textContent).toContain('SWITCH_FROM')
+})
+
+test('a share link (session only) discovers on the relay and offers each channel by "+"', async () => {
+  const { root, facts, header } = rig()
+  const discovery = new FakeClient()
+  const openDiscovery = vi.fn(() => Promise.resolve(discovery))
+  const page = new WatchPage(settings({ search: '?session=7b20e4d1', openDiscovery }).value)
+  page.mount(root, header)
+  await settle()
+  expect(openDiscovery).toHaveBeenCalledWith('moqt://127.0.0.1:4433')
+  expect(discovery.namespacePrefixes).toEqual(['/multiview/7b20e4d1'])
+
+  discovery.announce('multiview/7b20e4d1', 'news')
+  expect(labels(root)).toEqual([])
+  expect(root.querySelector('.empty-text')?.textContent).toBe(offerText(1))
+  expect(root.querySelector('.add-option')?.textContent).toBe('news')
+  const sessions = facts.querySelector('.sessions')!
+  expect(sessions.textContent).toBe('1 WebTransport session')
+  expect(sessions.classList.contains('ok')).toBe(true)
+
+  await page.unmount()
+  expect(discovery.disconnectCount).toBe(1)
 })
 
 test('before any count, the bar shows 0 WebTransport sessions, not marked', async () => {

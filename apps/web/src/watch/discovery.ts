@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-import type { ClientEvents } from 'moqtail/client'
+import { type ClientEvents, MOQtailClient } from 'moqtail/client'
 import type { Tuple } from 'moqtail/model'
 import { Emitter, logger } from 'moqtail/util'
+import type { WireLogClient } from './wire_log_feed'
 
 const LOG = 'viewer/discovery'
 
@@ -26,6 +27,9 @@ export interface DirectoryClient {
   off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
   subscribeNamespace(prefix: Tuple): Promise<{ response: { kind: string }; cancel(): Promise<void> }>
 }
+
+/** A session of the viewer's own for discovery: what the directory and the feeds use, and its end. */
+export type DiscoveryClient = DirectoryClient & WireLogClient & { disconnect(reason?: unknown): Promise<void> }
 
 type NamespaceSubscription = Awaited<ReturnType<DirectoryClient['subscribeNamespace']>>
 
@@ -126,4 +130,15 @@ export class SourceDirectory extends Emitter<{ change: (sources: readonly string
   #emitChange(): void {
     this.emit('change', this.sources)
   }
+}
+
+/**
+ * A session on `url` for discovery only, set up: the viewer's SUBSCRIBE_NAMESPACE before a view's
+ * player holds the shared client (MOQtail finding #31). The options are those the players' client
+ * gets, since the viewer passes none.
+ */
+export async function openDiscovery(url: string): Promise<DiscoveryClient> {
+  const client = new MOQtailClient({ url })
+  await client.init()
+  return client
 }

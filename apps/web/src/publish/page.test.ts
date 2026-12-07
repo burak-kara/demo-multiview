@@ -109,7 +109,7 @@ test('the share row waits for a live stream; Copy writes the share link', async 
   expect(open.disabled).toBe(true)
 
   goLive(service, worker)
-  const link = `${location.origin}/?session=3f9a1c02&sources=news`
+  const link = `${location.origin}/?session=3f9a1c02`
   expect(root.querySelector('.share-url')?.textContent).toBe(link)
   expect(copy.disabled).toBe(false)
   copy.click()
@@ -258,6 +258,8 @@ const sharedWatch = (): WatchSettings => ({
   hasLiveStream: () => true,
   watchMine: () => {},
   onLive: () => () => {},
+  // No relay in tests: the discovery session never opens
+  openDiscovery: () => new Promise(() => {}),
 })
 
 /** The bar's items in order, by class, and whether it holds a button. */

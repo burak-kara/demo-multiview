@@ -38,6 +38,18 @@ export class FakeClient extends Emitter<ClientEvents> {
   serverSetup?: Setup
   /** The answer to SUBSCRIBE_NAMESPACE; REQUEST_OK when unset. */
   namespaceReply?: 'requestOk' | 'requestError'
+  /** How many times the session was closed. */
+  disconnectCount = 0
+
+  disconnect(): Promise<void> {
+    this.disconnectCount += 1
+    return Promise.resolve()
+  }
+
+  /** The session ends by itself (the relay closed it). */
+  terminate(): void {
+    this.emit('sessionterminated', 'closed by the relay')
+  }
 
   subscribeNamespace(prefix: Tuple): Promise<{ response: { kind: string }; cancel(): Promise<void> }> {
     this.namespacePrefixes.push(prefix.toUtf8Path())

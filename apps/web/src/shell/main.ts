@@ -17,6 +17,7 @@
 import { captureCamera, captureScreen, videoFrames } from '../publish/capture'
 import { PublishPage } from '../publish/page'
 import { PublishService } from '../publish/service'
+import { openDiscovery } from '../watch/discovery'
 import { WatchPage } from '../watch/page'
 import { renderFacts } from './facts'
 import { Router } from './router'
@@ -48,6 +49,7 @@ const router = new Router(
         onLive: (listener) => service.onLive(listener),
         hasLiveStream: () => service.liveChannels().length > 0,
         watchMine,
+        openDiscovery,
       }),
     publish: () => new PublishPage(service),
   },

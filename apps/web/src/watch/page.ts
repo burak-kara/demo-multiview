@@ -15,14 +15,14 @@
  */
 
 import { Tuple } from 'moqtail/model'
-import { formatMsfUrl } from 'moqtail/player'
+import { formatMsfUrl, parseMsfUrl } from 'moqtail/player'
 import { logger } from 'moqtail/util'
 import { type HeaderFacts, NO_SESSIONS } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { sessionPrefix, watchSession } from '../shell/session'
 import { EMPTY_TEXT, MultiviewApp } from './app'
 import { parseViewerConfig } from './config'
-import { SourceDirectory } from './discovery'
+import { type DiscoveryClient, SourceDirectory } from './discovery'
 import './elements/mv_player'
 import './elements/mv_timeline'
 import './elements/mv_wire_log'
@@ -71,6 +71,8 @@ export interface WatchSettings {
   hasLiveStream: () => boolean
   /** Shows the own session instead of the shared one (the `Watch mine` button). */
   watchMine: () => void
+  /** Opens a discovery session on the relay URL it is given (`openDiscovery`; tests give a fake). */
+  openDiscovery: (url: string) => Promise<DiscoveryClient>
 }
 
 /**
@@ -78,13 +80,15 @@ export interface WatchSettings {
  * and starts a {@link MultiviewApp} on the session of `watchSession`: a valid `?session=`, else
  * the page's own. The bar names that session (`Your session` or `Shared session`); on a shared
  * session, while the page has a live stream, `Watch mine` calls `watchMine`. The session count
- * is {@link NO_SESSIONS} until the app reports one ({@link sessionStatus}). The viewer discovers
- * sources only once a view plays (MOQtail finding #31), so on the own session without `?sources=`
- * it starts with the live channels, and while it shows no view it adds each channel that goes
- * live. On the own session it admits only the live channels: the relay can still announce a
- * channel that stopped (MOQtail finding #34), and a channel that goes live after its NAMESPACE
- * came is admitted then. `unmount` stops writing to the bar, stops the app (its views' players
- * leave the shared client, which then closes the session) and empties the page slot.
+ * is {@link NO_SESSIONS} until the app reports one ({@link sessionStatus}). While no view is
+ * shown, the app discovers sources on a session of its own (`openDiscovery`) on the players'
+ * relay URL. A shared session without `?sources=` (a share link) shows no view at first: "+"
+ * offers each announced channel. On the own session without `?sources=` it starts with the live
+ * channels, and while it shows no view it adds each channel that goes live. On the own session it
+ * admits only the live channels: the relay can still announce a channel that stopped (MOQtail
+ * finding #34), and a channel that goes live after its NAMESPACE came is admitted then. `unmount`
+ * stops writing to the bar, stops the app (its views' players leave the shared client, which then
+ * closes the session; the discovery session closes too) and empties the page slot.
  */
 export class WatchPage implements Page {
   readonly #settings: WatchSettings
@@ -129,8 +133,10 @@ export class WatchPage implements Page {
     const prefix = sessionPrefix(session.id)
     const linked = parseViewerConfig(search).sources
     const sources = session.own && linked.length === 0 ? [...this.#settings.liveChannels()] : linked
+    // The URL the players' shared client dials, so discovery uses the same relay
+    const origin = parseMsfUrl(formatMsfUrl(relayUrl, Tuple.fromUtf8Path(prefix), 'catalog')).url
     const app = new MultiviewApp(
-      { sources, prefix },
+      { sources, prefix, announced: session.own || linked.length > 0 ? 'join' : 'offer' },
       {
         player,
         directory: new SourceDirectory(Tuple.fromUtf8Path(prefix)),
@@ -145,6 +151,7 @@ export class WatchPage implements Page {
           return new SourceView(sourceId, formatMsfUrl(relayUrl, namespace, 'catalog'), namespace)
         },
         now: () => performance.now(),
+        connect: () => this.#settings.openDiscovery(origin),
         ...(session.own && { admit: (sourceId: string) => this.#settings.liveChannels().includes(sourceId) }),
       },
     )

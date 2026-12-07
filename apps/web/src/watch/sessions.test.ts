@@ -22,6 +22,10 @@ test('no view is no connection: 0 WebTransport sessions, not marked', () => {
   expect(sessionStatus(0, 0, true)).toEqual({ text: '0 WebTransport sessions', state: 'idle' })
 })
 
+test('the discovery session alone, with no view, is one session: ok', () => {
+  expect(sessionStatus(1, 0, false)).toEqual({ text: '1 WebTransport session', state: 'ok' })
+})
+
 test('no client yet is neutral: the viewer is still connecting', () => {
   expect(sessionStatus(0, 2, false)).toEqual({ text: 'connecting…', state: 'connecting' })
 })

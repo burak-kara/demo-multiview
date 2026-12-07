@@ -17,7 +17,7 @@
 import { Tuple } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 import type { ViewerConfig } from './config'
-import type { DirectoryClient, SourceDirectory } from './discovery'
+import type { DirectoryClient, DiscoveryClient, SourceDirectory } from './discovery'
 import type { MvPlayer } from './elements/mv_player'
 import type { MvTimeline } from './elements/mv_timeline'
 import type { MvView } from './elements/mv_view'
@@ -36,8 +36,17 @@ const LOG = 'viewer/app'
 /** What the empty player says: no view is shown and no source is announced. */
 export const EMPTY_TEXT = 'No stream in this session yet. Start one on the Publish tab, or open a share link.'
 
-/** What the app needs of the page's config: a viewer with a session, so a prefix. */
-export type AppConfig = Pick<ViewerConfig, 'sources'> & { prefix: string }
+/** What the empty player says when no view is shown and `count` sources are announced. */
+export function offerText(count: number): string {
+  return `${count} ${count === 1 ? 'channel' : 'channels'} in this session. Add one with + on the player bar.`
+}
+
+/**
+ * What the app needs of the page's config: a viewer with a session, so a prefix, and what an
+ * announced source does: it joins until the user changes the layout (`join`, the default), or it
+ * is only offered by "+" (`offer`).
+ */
+export type AppConfig = Pick<ViewerConfig, 'sources'> & { prefix: string; announced?: 'join' | 'offer' }
 
 /** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
 export interface ClientSource {
@@ -86,6 +95,12 @@ export interface AppDeps {
    * {@link MultiviewApp.recheck} when its answer may have changed.
    */
   admit?(sourceId: string): boolean
+  /**
+   * Opens a session of the app's own on the relay, for SUBSCRIBE_NAMESPACE while no view holds the
+   * players' shared client (MOQtail finding #31). Without it, the app discovers sources only once
+   * a view plays.
+   */
+  connect?(): Promise<DiscoveryClient>
 }
 
 /** A rendition switch that a resize started, until its first frame. */
@@ -107,18 +122,25 @@ const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladde
  *   restored layout counts as the user's (touched). Only the user's layouts are saved.
  * - The directory follows the shared client: SUBSCRIBE_NAMESPACE on its first instance and again
  *   on each new one (a reconnect).
+ * - While no view is shown, the app opens a discovery session of its own (`connect`), and the
+ *   directory and both feeds follow it. When a view's player brings the shared client, they move
+ *   to it and the discovery session closes. Removing the last view opens a new one.
  * - Once the user has changed the layout, a source announced later still takes its saved place
  *   (it may cover other views; no view moves); a source without one is offered by "+".
  * - Until the user first adds, removes, moves or resizes a view, every announced source joins (up
  *   to six) and the preset is applied again, linked sources first, then the others by id; after
- *   that, new sources are only offered by "+".
+ *   that, new sources are only offered by "+". With `announced: 'offer'`, no announced source
+ *   joins: "+" offers each one.
+ * - With no view, the player shows how many sources "+" offers ({@link offerText}), else
+ *   {@link EMPTY_TEXT}.
  * - A shown source whose namespace ends (NAMESPACE_DONE) stays, marked "publisher left".
  * - Only the sources that `admit` accepts count as announced: the others neither join nor are
  *   offered by "+".
  * - The data timeline follows the shared client too (attached once per instance). Each lane is
  *   described with the rank and tier of its rendition (every track of the ladder).
  * - The wire log follows the shared client too. A subscription it sees end also ends its lane.
- * - The header gets the number of distinct clients among the views' players (expected 1).
+ * - The header gets the number of distinct clients among the views' players and the discovery
+ *   session (expected 1).
  * - Linking: hovering or selecting a view highlights its source in the timeline and the wire log;
  *   hovering a lane or a log row highlights its view and the source in the other panel. Pausing
  *   the wire log pauses the timeline.
@@ -147,6 +169,8 @@ export class MultiviewApp {
   /** The admitted sources of `#discovered`. */
   #announced: readonly string[] = []
   #client: DirectoryClient | undefined
+  /** The discovery session from its open to its end; `client` once it is set up. */
+  #discovery: { client?: DiscoveryClient } | undefined
   #touched = false
   #errorShown = false
   #started = false
@@ -192,6 +216,7 @@ export class MultiviewApp {
     if (restored) this.#touched = true
     this.#place(restored ?? preset(ids))
     this.#updateAvailable()
+    this.#discover()
     await Promise.all(runs)
   }
 
@@ -237,10 +262,11 @@ export class MultiviewApp {
     this.#place(layout)
     this.#save()
     void view.destroy()
+    this.#discover()
     this.#showSessions()
     this.#updateAvailable()
     this.#showError()
-    if (this.#views.size === 0 && this.#announced.length === 0) this.#deps.player.setEmpty(EMPTY_TEXT)
+    this.#showEmpty()
   }
 
   /**
@@ -278,8 +304,8 @@ export class MultiviewApp {
 
   /**
    * Stops for good: removes every listener the app added, detaches the directory and both feeds,
-   * and destroys every view, also those still starting. Resolves once they are destroyed. Calls
-   * after the first return the same promise.
+   * closes the discovery session and destroys every view, also those still starting. Resolves once
+   * they are destroyed and the session is closed. Calls after the first return the same promise.
    */
   stop(): Promise<void> {
     this.#stopping ??= this.#stop()
@@ -297,8 +323,14 @@ export class MultiviewApp {
     this.#feed.detach()
     this.#wireFeed.detach()
     this.#client = undefined
+    const discovery = this.#discovery?.client
+    this.#discovery = undefined
     // The pending `start` runs are not awaited: a view still starting may never settle
-    await Promise.all([directory.detach(), ...views.map((view) => view.destroy())])
+    await Promise.all([
+      directory.detach(),
+      ...views.map((view) => view.destroy()),
+      ...(discovery ? [close(discovery)] : []),
+    ])
   }
 
   #listen(): void {
@@ -436,20 +468,74 @@ export class MultiviewApp {
     this.#unbind.delete(view)
   }
 
-  readonly #onClient = (client: DirectoryClient & FeedClient): void => {
+  /**
+   * Follows `client` with the directory and both feeds: the discovery session's, or the players'
+   * shared one. The shared client ends the discovery session, which closes once the directory has
+   * left it.
+   */
+  readonly #onClient = (client: DirectoryClient & WireLogClient): void => {
     if (this.#stopping) return
+    const discovery = this.#discovery
+    const replaced = discovery !== undefined && client !== discovery.client
+    if (replaced) this.#discovery = undefined
     this.#showSessions()
     // Every player emits the same shared instance: only a new one (a reconnect) is attached
-    if (client === this.#client) return
+    if (client === this.#client) {
+      if (replaced && discovery.client) void close(discovery.client)
+      return
+    }
     this.#client = client
     this.#feed.attach(client)
     this.#wireFeed.attach(client)
     // The directory lists the new client's namespaces from empty; that is no NAMESPACE_DONE
     this.#discovered = []
     this.#announced = []
-    this.#deps.directory
+    const attached = this.#deps.directory
       .attach(client)
       .catch((error: unknown) => logger.warn(LOG, 'SUBSCRIBE_NAMESPACE was not sent', error))
+    if (replaced && discovery.client) {
+      const left = discovery.client
+      void attached.then(() => close(left))
+    }
+  }
+
+  /**
+   * Opens the discovery session when no view is shown and none is open. A session that sets up
+   * after it was ended is closed at once; one that ends by itself is dropped (no retry).
+   */
+  #discover(): void {
+    const { connect } = this.#deps
+    if (!connect || this.#stopping || this.#views.size > 0 || this.#discovery) return
+    const discovery: { client?: DiscoveryClient } = {}
+    this.#discovery = discovery
+    void this.#openDiscovery(connect, discovery)
+  }
+
+  async #openDiscovery(
+    connect: () => Promise<DiscoveryClient>,
+    discovery: { client?: DiscoveryClient },
+  ): Promise<void> {
+    let client: DiscoveryClient
+    try {
+      client = await connect()
+    } catch (error) {
+      logger.warn(LOG, 'the discovery session did not open', error)
+      if (this.#discovery === discovery) this.#discovery = undefined
+      this.#showSessions()
+      return
+    }
+    if (this.#discovery !== discovery) {
+      await close(client)
+      return
+    }
+    discovery.client = client
+    client.on('sessionterminated', (reason) => {
+      if (this.#discovery !== discovery) return
+      logger.warn(LOG, 'the discovery session ended', reason)
+      this.#discovery = undefined
+      this.#showSessions()
+    })
+    this.#onClient(client)
   }
 
   readonly #onDirectory = (sources: readonly string[]): void => {
@@ -460,6 +546,16 @@ export class MultiviewApp {
     for (const [sourceId, view] of this.#views) {
       if (previous.has(sourceId) && !this.#announced.includes(sourceId)) view.markLeft()
     }
+    if (this.#config.announced !== 'offer' && this.#join(previous)) return
+    this.#updateAvailable()
+    this.#showEmpty()
+  }
+
+  /**
+   * Shows the announced sources that join: once the layout is touched, those that return to a
+   * saved place; before, every one (up to six), in the preset. True when it applied the preset.
+   */
+  #join(previous: ReadonlySet<string>): boolean {
     if (this.#touched) {
       // A source that returns takes its saved place, even over other views; no view moves
       for (const id of this.#announced) {
@@ -476,10 +572,17 @@ export class MultiviewApp {
       if (joining.length > 0) {
         for (const id of joining) void this.#show(id)
         this.#applyPreset()
-        return
+        return true
       }
     }
-    this.#updateAvailable()
+    return false
+  }
+
+  /** With no view: how many sources "+" offers ({@link offerText}), else {@link EMPTY_TEXT}. */
+  #showEmpty(): void {
+    if (this.#views.size > 0) return
+    const count = this.#announced.length
+    this.#deps.player.setEmpty(count === 0 ? EMPTY_TEXT : offerText(count))
   }
 
   /** Records the rank and tier of every track of the view's ladder and describes its lanes. */
@@ -517,13 +620,18 @@ export class MultiviewApp {
     this.#deps.wireLog.highlight(sourceId)
   }
 
-  /** Tells the header how many distinct clients the shown views' players hold (none are not counted). */
+  /**
+   * Tells the header how many distinct clients the shown views' players and the discovery session
+   * hold (none are not counted).
+   */
   #showSessions(): void {
     const clients = new Set<object>()
     for (const view of this.#views.values()) {
       const { client } = view.player
       if (client) clients.add(client)
     }
+    const discovery = this.#discovery?.client
+    if (discovery) clients.add(discovery)
     this.#deps.showSessions(clients.size, this.#views.size)
   }
 
@@ -612,5 +720,14 @@ export class MultiviewApp {
   #updateAvailable(): void {
     const ids = this.#announced.filter((id) => !this.#views.has(id))
     this.#deps.player.setAvailable(ids, this.#views.size >= MAX_VIEWS)
+  }
+}
+
+/** Closes a discovery session; a failure is logged. */
+async function close(client: DiscoveryClient): Promise<void> {
+  try {
+    await client.disconnect()
+  } catch (error) {
+    logger.warn(LOG, 'the discovery session did not close', error)
   }
 }
