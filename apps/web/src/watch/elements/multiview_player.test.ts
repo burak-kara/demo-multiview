@@ -14,16 +14,24 @@
  * limitations under the License.
  */
 
+import { logger } from 'moqtail/util'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { CHANNEL_HINTS } from '../../shell/channels'
 import { COLUMNS, MAX_VIEWS, type Rect, ROWS } from '../grid'
-import { installPopoverShim } from '../testing'
+import { installPopoverShim, MOTION_TOKENS } from '../testing'
 import './multiview_view'
 import type { MultiviewView } from './multiview_view'
 import { MultiviewPlayer } from './multiview_player'
 
-function player(): MultiviewPlayer {
+type Tokens = Readonly<Record<string, string>>
+
+/**
+ * A connected player, with `tokens` set on it before it connects, when it reads them (happy-dom
+ * loads no stylesheet and inherits no custom property).
+ */
+function player(tokens: Tokens = MOTION_TOKENS): MultiviewPlayer {
   const element = document.createElement('multiview-player')
+  for (const [name, value] of Object.entries(tokens)) element.style.setProperty(name, value)
   document.body.append(element)
   return element
 }
@@ -87,6 +95,7 @@ test('overlays follow the views layer in DOM order', () => {
   expect([...element.children].map((child) => child.className || child.localName)).toEqual([
     'views',
     'outline',
+    'backdrop',
     'empty',
     'error',
     'controls',
@@ -366,8 +375,13 @@ test('keys 1 to MAX_VIEWS select', () => {
   expect(controls.hasAttribute('controls-idle')).toBe(true)
 })
 
-function pair(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView; lay: (a: Rect, b: Rect) => void } {
-  const element = player()
+function pair(tokens: Tokens = MOTION_TOKENS): {
+  element: MultiviewPlayer
+  a: MultiviewView
+  b: MultiviewView
+  lay: (a: Rect, b: Rect) => void
+} {
+  const element = player(tokens)
   const a = view('cam-1')
   const b = view('cam-2')
   element.addView(a, 'cam-1')
@@ -533,8 +547,8 @@ const mask = (element: HTMLElement): string[] =>
 const NO_MASK = ['', '', '', '', '']
 
 /** cam-1 is an 8×4 view; cam-2, a 4×2 in its top right, is on top of it. */
-function covered(): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView } {
-  const { element, a, b, lay } = pair()
+function covered(tokens: Tokens = MOTION_TOKENS): { element: MultiviewPlayer; a: MultiviewView; b: MultiviewView } {
+  const { element, a, b, lay } = pair(tokens)
   lay({ x: 0, y: 0, w: 8, h: 4 }, { x: 4, y: 0, w: 4, h: 2 })
   return { element, a, b }
 }
@@ -559,44 +573,36 @@ test('raising a covered view runs one reveal and clears the mask after it', () =
   expect(mask(a)).toEqual(NO_MASK)
 })
 
-/** Sets `--glide` and `--ease-out` on `:root` for one test; `undefined` removes one. */
-function setMotionTokens(glide: string | undefined, easeOut: string | undefined): void {
-  const root = document.documentElement.style
-  const before = [root.getPropertyValue('--glide'), root.getPropertyValue('--ease-out')]
-  const apply = (name: string, value: string | undefined): void => {
-    if (value === undefined) root.removeProperty(name)
-    else root.setProperty(name, value)
-  }
-  apply('--glide', glide)
-  apply('--ease-out', easeOut)
-  onTestFinished(() => {
-    apply('--glide', before[0])
-    apply('--ease-out', before[1])
-  })
-}
-
 test('the reveal uses the --glide duration and the --ease-out curve', () => {
-  setMotionTokens('0.25s', 'ease-in')
-  const { a } = covered()
+  const { a } = covered({ '--glide': '0.25s', '--ease-out': 'ease-in' })
   pointer(a, 'pointerdown', 10, 10)
   expect(animations.map((animation) => animation.options)).toEqual([{ duration: 250, easing: 'ease-in' }])
 })
 
 test('the player reads the motion tokens once, when it connects', () => {
-  setMotionTokens('0.25s', 'ease-in')
-  const { a } = covered()
-  setMotionTokens('0.5s', 'linear')
+  const { element, a } = covered({ '--glide': '0.25s', '--ease-out': 'ease-in' })
+  element.style.setProperty('--glide', '0.5s')
+  element.style.setProperty('--ease-out', 'linear')
   pointer(a, 'pointerdown', 10, 10)
   expect(animations.map((animation) => animation.options)).toEqual([{ duration: 250, easing: 'ease-in' }])
 })
 
-test('the player fails to connect when --glide or --ease-out is missing or invalid', () => {
-  setMotionTokens(undefined, 'ease-in')
-  expect(() => player()).toThrow(/CSS time/)
-  setMotionTokens('180', 'ease-in')
-  expect(() => player()).toThrow(/CSS time/)
-  setMotionTokens('0.18s', undefined)
-  expect(() => player()).toThrow(/--ease-out/)
+test.each([
+  ['--glide is missing', { '--ease-out': 'ease-in' }],
+  ['--glide is not a CSS time', { '--glide': '180', '--ease-out': 'ease-in' }],
+  ['--ease-out is missing', { '--glide': '0.18s' }],
+])('when %s, the player connects, logs once and raises views with no reveal', (_, tokens) => {
+  const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined)
+  const { element, a, b } = covered(tokens)
+  expect(element.querySelector('.views')?.children).toHaveLength(2)
+  expect(element.querySelector('.controls')).not.toBeNull()
+  expect(error).toHaveBeenCalledOnce()
+  expect(error.mock.calls[0]?.[0]).toBe('MultiviewPlayer')
+  pointer(a, 'pointerdown', 10, 10)
+  expect([a.style.zIndex, b.style.zIndex]).toEqual(['2', '1'])
+  expect(animations).toEqual([])
+  expect(mask(a)).toEqual(NO_MASK)
+  expect(error).toHaveBeenCalledOnce()
 })
 
 test('raising an uncovered view runs no reveal', () => {

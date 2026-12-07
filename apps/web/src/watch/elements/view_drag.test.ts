@@ -14,13 +14,16 @@
  * limitations under the License.
  */
 
-import { expect, test } from 'vitest'
+import { beforeAll, expect, test } from 'vitest'
 import type { Rect } from '../grid'
+import { installMotionTokens } from '../testing'
 import './multiview_view'
 import type { MultiviewView } from './multiview_view'
 import type { MultiviewPlayer } from './multiview_player'
 import './multiview_player'
 import { ViewDragController } from './view_drag'
+
+beforeAll(installMotionTokens)
 
 function player(): MultiviewPlayer {
   const element = document.createElement('multiview-player')

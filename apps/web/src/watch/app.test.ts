@@ -15,7 +15,7 @@
  */
 
 import { Tuple } from 'moqtail/model'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { EMPTY_TEXT, MultiviewApp, offerText, type AppConfig, type ViewHandle } from './app'
 import { type DiscoveryClient, SourceDirectory } from './discovery'
 import type { MultiviewPlayer } from './elements/multiview_player'
@@ -25,7 +25,7 @@ import { preset, type Rect } from './grid'
 import { layoutKey } from './layout_store'
 import type { Choice } from './ladder'
 import type { SourceView } from './source_view'
-import { cameraTuple, FakeClient, FakeView } from './testing'
+import { cameraTuple, FakeClient, FakeView, installMotionTokens } from './testing'
 import { TimelineModel } from './timeline_model'
 import './elements/multiview_timeline'
 import './elements/multiview_wire_log'
@@ -122,6 +122,8 @@ const settleRequests = async (): Promise<void> => {
 }
 
 const ids = (player: MultiviewPlayer) => [...player.querySelectorAll('multiview-view')].map((v) => v.label)
+
+beforeAll(installMotionTokens)
 
 beforeEach(() => {
   localStorage.clear()

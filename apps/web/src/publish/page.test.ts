@@ -14,10 +14,11 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { NO_SESSIONS, renderFacts, sessionsText } from '../shell/facts'
 import { DEFAULT_RELAY } from '../shell/session'
 import { type WatchSettings, WatchPage } from '../watch/page'
+import { installMotionTokens } from '../watch/testing'
 import { MAX_STREAMS } from './config'
 import { PublishPage } from './page'
 import type { FromWorker, ToWorker } from './protocol'
@@ -68,6 +69,8 @@ function goLive(service: PublishService, worker: FakeWorker): void {
   service.start(first!.id)
   worker.reply({ type: 'live', id: first!.id })
 }
+
+beforeAll(installMotionTokens)
 
 beforeEach(() => {
   document.body.replaceChildren()

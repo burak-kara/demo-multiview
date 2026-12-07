@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { installPopoverShim } from '../testing'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { installMotionTokens, installPopoverShim } from '../testing'
 import { MultiviewControls } from './multiview_controls'
 import type { MultiviewPlayer } from './multiview_player'
 import './multiview_player'
@@ -62,6 +62,8 @@ test('the + menu hides at six views', () => {
 // The "+ view" menu is a popover menu (the Modern Web Guidance `menu` guide); happy-dom has no
 // Popover API nor invoker commands, so a stand-in models them.
 let removePopoverShim: (() => void) | undefined
+
+beforeAll(installMotionTokens)
 
 beforeEach(() => {
   removePopoverShim = installPopoverShim()

@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import { logger } from 'moqtail/util'
 import { acceptHintOnTab, pickChannelHint } from '../../shell/channels'
 import { cssTime } from '../../shell/css_time'
 import {
@@ -34,6 +35,8 @@ import './multiview_controls'
 import type { MultiviewView } from './multiview_view'
 import { type ViewHit, ViewDragController } from './view_drag'
 
+const LOG = 'MultiviewPlayer'
+
 const ARROWS: ReadonlySet<string> = new Set<ArrowKey>(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
 
 const isArrow = (key: string): key is ArrowKey => ARROWS.has(key)
@@ -48,12 +51,24 @@ const isRemoveKey = (key: string): boolean => key === 'Delete' || key === 'Backs
 /** The keys the player handles; each one shows the control bar (Tab does too, see `MultiviewControls`). */
 const isHandledKey = (key: string): boolean => isSelectKey(key) || isRemoveKey(key) || key === 'Escape' || isArrow(key)
 
-/** The raise reveal: the motion of the view glide, the `--glide` and `--ease-out` tokens of styles.css. */
-function revealTiming(element: Element): KeyframeAnimationOptions {
+/**
+ * The raise reveal: the motion of the view glide, the `--glide` and `--ease-out` tokens of
+ * styles.css. A missing or invalid token is logged and gives `undefined`: the reveal is cosmetic,
+ * so the player then raises views with no reveal, as the timeline draws nothing without its palette.
+ */
+function revealTiming(element: Element): KeyframeAnimationOptions | undefined {
   const style = getComputedStyle(element)
   const easing = style.getPropertyValue('--ease-out').trim()
-  if (!easing) throw new Error('The custom property --ease-out is not set')
-  return { duration: cssTime(style.getPropertyValue('--glide')), easing }
+  if (!easing) {
+    logger.error(LOG, 'the custom property --ease-out is not set: views are raised with no reveal')
+    return undefined
+  }
+  try {
+    return { duration: cssTime(style.getPropertyValue('--glide')), easing }
+  } catch (error) {
+    logger.error(LOG, 'the custom property --glide is not a CSS time: views are raised with no reveal', error)
+    return undefined
+  }
 }
 
 const MASK_PROPERTIES = ['mask-image', 'mask-size', 'mask-position', 'mask-repeat', 'mask-composite'] as const
@@ -66,10 +81,9 @@ const clearMask = (element: HTMLElement): void => {
  * `<multiview-player>`: the player frame, in light DOM and unstyled. It holds one to six `<multiview-view>`
  * elements in a 12×6 grid (the player sets `--columns` and `--rows` on itself, from `grid.ts`; on the
  * views it sets the box (`--x --y --w --h`, in cells), `z-index` and the `bottom-row` attribute), the
- * control bar, and the empty and error
- * overlays. Views may overlap: the one raised last is on top (a press, a click or a key 1–6 raises it).
- * A view with a new or changed rect in `setLayout` is raised too; of those, the larger lies below the
- * smaller. `z-index` is the rank in that order, 1 to `MAX_VIEWS`.
+ * control bar, and the overlays. Views may overlap: the one raised last is on top (a press, a click
+ * or a key 1–6 raises it). A view with a new or changed rect in `setLayout` is raised too; of those,
+ * the larger lies below the smaller. `z-index` is the rank in that order, 1 to `MAX_VIEWS`.
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
  * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
@@ -80,10 +94,10 @@ const clearMask = (element: HTMLElement): void => {
  * into `layoutrequest`s.
  *
  * Children, in DOM order (so in stacking order): `views` (the isolated layer that holds the views),
- * `outline` (the drag preview), `empty`, `error` and `controls` (the `<multiview-controls>` bar,
- * documented there). Host attribute: `badges-hidden`, which the bar toggles. View
- * attribute: `bottom-row` (the view ends on the last grid row; the CSS lifts its resize handle above
- * the control bar).
+ * `outline` (the drag preview), `backdrop` (the shade under the control bar), `empty`, `error` and
+ * `controls` (the `<multiview-controls>` bar, documented there). Host attribute: `badges-hidden`,
+ * which the bar toggles. View attribute: `bottom-row` (the view ends on the last grid row; the CSS
+ * lifts its resize handle above the control bar).
  */
 export class MultiviewPlayer extends HTMLElement {
   readonly #views = new Map<string, { view: MultiviewView; onRemove: () => void }>()
@@ -96,13 +110,14 @@ export class MultiviewPlayer extends HTMLElement {
   readonly #reveals = new Map<string, Animation>()
   #selected: string | undefined
   #built = false
-  /** Read once, in `connectedCallback`. */
-  #revealTiming: KeyframeAnimationOptions = {}
+  /** Read once, in `connectedCallback`; `undefined` when a motion token is missing or invalid. */
+  #revealTiming: KeyframeAnimationOptions | undefined
 
   /** The views' own isolated layer: the overlays that follow it stack above the views by DOM order. */
   readonly #viewsLayer = element('div', 'views')
   readonly #controls = document.createElement('multiview-controls')
   readonly #outline = element('div', 'outline')
+  readonly #backdrop = element('div', 'backdrop')
   readonly #empty = element('div', 'empty')
   readonly #emptyText = element('p', 'empty-text')
   readonly #emptyField = element('input', 'source-name')
@@ -137,7 +152,7 @@ export class MultiviewPlayer extends HTMLElement {
       this.#built = true
       this.setAttribute('tabindex', '0')
       this.#build()
-      this.append(this.#viewsLayer, this.#outline, this.#empty, this.#error, this.#controls)
+      this.append(this.#viewsLayer, this.#outline, this.#backdrop, this.#empty, this.#error, this.#controls)
     }
   }
 
@@ -324,7 +339,8 @@ export class MultiviewPlayer extends HTMLElement {
   #reveal(sourceId: string, parts: readonly Rect[]): void {
     const view = this.#views.get(sourceId)?.view
     const rect = this.#layout.get(sourceId)
-    if (!view || !rect || parts.length === 0) return
+    const timing = this.#revealTiming
+    if (!view || !rect || !timing || parts.length === 0) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     this.#stopReveal(sourceId)
     const mask = revealMask(rect, parts)
@@ -333,7 +349,7 @@ export class MultiviewPlayer extends HTMLElement {
     view.style.setProperty('mask-position', mask.position)
     view.style.setProperty('mask-repeat', 'no-repeat')
     view.style.setProperty('mask-composite', mask.composite)
-    const animation = view.animate([{ '--reveal': 0 }, { '--reveal': 1 }], this.#revealTiming)
+    const animation = view.animate([{ '--reveal': 0 }, { '--reveal': 1 }], timing)
     this.#reveals.set(sourceId, animation)
     // The events come after the call that caused them: by then a new reveal may own the mask
     const end = (): void => {

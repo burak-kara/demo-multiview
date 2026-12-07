@@ -263,6 +263,25 @@ export class FakeView implements ViewHandle {
   }
 }
 
+/** The motion tokens of styles.css that a `<multiview-player>` reads when it connects. */
+export const MOTION_TOKENS: Readonly<Record<string, string>> = {
+  '--glide': '0.18s',
+  '--ease-out': 'cubic-bezier(0, 0, 0.2, 1)',
+}
+
+/**
+ * Gives each `<multiview-player>` the {@link MOTION_TOKENS}, as styles.css does: happy-dom loads no
+ * stylesheet and inherits no custom property, so the rule selects the player itself. Returns the
+ * function that removes the rule (`beforeAll(installMotionTokens)` removes it after the file).
+ */
+export function installMotionTokens(): () => void {
+  const declarations = Object.entries(MOTION_TOKENS).map(([name, value]) => `${name}: ${value};`)
+  const style = document.createElement('style')
+  style.textContent = `multiview-player { ${declarations.join(' ')} }`
+  document.head.append(style)
+  return () => style.remove()
+}
+
 /**
  * A stand-in for the browser parts of a popover menu that happy-dom lacks: `hidePopover()`,
  * `:popover-open`, the `toggle` event (fired at once; the browser queues it), the
