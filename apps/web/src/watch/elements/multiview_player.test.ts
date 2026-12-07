@@ -246,7 +246,7 @@ test('a view remove button reports a bubbling removerequest with the source id',
   expect(removals).toEqual([{ sourceId: 'cam-1' }])
 
   element.removeView('cam-1')
-  a.dispatchEvent(new Event('removerequest'))
+  a.dispatchEvent(new Event('viewremoverequest'))
   expect(removals).toHaveLength(1)
   expect(a.isConnected).toBe(false)
 })

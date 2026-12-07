@@ -166,7 +166,7 @@ export class MultiviewPlayer extends HTMLElement {
     if (this.#views.size >= MAX_VIEWS) throw new Error(`The player holds at most ${MAX_VIEWS} views`)
     if (this.#views.has(sourceId)) throw new Error(`The player already has a view for ${sourceId}`)
     const onRemove = (): void => this.#dispatch('removerequest', { sourceId })
-    view.addEventListener('removerequest', onRemove)
+    view.addEventListener('viewremoverequest', onRemove)
     this.#views.set(sourceId, { view, onRemove })
     this.#viewIds.set(view, sourceId)
     this.#viewsLayer.append(view)
@@ -178,7 +178,7 @@ export class MultiviewPlayer extends HTMLElement {
     const entry = this.#views.get(sourceId)
     if (!entry) return
     this.#stopReveal(sourceId)
-    entry.view.removeEventListener('removerequest', entry.onRemove)
+    entry.view.removeEventListener('viewremoverequest', entry.onRemove)
     entry.view.remove()
     this.#views.delete(sourceId)
     this.#viewIds.delete(entry.view)

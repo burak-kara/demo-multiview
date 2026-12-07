@@ -31,7 +31,7 @@ export function isViewState(value: string | null): value is ViewState {
  * `status` (text over the video) and `resize-handle`. `remove` is a button,
  * `aria-label="Remove <label>"`. Host attributes for the CSS: `state`, `selected`, `highlighted`.
  *
- * The remove button dispatches `removerequest` on the view. It does not bubble: the player that
+ * The remove button dispatches `viewremoverequest` on the view. It does not bubble: the player that
  * holds the view knows its source id and reports the request itself.
  *
  * The children exist from construction, so `canvas` can take a player's video before the view is
@@ -50,7 +50,7 @@ export class MultiviewView extends HTMLElement {
 
   constructor() {
     super()
-    this.#remove.addEventListener('click', () => this.dispatchEvent(new Event('removerequest')))
+    this.#remove.addEventListener('click', () => this.dispatchEvent(new Event('viewremoverequest')))
   }
 
   connectedCallback(): void {
@@ -145,6 +145,11 @@ export class MultiviewView extends HTMLElement {
 declare global {
   interface HTMLElementTagNameMap {
     'multiview-view': MultiviewView
+  }
+
+  /** The event of `<multiview-view>`: it does not bubble and has no payload. */
+  interface HTMLElementEventMap {
+    viewremoverequest: Event
   }
 }
 
