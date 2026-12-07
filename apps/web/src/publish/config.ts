@@ -70,6 +70,3 @@ export const ENCODER_ACCELERATION: HardwareAcceleration = 'prefer-software'
 
 /** The most streams one page publishes. */
 export const MAX_STREAMS = 6
-
-/** A valid channel name: it becomes the last element of the namespace, so it holds no `/`. */
-export const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/

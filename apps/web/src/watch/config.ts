@@ -15,7 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
-import { CHANNEL_PATTERN } from '../publish/config'
+import { CHANNEL_PATTERN } from '../shell/channels'
 
 const LOG = 'viewer/config'
 

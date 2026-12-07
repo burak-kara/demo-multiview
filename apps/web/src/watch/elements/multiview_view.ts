@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import { icon, MoveDiagonal2, X } from './icons'
+import { icon, MoveDiagonal2, X } from '../../shell/icons'
 
 /** What a view shows: loading, playing, its publisher left, or an error. */
 export type ViewState = 'loading' | 'playing' | 'left' | 'error'

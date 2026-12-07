@@ -15,8 +15,8 @@
  */
 
 import { expect, test } from 'vitest'
-import { CHANNEL_PATTERN, MAX_STREAMS } from '../publish/config'
-import { acceptHintOnTab, CHANNEL_HINTS, pickChannelHint } from './channels'
+import { MAX_STREAMS } from '../publish/config'
+import { acceptHintOnTab, CHANNEL_HINTS, CHANNEL_PATTERN, pickChannelHint } from './channels'
 
 /** The lowest and the highest value `random` can return. */
 const FIRST = () => 0
