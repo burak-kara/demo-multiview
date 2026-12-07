@@ -169,6 +169,9 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
   links name streams that have stopped. A stopped channel name cannot be used again in the same
   session (the page keeps the name burnt, because the relay can still announce the old
   namespace); give the new stream another name.
+- **The relay has 10 s to answer a start (finding #35).** moqtail sets no time limit on connect,
+  PUBLISH_NAMESPACE or PUBLISH. The Publish page fails a start after 10 s. A reply that arrives
+  later is withdrawn.
 - **Publish ignores `?relay=`.** A crafted link cannot send your camera to another relay. Set the
   relay in the RELAY URL field, before the first Go Live.
 - **The relay announces streams that stopped (finding #34).** After a stream with a viewer

@@ -18,7 +18,7 @@ import { logger } from 'moqtail/util'
 import { StreamBroadcast } from './broadcast'
 import { LADDERS } from './config'
 import { PublishConnection, type ConnectionClient } from './connection'
-import { StreamPipeline } from './pipeline'
+import { StreamPipeline, type PipelineSpec } from './pipeline'
 import type { FromWorker, ToWorker } from './protocol'
 
 const LOG = 'publisher/worker'
@@ -32,29 +32,61 @@ const START_TIMEOUT = `The relay did not answer within ${START_DEADLINE_MS / 100
 
 type StartMessage = Extract<ToWorker, { type: 'start' }>
 
-/** A stream from its `start` until it stops or fails; `pipeline` is set once it is live. */
-interface Stream {
-  pipeline?: StreamPipeline
-  /** A `stop` came while the stream was starting: it stops once its start has settled. */
-  stopRequested: boolean
+/** What the publisher uses of a live stream's pipeline. */
+export type PipelineHandle = Pick<StreamPipeline, 'start' | 'stop' | 'abandon'>
+
+/**
+ * `connect` makes the client for a relay URL, and `post` sends a message to the page.
+ * `createPipeline` makes a live stream's pipeline; it is a `StreamPipeline` when absent.
+ */
+export interface PublisherDeps {
+  connect: (url: string) => ConnectionClient
+  post: (message: FromWorker) => void
+  createPipeline?: (
+    spec: PipelineSpec,
+    broadcast: StreamBroadcast,
+    onFailed: (message: string) => void,
+  ) => PipelineHandle
 }
 
 /**
+ * A stream from its `start` until it ends. `hold` is its hold on the connection: a token of its
+ * own, so that a late release cannot drop the hold of a new start with the same id.
+ * While `starting`, `abort` cancels the start (on the deadline or a lost connection), and
+ * `stopRequested` says that a `stop` came: the stream stops once its start has settled.
+ */
+type Stream =
+  | { phase: 'starting'; hold: number; abort: AbortController; stopRequested: boolean; broadcast?: StreamBroadcast }
+  | { phase: 'live'; hold: number; pipeline: PipelineHandle }
+type Starting = Extract<Stream, { phase: 'starting' }>
+
+/** How a stream ended, as the page hears it. */
+type Outcome = { type: 'stopped' } | { type: 'failed'; message: string; announced: boolean }
+
+/**
  * The publish worker's streams: it runs the page's `start` and `stop` messages over one
- * connection, and sends `post` the messages for the page.
+ * connection, and posts the messages for the page.
  */
 export class Publisher {
   readonly #streams = new Map<number, Stream>()
   readonly #connection: PublishConnection
-  readonly #postToPage: (message: FromWorker) => void
+  readonly #post: (message: FromWorker) => void
+  readonly #createPipeline: NonNullable<PublisherDeps['createPipeline']>
+  #lastHold = 0
 
-  constructor(create: (url: string) => ConnectionClient, post: (message: FromWorker) => void) {
-    this.#postToPage = post
-    this.#connection = new PublishConnection(create, (message) => {
+  constructor({ connect, post, createPipeline }: PublisherDeps) {
+    this.#post = post
+    this.#createPipeline =
+      createPipeline ?? ((spec, broadcast, onFailed) => new StreamPipeline(spec, broadcast, post, onFailed))
+    this.#connection = new PublishConnection(connect, (message) => {
       // The session is gone: nothing can be withdrawn, and the relay ends the namespaces itself.
-      // A stream still starting finds itself dropped and posts nothing.
-      this.#streams.forEach((stream) => stream.pipeline?.abandon())
+      // The streams are forgotten first, so a start that settles later finds itself dropped.
+      const streams = [...this.#streams.values()]
       this.#streams.clear()
+      for (const stream of streams) {
+        if (stream.phase === 'live') stream.pipeline.abandon()
+        else stream.abort.abort(new Error(`connection lost: ${message}`))
+      }
       this.#post({ type: 'connection-lost', message })
     })
   }
@@ -64,31 +96,29 @@ export class Publisher {
     else void this.#stop(message.id)
   }
 
-  /** Posts to the page. A stopped or failed stream is gone, so a later `stop` for it posts nothing. */
-  readonly #post = (message: FromWorker): void => {
-    if (message.type === 'stopped' || message.type === 'failed') this.#end(message.id)
-    this.#postToPage(message)
-  }
-
   /**
-   * Forgets a stream and releases its hold on the connection once its withdrawal has settled; the
-   * last stream to end closes the connection, so the next start connects to the relay it names.
+   * Forgets `stream`, posts how it ended, and releases its hold on the connection once
+   * `withdrawal` has settled. The last hold closes the connection, so the next start connects to
+   * the relay it names; a release before the withdrawal would close it under UNPUBLISH_NAMESPACE.
    */
-  #end(id: number): void {
-    const pipeline = this.#streams.get(id)?.pipeline
-    this.#streams.delete(id)
-    if (pipeline === undefined) this.#connection.release(id)
-    else void this.#releaseWithdrawn(id, pipeline)
+  #end(id: number, stream: Stream, outcome: Outcome, withdrawal?: Promise<void>): void {
+    if (this.#streams.get(id) === stream) this.#streams.delete(id)
+    this.#post({ ...outcome, id })
+    if (withdrawal === undefined) return this.#connection.release(stream.hold)
+    void withdrawal
+      .catch((e: unknown) => logger.error(LOG, 'withdraw failed:', e))
+      .finally(() => this.#connection.release(stream.hold))
   }
 
-  /** A live stream that failed withdraws after `failed` is posted, then releases its hold. */
-  async #releaseWithdrawn(id: number, pipeline: StreamPipeline): Promise<void> {
+  /** Ends a stream that a `stop` asked for: `stopped` once it is withdrawn, else `failed`. */
+  async #endStopped(id: number, stream: Stream, stopping: Promise<void>): Promise<void> {
+    this.#streams.delete(id)
     try {
-      await pipeline.stop()
+      await stopping
+      this.#end(id, stream, { type: 'stopped' })
     } catch (e) {
-      logger.warn(LOG, 'withdraw failed:', e)
+      this.#end(id, stream, failed(`stop: ${describe(e)}`, true))
     }
-    this.#connection.release(id)
   }
 
   async #start(m: StartMessage): Promise<void> {
@@ -97,94 +127,94 @@ export class Publisher {
       void release(m.frames)
       return
     }
-    const stream: Stream = { stopRequested: false }
+    const stream: Starting = {
+      phase: 'starting',
+      hold: ++this.#lastHold,
+      abort: new AbortController(),
+      stopRequested: false,
+    }
     this.#streams.set(m.id, stream)
     const dropped = () => this.#streams.get(m.id) !== stream
+    const { signal } = stream.abort
+    // A start cancelled on the deadline or by a lost connection may never settle
+    signal.addEventListener('abort', () => void release(m.frames), { once: true })
 
-    let broadcast: StreamBroadcast | undefined
-    // On the deadline the stream fails and releases its hold, which closes a connection that no
-    // other stream holds; its late results then find the stream dropped
+    // A PUBLISH_NAMESPACE that was sent may have been seen, so the name stays burnt. The aborted
+    // start withdraws whatever the relay answers later, while the session is up.
     const deadline = setTimeout(() => {
+      // A lost connection has dropped it, and its start may never settle to clear this timer
       if (dropped()) return
-      broadcast?.abandon()
-      void release(m.frames)
-      this.#post({ type: 'failed', id: m.id, message: START_TIMEOUT, announced: broadcast?.announceSent ?? false })
+      stream.abort.abort(new Error(START_TIMEOUT))
+      this.#end(m.id, stream, failed(START_TIMEOUT, stream.broadcast?.announceSent ?? false))
     }, START_DEADLINE_MS)
     try {
-      const client = await this.#connection.client(m.relayUrl, m.id)
-      if (!dropped() && !stream.stopRequested) {
-        broadcast = new StreamBroadcast(client, m.namespace, m.label, LADDERS[m.kind])
-        await broadcast.start()
+      const client = await this.#connection.client(m.relayUrl, stream.hold)
+      signal.throwIfAborted()
+      if (!stream.stopRequested) {
+        stream.broadcast = new StreamBroadcast(client, m.namespace, m.label, LADDERS[m.kind])
+        await stream.broadcast.start(signal)
       }
     } catch (e) {
       clearTimeout(deadline)
+      // Dropped: the deadline or the lost connection has posted for it
+      if (dropped()) return
       void release(m.frames)
-      if (dropped()) return broadcast?.abandon()
       // Announced before the failure: withdraw it, so viewers see the stream end
-      const announced = broadcast?.announceSent === true
-      if (broadcast?.announceSent) await withdraw(m.label, broadcast)
-      this.#post({ type: 'failed', id: m.id, message: describe(e), announced })
+      const { broadcast } = stream
+      if (broadcast?.announceSent) this.#end(m.id, stream, failed(describe(e), true), broadcast.stop())
+      else this.#end(m.id, stream, failed(describe(e), false))
       return
     }
     clearTimeout(deadline)
 
-    if (dropped()) {
-      void release(m.frames)
-      return broadcast?.abandon()
-    }
+    const { broadcast } = stream
+    // Only a lost connection can drop the stream after its start has resolved
+    if (dropped()) return broadcast?.abandon()
     if (stream.stopRequested || broadcast === undefined) {
-      this.#streams.delete(m.id)
       void release(m.frames)
-      return this.#finish(m.id, broadcast?.stop() ?? Promise.resolve())
+      return this.#endStopped(m.id, stream, broadcast?.stop() ?? Promise.resolve())
     }
 
+    const spec: PipelineSpec = {
+      id: m.id,
+      label: m.label,
+      index: m.index,
+      kind: m.kind,
+      ...(m.frames && { frames: m.frames }),
+    }
+    let pipeline: PipelineHandle
+    // Once only, and only while this pipeline's stream is live: not after a stop or a lost connection
+    const onFailed = (message: string) => {
+      const current = this.#streams.get(m.id)
+      if (current?.phase !== 'live' || current.pipeline !== pipeline) return
+      this.#end(m.id, current, failed(message, true), pipeline.stop())
+    }
     try {
-      stream.pipeline = new StreamPipeline(
-        { id: m.id, label: m.label, index: m.index, kind: m.kind, ...(m.frames && { frames: m.frames }) },
-        broadcast,
-        this.#post,
-      )
+      pipeline = this.#createPipeline(spec, broadcast, onFailed)
     } catch (e) {
-      this.#streams.delete(m.id)
       void release(m.frames)
-      await withdraw(m.label, broadcast)
-      this.#post({ type: 'failed', id: m.id, message: describe(e), announced: true })
+      this.#end(m.id, stream, failed(describe(e), true), broadcast.stop())
       return
     }
+    this.#streams.set(m.id, { phase: 'live', hold: stream.hold, pipeline })
     // `live` goes first: a failure on the first tick then follows it
     this.#post({ type: 'live', id: m.id })
-    stream.pipeline.start()
+    pipeline.start()
   }
 
   async #stop(id: number): Promise<void> {
     const stream = this.#streams.get(id)
     if (stream === undefined) return
-    if (stream.pipeline === undefined) {
+    if (stream.phase === 'starting') {
       stream.stopRequested = true
       return
     }
-    this.#streams.delete(id)
-    await this.#finish(id, stream.pipeline.stop())
-  }
-
-  /** Posts `stopped` once the stream is withdrawn, or `failed` when the withdrawal failed. */
-  async #finish(id: number, stopping: Promise<void>): Promise<void> {
-    try {
-      await stopping
-      this.#post({ type: 'stopped', id })
-    } catch (e) {
-      this.#post({ type: 'failed', id, message: `stop: ${describe(e)}`, announced: true })
-    }
+    await this.#endStopped(id, stream, stream.pipeline.stop())
   }
 }
 
-/** Withdraws a broadcast after a failure; the failure is what gets reported. */
-async function withdraw(label: string, broadcast: StreamBroadcast): Promise<void> {
-  try {
-    await broadcast.stop()
-  } catch (e) {
-    logger.error(LOG, label, 'withdraw failed:', e)
-  }
+function failed(message: string, announced: boolean): Outcome {
+  return { type: 'failed', message, announced }
 }
 
 /** Releases camera or screen frames that no pipeline reads: unread frames stall capture. */

@@ -37,8 +37,8 @@ export type ToWorker =
   | { type: 'stop'; id: number }
 
 /**
- * Messages from the publisher worker to the page. `failed` says whether the namespace was
- * announced before the failure; a start that the relay does not answer within
+ * Messages from the publisher worker to the page. `failed.announced`: PUBLISH_NAMESPACE was
+ * sent: viewers may have seen the stream. A start that the relay does not answer within
  * `START_DEADLINE_MS` (10 s) fails. `stats` comes once a second per live stream, with `fps` the
  * frames encoded in the last second, `dropped` the ticks skipped since the start and `queue` the
  * largest encoder queue. `connection-lost` ends every starting and live stream, and is the only
