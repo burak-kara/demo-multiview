@@ -73,6 +73,20 @@ test('multiview-player is defined once, takes focus and holds the control bar', 
   expect(element.querySelectorAll('.controls')).toHaveLength(1)
 })
 
+test('overlays follow the views layer in DOM order', () => {
+  const element = player()
+  const a = view('cam-1')
+  element.addView(a, 'cam-1')
+  expect([...element.children].map((child) => child.className || child.localName)).toEqual([
+    'views',
+    'outline',
+    'empty',
+    'error',
+    'controls',
+  ])
+  expect(a.parentElement).toBe(element.querySelector('.views'))
+})
+
 test('views on the last row are marked bottom-row', () => {
   const { element, a, b } = twoViews()
   expect(a.hasAttribute('bottom-row')).toBe(true)
