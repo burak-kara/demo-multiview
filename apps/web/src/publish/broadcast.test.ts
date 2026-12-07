@@ -172,3 +172,32 @@ test('start that is aborted before PUBLISH_NAMESPACE sends nothing', async () =>
   expect(spies.publishNamespace).not.toHaveBeenCalled()
   expect(broadcast.announceSent).toBe(false)
 })
+
+test('a refused PUBLISH_NAMESPACE leaves announceSent false and sends no UNPUBLISH_NAMESPACE', async () => {
+  const { client, c, spies } = spied()
+  c['publishNamespace' as never] = (async () => ({ kind: 'requestError' })) as never
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await expect(broadcast.start()).rejects.toThrow('rejected')
+  expect(broadcast.announceSent).toBe(false)
+  await broadcast.stop()
+  expect(spies.unpublishNamespace).not.toHaveBeenCalled()
+})
+
+test('stop twice sends each PUBLISH_DONE and UNPUBLISH_NAMESPACE once', async () => {
+  const { client, spies } = spied()
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await broadcast.start()
+  await Promise.all([broadcast.stop(), broadcast.stop()])
+  await broadcast.stop()
+  expect(spies.publishDone).toHaveBeenCalledTimes(TRACK_COUNT)
+  expect(spies.unpublishNamespace).toHaveBeenCalledTimes(1)
+  expect(spies.removeTrack).toHaveBeenCalledTimes(TRACK_COUNT)
+})
+
+test('stop on a broadcast that never announced sends no UNPUBLISH_NAMESPACE', async () => {
+  const { client, spies } = spied()
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await broadcast.stop()
+  expect(spies.unpublishNamespace).not.toHaveBeenCalled()
+  expect(spies.publishDone).not.toHaveBeenCalled()
+})

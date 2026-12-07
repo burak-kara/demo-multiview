@@ -77,6 +77,7 @@ export class StreamBroadcast {
   #catalogGroup = 0n
   #catalogTimer: ReturnType<typeof setInterval> | undefined
   #announceSent = false
+  #stopped: Promise<void> | undefined
 
   /** `namespace` is the stream's full path, `multiview/<session>/<channel>`. */
   constructor(client: BroadcastClient, namespace: string, label: string, ladder: Ladder) {
@@ -94,8 +95,12 @@ export class StreamBroadcast {
     signal?.throwIfAborted()
     this.#announceSent = true
     const announced = await this.#client.publishNamespace(this.#namespace)
+    if (isRequestError(announced)) {
+      // A refused announce was seen by nobody: nothing to withdraw
+      this.#announceSent = false
+      throw new Error(`PUBLISH_NAMESPACE ${this.#namespace.toUtf8Path()} rejected`)
+    }
     await this.#unlessAborted(signal)
-    if (isRequestError(announced)) throw new Error(`PUBLISH_NAMESPACE ${this.#namespace.toUtf8Path()} rejected`)
 
     await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY, signal)
     for (const r of this.#ladder.renditions) await this.#publish(r.name, MEDIA_PRIORITY, signal)
@@ -129,9 +134,13 @@ export class StreamBroadcast {
 
   /**
    * Ends every publication and withdraws the namespace. Every step runs even when one fails; the
-   * first error is thrown at the end.
+   * first error is thrown at the end. A second call returns the first call's promise.
    */
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
+    return (this.#stopped ??= this.#stop())
+  }
+
+  async #stop(): Promise<void> {
     clearInterval(this.#catalogTimer)
     const tracks = [...this.#tracks.values()]
     this.#tracks.clear()
