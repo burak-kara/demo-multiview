@@ -41,7 +41,7 @@ test('renderFacts renders the whole bar once, with neutral values and the mode c
   expect(el.querySelector('.chip-on')?.textContent).toBe('SWITCH_FROM')
   const off = el.querySelector<HTMLElement>('.chip-off')!
   expect(off.textContent).toBe('SSTS (WIP)')
-  expect(off.title).toBe('later')
+  expect(off.title).toBe('Not in this demo yet')
 })
 
 test('setSession names the session and replaces the previous action', () => {

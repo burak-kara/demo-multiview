@@ -75,8 +75,6 @@ export interface WatchSettings {
   liveChannels: () => readonly string[]
   /** Calls the listener with each own channel that goes live; returns the function that removes it. */
   onLive: (listener: (channel: string) => void) => () => void
-  /** True while the page publishes a live stream. */
-  hasLiveStream: () => boolean
   /** Shows the own session instead of the shared one (the `Watch mine` button). */
   watchMine: () => void
   /** Opens a discovery session on the relay URL it is given (`openDiscovery`; tests give a fake). */
@@ -194,7 +192,7 @@ export class WatchPage implements Page {
 
   /** The `Watch mine` button on a shared session while the page has a live stream; else none. */
   #watchMine(session: { own: boolean }): HTMLButtonElement | undefined {
-    if (session.own || !this.#settings.hasLiveStream()) return undefined
+    if (session.own || this.#settings.liveChannels().length === 0) return undefined
     const listeners = new AbortController()
     this.#listeners = listeners
     const button = document.createElement('button')
