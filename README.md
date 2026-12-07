@@ -192,9 +192,6 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
 - **Replies are paired only when certain.** The client reports a reply without its request id.
   SUBSCRIBE_OK is matched through its track alias; REQUEST_OK and REQUEST_ERROR only while one
   request waits for such a reply. Other replies show no request id and no round-trip time.
-- **"Subscription ended" is the viewer's own note.** The client reports STOP_SENDING by no
-  event, so the viewer checks every 100 ms whether a SUBSCRIBE is gone; the note is timed to
-  within 100 ms and marked as approximate.
 - **A view whose publisher left keeps retrying.** Its player retries its subscriptions until
   you remove the view: a player cannot stop one source's requests without `destroy()`, which
   also releases the shared session.

@@ -187,7 +187,7 @@ export class MultiviewApp {
     const prefix = Tuple.fromUtf8Path(config.prefix)
     this.#feed = new TimelineFeed(deps.model, prefix, (track) => this.#describe(track))
     this.#wireFeed = new WireLogFeed(deps.log, prefix, (sourceId, track) => {
-      // The feed calls this as it notices the end, so now is that time
+      // The feed calls this as the SUBSCRIBE's request ends, so now is that time
       const at = deps.now()
       // A publisher's PUBLISH_DONE ended the lane already (the timeline feed): only STOP_SENDING adds this
       if (deps.model.ended(sourceId, track, at)) deps.model.marker(sourceId, track, at, 'ENDED')

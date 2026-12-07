@@ -36,8 +36,6 @@ export interface LogRow {
   text: string
   /** Round-trip time of a reply whose request is certain. */
   rttMs?: number
-  /** The time is when the viewer noticed, not when it happened. */
-  approximate?: boolean
 }
 
 /** The draft-22 name of each message kind; `setup` depends on the direction. */
@@ -187,7 +185,7 @@ export class WireLog {
     return this.rows(sourceId)
       .map((row) => {
         const arrow = row.direction === 'out' ? '→' : row.direction === 'in' ? '←' : '·'
-        const parts = [`${row.approximate ? '≈' : ''}${Math.round(row.at)}`, arrow, row.type]
+        const parts = [`${Math.round(row.at)}`, arrow, row.type]
         const detail = [
           row.requestId === undefined ? '' : `req ${row.requestId}`,
           row.text,

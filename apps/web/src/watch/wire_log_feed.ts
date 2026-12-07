@@ -15,13 +15,11 @@
  */
 
 import { SubscribeRequest } from 'moqtail/client'
-import type { FullTrackName, Message, Setup, Tuple } from 'moqtail/model'
+import type { FullTrackName, Message, PublishDone, RequestError, Setup, SubscribeOk, Tuple } from 'moqtail/model'
 import { describe, describeSetup, messageType, type LogRow, type WireLog } from './wire_log'
 import type { FeedClient } from './timeline_feed'
 
 const decoder = new TextDecoder()
-/** How often the feed checks whether a SUBSCRIBE ended (the client reports STOP_SENDING by no event). */
-const ENDED_CHECK_MS = 100
 
 /** What {@link WireLogFeed} uses of a `MOQtailClient`: the {@link FeedClient} subset and the server's SETUP. */
 export type WireLogClient = FeedClient & { readonly serverSetup?: Setup }
@@ -60,7 +58,7 @@ interface Sent {
   track: string
 }
 
-/** A SUBSCRIBE the viewer sent: its row, to pair its SUBSCRIBE_OK, and whether it was seen accepted. */
+/** A SUBSCRIBE the viewer sent: its row, to pair its reply, and whether it was accepted. */
 interface Subscription {
   row: LogRow
   track: Sent | undefined
@@ -71,13 +69,14 @@ interface Subscription {
 
 /**
  * Feeds a {@link WireLog} from one client's control messages. Replies carry no request ID (they
- * travel on the request's own stream), so a reply is paired with its request only when the match
- * is certain; otherwise it is shown unpaired.
+ * travel on the request's own stream). A SUBSCRIBE's reply and end are followed through its
+ * `SubscribeRequest`; any other reply is paired with its request only when the match is certain,
+ * and otherwise shown unpaired.
  */
 export class WireLogFeed {
   readonly #log: WireLog
   readonly #prefix: string
-  readonly #onEnded: ((sourceId: string, track: string, at: number) => void) | undefined
+  readonly #onEnded: ((sourceId: string, track: string) => void) | undefined
   readonly #waiting = new Map<bigint, Waiting>()
   /** REQUEST_UPDATE rows still without a source, oldest first; a settled row leaves. */
   readonly #updates: Update[] = []
@@ -85,14 +84,15 @@ export class WireLogFeed {
   readonly #updateCalls = new Map<number, number>()
   /** PUBLISH_DONE rows that wait for `peerpublishdone`, by the message that made them. */
   readonly #publishDones = new WeakMap<Message, LogRow>()
+  /** SUBSCRIBE_OK and REQUEST_ERROR rows, by the message that made them, until a SUBSCRIBE settles with it. */
+  readonly #replyRows = new WeakMap<Message, LogRow>()
   /** Every SUBSCRIBE sent, until it ends. Ambiguous replies do not clear it. */
   readonly #subscriptions = new Map<bigint, Subscription>()
   #client: WireLogClient | undefined
   #origin: number | undefined
-  #timer: ReturnType<typeof setInterval> | undefined
 
-  /** `onEnded` is called once for each SUBSCRIBE that ended, with the time the feed noticed. */
-  constructor(log: WireLog, prefix: Tuple, onEnded?: (sourceId: string, track: string, at: number) => void) {
+  /** `onEnded` is called once for each accepted SUBSCRIBE of the prefix, as its request ends. */
+  constructor(log: WireLog, prefix: Tuple, onEnded?: (sourceId: string, track: string) => void) {
     this.#log = log
     this.#prefix = prefix.toUtf8Path()
     this.#onEnded = onEnded
@@ -113,15 +113,12 @@ export class WireLogFeed {
     client.on('messagesent', this.#onSent)
     client.on('messagereceived', this.#onReceived)
     client.on('peerpublishdone', this.#onPublishDone)
-    this.#timer = setInterval(() => this.#checkEnded(), ENDED_CHECK_MS)
   }
 
   detach(): void {
     this.#client?.off('messagesent', this.#onSent)
     this.#client?.off('messagereceived', this.#onReceived)
     this.#client?.off('peerpublishdone', this.#onPublishDone)
-    clearInterval(this.#timer)
-    this.#timer = undefined
     this.#client = undefined
     this.#waiting.clear()
     this.#updates.length = 0
@@ -168,11 +165,7 @@ export class WireLogFeed {
       text: describe(message, this.#prefix.slice(1)),
       ...('requestId' in message && { requestId: message.requestId }),
     })
-    if (message.kind === 'subscribe') {
-      const track = this.#trackOf(message.fullTrackName)
-      if (track) row.sourceId = track.sourceId
-      this.#subscriptions.set(message.requestId, { row, track, accepted: false, publishDone: false })
-    }
+    if (message.kind === 'subscribe') this.#follow(message.requestId, message.fullTrackName, row)
     if (message.kind === 'requestUpdate' && message.parameters.subscriberPriority !== undefined) {
       this.#updates.push({ row, priority: message.parameters.subscriberPriority })
       if (this.#updates.length > MAX_UNNAMED_UPDATES) this.#updates.shift()
@@ -192,17 +185,15 @@ export class WireLogFeed {
         this.#publishDones.set(message, row)
         return
       case 'subscribeOk':
-        // The client records the alias while it handles this message, after the event.
-        setTimeout(() => this.#pairSubscribeOk(row, message.trackAlias), 0)
+        this.#replyRows.set(message, row)
         return
       case 'requestOk':
         this.#pairReply(row, (kind) => OK_ANSWERED.has(kind))
         return
       case 'requestError':
-        {
-          const requestId = this.#pairReply(row, () => true)
-          if (requestId !== undefined) this.#subscriptions.delete(requestId)
-        }
+        // A SUBSCRIBE's own request pairs it when it settles; the heuristic serves the other requests
+        this.#replyRows.set(message, row)
+        this.#pairReply(row, () => true)
         return
     }
   }
@@ -220,65 +211,84 @@ export class WireLogFeed {
     row.text = [row.text, `${track.sourceId}/${track.track}`].filter(Boolean).join(' · ')
   }
 
-  /** Pairs SUBSCRIBE_OK `row` through its alias, once the client has recorded it. */
-  #pairSubscribeOk(row: LogRow, alias: bigint): void {
-    const requestId = this.#client?.subscriptions.get(alias)?.requestId
-    const subscription = requestId === undefined ? undefined : this.#subscriptions.get(requestId)
-    if (requestId === undefined || !subscription) return
-    this.#waiting.delete(requestId)
-    subscription.accepted = true
-    this.#pair(row, subscription.row)
+  /**
+   * Follows the SUBSCRIBE `requestId` through its request, which the client stores before it
+   * sends: the request settles with the reply, and its `done` resolves when it ends.
+   */
+  #follow(requestId: bigint, fullTrackName: FullTrackName, row: LogRow): void {
+    const client = this.#client
+    const track = this.#trackOf(fullTrackName)
+    if (track) row.sourceId = track.sourceId
+    this.#subscriptions.set(requestId, { row, track, accepted: false, publishDone: false })
+    const request = client?.requests.get(requestId)
+    if (!client || !(request instanceof SubscribeRequest)) return
+    request.then(
+      (reply) => this.#onSubscribeReply(client, requestId, reply),
+      () => undefined,
+    )
+    void request.done.then((publishDone) => this.#onSubscribeDone(client, requestId, publishDone))
   }
 
-  /** Pairs a REQUEST_OK or REQUEST_ERROR with the one request waiting; an ambiguous reply clears the set. */
-  #pairReply(row: LogRow, answers: (kind: Message['kind']) => boolean): bigint | undefined {
+  /** The SUBSCRIBE `requestId` of `client` got `reply`: pairs its row, and notes an acceptance. */
+  #onSubscribeReply(client: WireLogClient, requestId: bigint, reply: SubscribeOk | RequestError): void {
+    if (client !== this.#client) return
+    this.#waiting.delete(requestId)
+    const row = this.#replyRows.get(reply)
+    this.#replyRows.delete(reply)
+    const subscription = this.#subscriptions.get(requestId)
+    if (!subscription) return
+    if (row) this.#pair(row, subscription.row)
+    if (reply.kind === 'subscribeOk') subscription.accepted = true
+    else this.#subscriptions.delete(requestId)
+  }
+
+  /** The SUBSCRIBE `requestId` of `client` ended: notes the end of an accepted one. */
+  #onSubscribeDone(client: WireLogClient, requestId: bigint, publishDone: PublishDone | undefined): void {
+    if (client !== this.#client) return
+    this.#waiting.delete(requestId)
+    const subscription = this.#subscriptions.get(requestId)
+    this.#subscriptions.delete(requestId)
+    // A SUBSCRIBE never accepted was refused or cancelled before its reply: no note.
+    const track = subscription?.track
+    if (!subscription?.accepted || !track) return
+    const { sourceId } = track
+    const publisher = publishDone !== undefined || subscription.publishDone
+    this.#add({
+      direction: 'note',
+      type: 'SUBSCRIPTION ENDED',
+      requestId,
+      sourceId,
+      text: `${sourceId}/${track.track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
+    })
+    this.#onEnded?.(sourceId, track.track)
+  }
+
+  /**
+   * Pairs a REQUEST_OK or REQUEST_ERROR with the one request waiting. An ambiguous reply drops
+   * its candidates, except the SUBSCRIBEs: they wait until their own request settles.
+   */
+  #pairReply(row: LogRow, answers: (kind: Message['kind']) => boolean): void {
     const candidates = [...this.#waiting].filter(([, waiting]) => answers(waiting.kind))
     const [candidate] = candidates
     if (candidates.length !== 1 || !candidate) {
-      if (candidates.length > 1) this.#waiting.clear()
-      return undefined
+      if (candidates.length > 1) {
+        for (const [requestId, waiting] of candidates) {
+          if (waiting.kind !== 'subscribe') this.#waiting.delete(requestId)
+        }
+      }
+      return
     }
     const [requestId, waiting] = candidate
     this.#waiting.delete(requestId)
     this.#pair(row, waiting.row)
     const update = this.#updates.find((entry) => entry.row === waiting.row)
     if (update) update.reply = row
-    return requestId
   }
 
   #pair(reply: LogRow, request: LogRow): void {
     if (request.requestId !== undefined) reply.requestId = request.requestId
     if (request.sourceId !== undefined) reply.sourceId = request.sourceId
     reply.rttMs = reply.at - request.at
-  }
-
-  /** Notes each SUBSCRIBE whose request left `client.requests` or was cancelled. */
-  #checkEnded(): void {
-    const client = this.#client
-    if (!client) return
-    const aliased = new Set([...client.subscriptions.values()].map((subscription) => subscription.requestId))
-    for (const [requestId, subscription] of this.#subscriptions) {
-      const request = client.requests.get(requestId)
-      if (aliased.has(requestId)) subscription.accepted = true
-      if (request && !(request instanceof SubscribeRequest && request.isCanceled)) continue
-      this.#subscriptions.delete(requestId)
-      this.#waiting.delete(requestId)
-      // A SUBSCRIBE never seen accepted was refused or cancelled before its reply: no note.
-      const { track } = subscription
-      if (!subscription.accepted || !track) continue
-      const { sourceId } = track
-      const publisher =
-        subscription.publishDone || (request instanceof SubscribeRequest && request.publishDone !== undefined)
-      const row = this.#add({
-        direction: 'note',
-        type: 'SUBSCRIPTION ENDED',
-        requestId,
-        sourceId,
-        approximate: true,
-        text: `${sourceId}/${track.track} · ${publisher ? 'PUBLISH_DONE (publisher)' : 'STOP_SENDING (subscriber)'}`,
-      })
-      this.#onEnded?.(sourceId, track.track, row.at)
-    }
   }
 
   #add(row: Omit<LogRow, 'at'>): LogRow {
