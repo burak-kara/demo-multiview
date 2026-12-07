@@ -64,16 +64,15 @@ test('watchSession: ?session= equal to the own session is own', () => {
   expect(watchSession('?session=3f9a1c02', '3f9a1c02')).toEqual({ id: '3f9a1c02', own: true })
 })
 
-test('shareLink: the session and the live channels; none without a channel', () => {
-  expect(shareLink('https://x', '3f9a1c02', ['news', 'quiz'])).toBe('https://x/?session=3f9a1c02&sources=news,quiz')
-  expect(shareLink('https://x', '3f9a1c02', [])).toBeUndefined()
+test('shareLink: the session only, no channel', () => {
+  expect(shareLink('https://x', '3f9a1c02')).toBe('https://x/?session=3f9a1c02')
 })
 
 test('shareLink: names a relay other than the default', () => {
-  expect(shareLink('https://x', '3f9a1c02', ['news'], 'moqt://r:4433')).toBe(
-    'https://x/?session=3f9a1c02&sources=news&relay=moqt%3A%2F%2Fr%3A4433',
+  expect(shareLink('https://x', '3f9a1c02', 'moqt://r:4433')).toBe(
+    'https://x/?session=3f9a1c02&relay=moqt%3A%2F%2Fr%3A4433',
   )
-  expect(shareLink('https://x', '3f9a1c02', ['news'], DEFAULT_RELAY)).toBe('https://x/?session=3f9a1c02&sources=news')
+  expect(shareLink('https://x', '3f9a1c02', DEFAULT_RELAY)).toBe('https://x/?session=3f9a1c02')
 })
 
 test('watchRelay: the own session uses the publish relay, not ?relay=', () => {

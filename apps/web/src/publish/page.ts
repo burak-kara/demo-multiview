@@ -95,8 +95,9 @@ export function publishSessions(cards: readonly StreamCard[]): SessionStatus {
  * The Publish page: it shows the {@link PublishService} of the page load and sends it the
  * visitor's commands. It opens with one draft card when the service has none. The relay field is
  * read-only while a stream is starting or live (the worker holds a connection to it). The share
- * link names the live channels; without one, Copy and Open are disabled. The header bar names the
- * own session, the publish worker's connection ({@link publishSessions}) and the service's relay.
+ * link names the session only; until a stream is live, it is not given and Copy and Open are
+ * disabled. The header bar names the own session, the publish worker's connection
+ * ({@link publishSessions}) and the service's relay.
  *
  * `unmount` stops following the service and empties the page slot; the streams keep running, so
  * publishing continues on Watch.
@@ -206,7 +207,9 @@ export class PublishPage implements Page {
     parts.relay.readOnly = service.connected
     parts.relay.title = service.connected ? 'Stop every stream to change the relay.' : ''
 
-    this.#link = shareLink(location.origin, service.session, service.liveChannels(), service.relayUrl)
+    // The link names the session only; it is given once a stream is live, so it never opens on an empty session
+    this.#link =
+      service.liveChannels().length > 0 ? shareLink(location.origin, service.session, service.relayUrl) : undefined
     parts.shareUrl.textContent = this.#link ?? NO_LINK
     parts.shareUrl.classList.toggle('empty', this.#link === undefined)
     parts.copy.disabled = parts.open.disabled = this.#link === undefined
