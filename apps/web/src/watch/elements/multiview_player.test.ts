@@ -16,7 +16,7 @@
 
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CHANNEL_HINTS } from '../../shell/channels'
-import { MAX_VIEWS, type Rect } from '../grid'
+import { COLUMNS, MAX_VIEWS, type Rect, ROWS } from '../grid'
 import './multiview_view'
 import type { MultiviewView } from './multiview_view'
 import { MultiviewPlayer } from './multiview_player'
@@ -71,6 +71,12 @@ test('multiview-player is defined once, takes focus and holds the control bar', 
   expect(element.getAttribute('tabindex')).toBe('0')
   document.body.append(element)
   expect(element.querySelectorAll('.controls')).toHaveLength(1)
+})
+
+test('the player sets --columns and --rows from grid.ts', () => {
+  const element = player()
+  expect(element.style.getPropertyValue('--columns')).toBe(String(COLUMNS))
+  expect(element.style.getPropertyValue('--rows')).toBe(String(ROWS))
 })
 
 test('overlays follow the views layer in DOM order', () => {

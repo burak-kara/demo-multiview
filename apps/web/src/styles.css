@@ -224,9 +224,6 @@ multiview-player {
   --bar-button: 2.25rem;
   --bar-clearance: calc(var(--bar-inset) + 2 * var(--bar-padding) + var(--bar-button));
   position: relative;
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-rows: repeat(6, minmax(0, 1fr));
   inline-size: min(100cqi, 100cqb * 16 / 9);
   aspect-ratio: 16 / 9;
   overflow: hidden;
@@ -258,10 +255,10 @@ multiview-player {
 multiview-view {
   /* Placed by --x --y --w --h (grid cells) from the player; a grid-area could not glide. */
   position: absolute;
-  left: calc(var(--x) * 100% / 12);
-  top: calc(var(--y) * 100% / 6);
-  width: calc(var(--w) * 100% / 12);
-  height: calc(var(--h) * 100% / 6);
+  left: calc(var(--x) * 100% / var(--columns));
+  top: calc(var(--y) * 100% / var(--rows));
+  width: calc(var(--w) * 100% / var(--columns));
+  height: calc(var(--h) * 100% / var(--rows));
   @media (prefers-reduced-motion: no-preference) {
     transition-property: left, top, width, height;
     transition-duration: 0.18s;
@@ -510,10 +507,10 @@ multiview-player .views {
 
 multiview-player .outline {
   position: absolute;
-  left: calc(var(--x) * 100% / 12);
-  top: calc(var(--y) * 100% / 6);
-  width: calc(var(--w) * 100% / 12);
-  height: calc(var(--h) * 100% / 6);
+  left: calc(var(--x) * 100% / var(--columns));
+  top: calc(var(--y) * 100% / var(--rows));
+  width: calc(var(--w) * 100% / var(--columns));
+  height: calc(var(--h) * 100% / var(--rows));
   @media (prefers-reduced-motion: no-preference) {
     transition-property: left, top, width, height;
     transition-duration: 0.18s;

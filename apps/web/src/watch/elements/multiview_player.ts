@@ -17,6 +17,7 @@
 import { acceptHintOnTab, pickChannelHint } from '../../shell/channels'
 import {
   type ArrowKey,
+  COLUMNS,
   coveredParts,
   keyed,
   type Layout,
@@ -57,7 +58,7 @@ const clearMask = (element: HTMLElement): void => {
 
 /**
  * `<multiview-player>`: the player frame, in light DOM and unstyled. It holds one to six `<multiview-view>`
- * elements in a 12×6 grid (the CSS makes the host a grid; the player sets the box (`--x --y --w --h`, in cells),
+ * elements in a 12×6 grid (the player sets `--columns` and `--rows` on itself, from `grid.ts`, and the box (`--x --y --w --h`, in cells),
  * `z-index` and the `bottom-row` attribute on the views), the control bar, and the empty and error
  * overlays. Views may overlap: the one raised last is on top (a press, a click or a key 1–6 raises it).
  * A view with a new or changed rect in `setLayout` is raised too; of those, the larger lies below the
@@ -119,6 +120,9 @@ export class MultiviewPlayer extends HTMLElement {
     // The parent goes fullscreen, not the player: the UA :fullscreen rule would force the player
     // to the screen's size and aspect ratio, and its frame must stay 16:9.
     this.#controls.fullscreenTarget = this.parentElement ?? this
+    // The CSS places a view by its cell and divides by these; grid.ts is the one source of the size.
+    this.style.setProperty('--columns', String(COLUMNS))
+    this.style.setProperty('--rows', String(ROWS))
     if (!this.#built) {
       this.#built = true
       this.setAttribute('tabindex', '0')
