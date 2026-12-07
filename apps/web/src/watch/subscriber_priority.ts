@@ -58,10 +58,11 @@ type Readiness = 'ready' | 'waiting' | 'ended'
  * request stream before it marks the request cancelled, and the client does not expose the
  * stream, so an update in that moment still closes the session.
  *
- * The client records the alias while it handles
- * SUBSCRIBE_OK, after emitting it, and the message carries no request ID (it travels on the
- * request's own stream), so the waiting subscriptions are checked once that task is done. Each
- * incoming data stream header checks them again, in case the alias came later.
+ * The client records the alias while it handles SUBSCRIBE_OK, after emitting it, and no later
+ * event or promise says it is done. The message also carries no request ID (it travels on the
+ * request's own stream). So the waiting subscriptions are checked on each incoming data stream
+ * header, the earliest signal that the alias is known. The first update of a subscription thus
+ * goes out after its first data stream opens, and that stream's group uses the player's priority.
  * The relay reads the priority when it opens a stream, so an update applies from the next one.
  */
 export class SubscriberPriority {
@@ -89,13 +90,11 @@ export class SubscriberPriority {
     this.detach()
     this.#client = client
     client.on('messagesent', this.#onMessageSent)
-    client.on('messagereceived', this.#onMessageReceived)
     client.on('dataevent', this.#onDataEvent)
   }
 
   detach(): void {
     this.#client?.off('messagesent', this.#onMessageSent)
-    this.#client?.off('messagereceived', this.#onMessageReceived)
     this.#client?.off('dataevent', this.#onDataEvent)
     this.#client = undefined
     this.#pending.clear()
@@ -119,12 +118,6 @@ export class SubscriberPriority {
     if (!namespace.equals(this.#namespace) || decoder.decode(name) === CATALOG_TRACK) return
 
     this.#pending.add(message.requestId)
-  }
-
-  readonly #onMessageReceived = (message: Message): void => {
-    if (message.kind !== 'subscribeOk' || this.#pending.size === 0) return
-
-    setTimeout(() => this.#acceptPending(), 0)
   }
 
   readonly #onDataEvent = (event: DataEvent): void => {
