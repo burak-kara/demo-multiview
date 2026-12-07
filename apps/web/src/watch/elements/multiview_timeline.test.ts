@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+import type { DataHeaderEvent, DataObjectEvent } from 'moqtail/client'
 import { logger } from 'moqtail/util'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { TIMELINE_WINDOW_MS, TimelineModel } from '../timeline_model'
@@ -75,17 +76,23 @@ const TOKENS: Record<string, string> = {
   '--highlight': 'oklch(75% 0.183 55.934)',
 }
 
-/** Sets the palette tokens and the font on `:root`, as styles.css does (happy-dom loads none). */
+let paletteSheet: HTMLStyleElement | undefined
+
+/**
+ * Sets the palette tokens and the font on each `<multiview-timeline>`, as styles.css does: happy-dom
+ * loads no stylesheet and inherits no custom property, so the rule selects the element itself.
+ */
 function setPalette(tokens: Record<string, string> = TOKENS): void {
-  const root = document.documentElement.style
-  for (const [name, value] of Object.entries(tokens)) root.setProperty(name, value)
-  root.fontFamily = 'monospace'
+  clearPalette()
+  const declarations = Object.entries(tokens).map(([name, value]) => `${name}: ${value};`)
+  paletteSheet = document.createElement('style')
+  paletteSheet.textContent = `multiview-timeline { ${declarations.join(' ')} font-family: monospace; }`
+  document.head.append(paletteSheet)
 }
 
 function clearPalette(): void {
-  const root = document.documentElement.style
-  for (const name of Object.keys(TOKENS)) root.removeProperty(name)
-  root.removeProperty('font-family')
+  paletteSheet?.remove()
+  paletteSheet = undefined
 }
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
@@ -163,6 +170,7 @@ test('a missing token draws nothing and logs once', async () => {
   await frame()
   await frame()
   expect(error).toHaveBeenCalledTimes(1)
+  expect(error).toHaveBeenCalledWith('MultiviewTimeline', expect.any(String))
   expect(context).not.toHaveBeenCalled()
   expect(element.querySelector('canvas')!.hasAttribute('aria-label')).toBe(false)
 })
@@ -195,27 +203,51 @@ test('the aria-label names the window and the lane count, and is set only when t
   expect(set.mock.calls.filter(([name]) => name === 'aria-label')).toHaveLength(1)
 })
 
-test("a click on a lane's bar row hits that lane, not the first one", async () => {
+/** A subgroup stream of `group` on `sourceId/high`, opened at `at` and still open, with one object. */
+function openBar(model: TimelineModel, streamId: number, sourceId: string, group: bigint, at: number): void {
+  const header: DataHeaderEvent = { kind: 'header', direction: 'in', stream: 'subgroup', streamId, at, groupId: group }
+  const object: DataObjectEvent = {
+    kind: 'object',
+    direction: 'in',
+    streamId,
+    at,
+    groupId: group,
+    objectId: 0n,
+    payloadLength: 10,
+  }
+  model.header(header, { sourceId, track: 'high' })
+  model.object(object)
+}
+
+test("a pointer on a lane's bar row hits that lane's bar, and only inside the row", async () => {
   const element = document.createElement('multiview-timeline')
   element.style.fontSize = '10px'
+  // happy-dom has no layout: the host is 0 high, so a lane is the font-sized minimum, 2.6 em (26 px).
+  // At 400 px wide, the label column is 14 em (140 px) and the plot is 260 px.
+  Object.defineProperty(element, 'clientWidth', { configurable: true, value: 400 })
   document.body.append(element)
   const model = new TimelineModel({ timeOrigin: 0 })
-  const at = performance.now()
-  model.marker('cam-1', 'high', at, 'SUBSCRIBE')
-  model.marker('cam-2', 'high', at, 'SUBSCRIBE')
+  // Open bars 15 s old: each spans the right three quarters of the plot, whatever the frame time
+  const start = performance.now() - 15_000
+  openBar(model, 1, 'cam-1', 1n, start)
+  openBar(model, 2, 'cam-2', 2n, start)
   element.model = model
   await frame()
   const canvas = element.querySelector('canvas')!
-  const seen: (string | undefined)[] = []
-  element.addEventListener('hoversource', (event) =>
-    seen.push((event as CustomEvent<{ sourceId?: string }>).detail.sourceId),
-  )
-  // happy-dom has no layout: the host is 0 high, so a lane is the font-sized minimum, 2.6 em
-  const { barTop } = laneLayout(0, 26)
+  const tip = element.querySelector<HTMLElement>('.tip')!
+  const move = (clientY: number): void => {
+    canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 140 + 200, clientY }))
+  }
+  const first = laneLayout(0, 26)
   const second = laneLayout(26, 26)
-  canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: barTop }))
-  canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: 5, clientY: second.barTop }))
-  expect(seen).toEqual(['cam-1', 'cam-2'])
+  move(second.hitTop)
+  expect(tip.hidden).toBe(false)
+  expect(tip.textContent).toBe('group 2 · 1 objects · 10 bytes · delay – → –')
+  move(second.hitBottom)
+  expect(tip.hidden).toBe(true)
+  move(first.hitBottom - 1)
+  expect(tip.hidden).toBe(false)
+  expect(tip.textContent).toBe('group 1 · 1 objects · 10 bytes · delay – → –')
 })
 
 const stub = (tokens: Record<string, string>, fontFamily = '') => ({
