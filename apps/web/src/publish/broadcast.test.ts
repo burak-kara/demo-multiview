@@ -51,7 +51,7 @@ function fakeClient() {
   const trackSources = new Map<string, { trackAlias: bigint }>()
   const client = {
     trackSources,
-    publishNamespace: async () => ({ kind: 'requestOk' }),
+    publishNamespace: () => Promise.resolve({ kind: 'requestOk' }),
     addOrUpdateTrack: (t: {
       fullTrackName: { toString(): string }
       trackSource: { live: typeof live extends Map<string, infer V> ? V : never }
@@ -59,7 +59,7 @@ function fakeClient() {
       live.set(t.fullTrackName.toString(), t.trackSource.live)
       trackSources.set(t.fullTrackName.toString(), { trackAlias: BigInt(trackSources.size) })
     },
-    publish: async () => ({ kind: 'publishOk', requestId: 1n }),
+    publish: () => Promise.resolve({ kind: 'publishOk', requestId: 1n }),
     publishDone: async () => {},
     unpublishNamespace: async () => {},
     removeTrack: () => {},
@@ -104,7 +104,7 @@ function spied() {
   const add = c.addOrUpdateTrack
   c.addOrUpdateTrack = (t) => {
     streams.set(t.fullTrackName.toString(), (t.trackSource.live as { stream: ReadableStream }).stream)
-    add(t as never)
+    add(t)
   }
   const spies = {
     publishNamespace: vi.spyOn(c, 'publishNamespace'),
@@ -201,7 +201,7 @@ test('start that is aborted before PUBLISH_NAMESPACE sends nothing', async () =>
 
 test('a refused PUBLISH_NAMESPACE leaves announceSent false and sends no UNPUBLISH_NAMESPACE', async () => {
   const { client, c, spies } = spied()
-  c['publishNamespace' as never] = (async () => ({ kind: 'requestError' })) as never
+  c['publishNamespace' as never] = (() => Promise.resolve({ kind: 'requestError' })) as never
   const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
   await expect(broadcast.start()).rejects.toThrow('rejected')
   expect(broadcast.announceSent).toBe(false)

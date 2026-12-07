@@ -48,18 +48,18 @@ export class FakeClient extends Emitter<ClientEvents> {
   disconnectCount = 0
   readonly #listeners = new Map<string, Set<unknown>>()
 
-  override on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void {
+  override on<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void {
     this.#listeners.set(event, (this.#listeners.get(event) ?? new Set()).add(listener))
     super.on(event, listener)
   }
 
-  override off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void {
+  override off<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void {
     this.#listeners.get(event)?.delete(listener)
     super.off(event, listener)
   }
 
   /** How many listeners `event` has now. */
-  listenerCount(event: keyof ClientEvents & string): number {
+  listenerCount(event: keyof ClientEvents): number {
     return this.#listeners.get(event)?.size ?? 0
   }
 
@@ -323,7 +323,8 @@ export function installPopoverShim(): () => void {
     if (event.key === 'Escape' && !event.defaultPrevented && top instanceof HTMLElement) setOpen(top, false)
   }
 
-  const { matches } = Element.prototype
+  const original = Object.getOwnPropertyDescriptor(Element.prototype, 'matches')!
+  const matches = original.value as Element['matches']
   const setMatches = (value: (this: Element, selectors: string) => boolean): void => {
     Object.defineProperty(Element.prototype, 'matches', { configurable: true, writable: true, value })
   }
@@ -338,7 +339,7 @@ export function installPopoverShim(): () => void {
   return () => {
     document.removeEventListener('click', onClick)
     document.removeEventListener('keydown', onKey)
-    setMatches(matches)
+    Object.defineProperty(Element.prototype, 'matches', original)
     Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover')
   }
 }

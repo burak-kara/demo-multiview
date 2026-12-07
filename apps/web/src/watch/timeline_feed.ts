@@ -21,8 +21,8 @@ import { requestTrack, trackOf, type TrackRef } from './track_ref'
 
 /** What {@link TimelineFeed} uses of a `MOQtailClient` (the `PriorityClient` subset). */
 export interface FeedClient {
-  on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
-  off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
+  on<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
+  off<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
   readonly requests: ReadonlyMap<bigint, MOQtailRequest>
   readonly subscriptions: ReadonlyMap<bigint, { readonly requestId: bigint }>
 }

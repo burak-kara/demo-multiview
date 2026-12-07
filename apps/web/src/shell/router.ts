@@ -15,6 +15,7 @@
  */
 
 import { logger } from 'moqtail/util'
+import { background } from './background'
 import type { HeaderFacts } from './facts'
 import { hrefFor, isRoute, type Route, routeOf } from './routes'
 
@@ -70,7 +71,10 @@ export class Router {
   /** Shows the page of the current URL, then follows `popstate` and plain left clicks on the tabs. */
   start(): void {
     this.#root.ownerDocument.defaultView?.addEventListener('popstate', () => {
-      void this.#enqueue(() => this.#show(routeOf(this.#location.pathname)))
+      background(
+        LOG,
+        this.#enqueue(() => this.#show(routeOf(this.#location.pathname))),
+      )
     })
     this.#tabs().forEach((tab) => tab.addEventListener('click', this.#onClick))
     const route = routeOf(this.#location.pathname)
@@ -156,6 +160,6 @@ export class Router {
     const route = (event.currentTarget as HTMLAnchorElement).dataset.route
     if (!isRoute(route)) return
     event.preventDefault()
-    void this.go(route)
+    background(LOG, this.go(route))
   }
 }

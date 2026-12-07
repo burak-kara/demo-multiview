@@ -16,13 +16,12 @@
 
 import { MOQtailClient } from 'moqtail/client'
 import { requestOk, Tuple } from 'moqtail/model'
-import { expect, test } from 'vitest'
+import { expect, expectTypeOf, test } from 'vitest'
 import { SourceDirectory, type DirectoryClient } from './discovery'
 import { FakeClient } from './testing'
 
 /** Typecheck: the real client satisfies the structural subset. */
-const _realClient = (client: MOQtailClient): DirectoryClient => client
-void _realClient
+expectTypeOf<MOQtailClient>().toExtend<DirectoryClient>()
 
 const newDirectory = () => new SourceDirectory(Tuple.fromUtf8Path('multiview'))
 

@@ -48,7 +48,7 @@ const SLOTS: readonly Rect[] = [
 ]
 
 /** Sizes that `freeSpot` tries, in order. */
-const SPOT_SIZES: readonly (readonly [number, number])[] = [
+const SPOT_SIZES: readonly [readonly [number, number], ...(readonly [number, number])[]] = [
   [4, 2],
   [3, 2],
   [2, 2],
@@ -101,7 +101,11 @@ export function preset(ids: readonly string[]): Map<string, Rect> {
           ]
         : SLOTS
   const layout = new Map<string, Rect>()
-  ids.slice(0, Math.min(slots.length, MAX_VIEWS)).forEach((id, i) => layout.set(id, { ...slots[i]! }))
+  for (const [i, id] of ids.slice(0, MAX_VIEWS).entries()) {
+    const slot = slots[i]
+    if (slot === undefined) break
+    layout.set(id, { ...slot })
+  }
   return layout
 }
 
@@ -142,7 +146,7 @@ const COVER_EPSILON = 1e-9
  * On ties, the spot nearest the bottom right wins.
  */
 export function leastCoveredSpot(layout: Layout): Rect {
-  const [w, h] = SPOT_SIZES[0]!
+  const [w, h] = SPOT_SIZES[0]
   let best: Rect = { x: COLUMNS - w, y: ROWS - h, w, h }
   let bestCost = Infinity
   for (let y = ROWS - h; y >= 0; y--) {
@@ -166,8 +170,8 @@ export function leastCoveredSpot(layout: Layout): Rect {
  */
 export function stackOrder(layout: Layout, recency: readonly string[]): string[] {
   const area = (id: string): number => {
-    const { w, h } = layout.get(id)!
-    return w * h
+    const rect = layout.get(id)
+    return rect ? rect.w * rect.h : 0
   }
   const raised = recency.filter((id) => layout.has(id))
   const rest = [...layout.keys()].filter((id) => !raised.includes(id)).sort((a, b) => area(b) - area(a))

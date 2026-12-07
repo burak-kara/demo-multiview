@@ -110,8 +110,9 @@ test('go to the route already shown does nothing', async () => {
 test('a second go during an unmount is not lost', async () => {
   const { win, router, calls, root } = rig('/')
   router.start()
-  void router.go('publish')
+  const first = router.go('publish')
   await router.go('watch')
+  await first
   expect(calls.filter((call) => call.startsWith('mount'))).toEqual(['mount watch', 'mount publish', 'mount watch'])
   expect(root.textContent).toBe('watch')
   expect(win.location.pathname).toBe('/')

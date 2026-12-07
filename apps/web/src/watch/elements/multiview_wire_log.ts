@@ -193,11 +193,13 @@ export class MultiviewWireLog extends HTMLElement {
 
   #copyText(): void {
     const text = this.#log?.toText(this.#filter) ?? ''
-    if (!navigator.clipboard) {
+    // Only a secure context has a clipboard: the DOM types do not say so
+    const clipboard = navigator.clipboard as Clipboard | undefined
+    if (!clipboard) {
       logger.warn(LOG, 'the clipboard is not available: the log was not copied')
       return
     }
-    navigator.clipboard.writeText(text).catch((error: unknown) => logger.warn(LOG, 'the log was not copied', error))
+    clipboard.writeText(text).catch((error: unknown) => logger.warn(LOG, 'the log was not copied', error))
   }
 
   #create(row: LogRow): Shown {
@@ -243,16 +245,16 @@ export class MultiviewWireLog extends HTMLElement {
     if (!this.#log) return
     const rows = this.#log.rows(this.#filter)
     const present = new Set(rows)
-    let dropped = 0
-    while (dropped < this.#rendered.length && !present.has(this.#rendered[dropped]!)) dropped++
+    const firstKept = this.#rendered.findIndex((row) => present.has(row))
+    const dropped = firstKept < 0 ? this.#rendered.length : firstKept
     const kept = this.#rendered.slice(dropped)
     const appends = kept.length <= rows.length && kept.every((row, i) => rows[i] === row)
     const unchanged = appends && dropped === 0 && kept.length === rows.length
     if (!unchanged) {
       if (appends) {
-        for (let i = 0; i < dropped; i++) {
+        for (const row of this.#rendered.slice(0, dropped)) {
           this.#list.firstElementChild?.remove()
-          this.#shown.delete(this.#rendered[i]!)
+          this.#shown.delete(row)
         }
         this.#list.append(...rows.slice(kept.length).map((row) => this.#create(row).element))
       } else {

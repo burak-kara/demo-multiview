@@ -356,7 +356,7 @@ interface SourceOption {
 function sameOptions(a: readonly SourceOption[], b: readonly SourceOption[]): boolean {
   return (
     a.length === b.length &&
-    a.every((x, i) => x.value === b[i]?.value && x.text === b[i]?.text && x.blocked === b[i]?.blocked)
+    a.every((x, i) => x.value === b[i]?.value && x.text === b[i].text && x.blocked === b[i].blocked)
   )
 }
 

@@ -86,6 +86,12 @@ export function describeSetup(setup: Setup): string {
   return parts.join(' · ')
 }
 
+/**
+ * The name of `code` in a numeric enum, else its hex value. The enum's reverse mapping is typed as
+ * always present, but a code that the draft does not define has no name.
+ */
+const codeName = (names: Record<number, string>, code: number): string => names[code] ?? `0x${code.toString(16)}`
+
 const reasonText = (code: string, reason: string): string => (reason ? `${code} ${reason}` : code)
 
 /**
@@ -109,17 +115,10 @@ export function describe(message: Message, prefix = ''): string {
       parts.push(`alias ${message.trackAlias}`)
       break
     case 'requestError':
-      parts.push(
-        reasonText(RequestErrorCode[message.errorCode] ?? `0x${message.errorCode.toString(16)}`, message.reasonPhrase),
-      )
+      parts.push(reasonText(codeName(RequestErrorCode, message.errorCode), message.reasonPhrase))
       break
     case 'publishDone':
-      parts.push(
-        reasonText(
-          PublishDoneStatusCode[message.statusCode] ?? `0x${message.statusCode.toString(16)}`,
-          message.errorReason,
-        ),
-      )
+      parts.push(reasonText(codeName(PublishDoneStatusCode, message.statusCode), message.errorReason))
       break
     case 'goAway':
       if (message.newSessionUri) parts.push(message.newSessionUri)

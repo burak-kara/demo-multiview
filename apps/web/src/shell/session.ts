@@ -15,7 +15,7 @@
  */
 
 /** The relay of the build (`VITE_RELAY_URL`), else the local one. */
-export const DEFAULT_RELAY: string = import.meta.env.VITE_RELAY_URL ?? 'moqt://127.0.0.1:4433'
+export const DEFAULT_RELAY: string = (import.meta.env.VITE_RELAY_URL as string | undefined) ?? 'moqt://127.0.0.1:4433'
 
 /** A session id: 8 lowercase hex digits. One publisher page start makes one session. */
 export const SESSION_PATTERN = /^[0-9a-f]{8}$/

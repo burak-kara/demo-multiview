@@ -19,9 +19,12 @@ import { PublishPage } from '../publish/page'
 import { PublishService } from '../publish/service'
 import { openDiscovery } from '../watch/discovery'
 import { WatchPage } from '../watch/page'
+import { background } from './background'
 import { renderFacts } from './facts'
 import { Router } from './router'
 import { mineSearch, newSessionId, watchRelay } from './session'
+
+const LOG = 'shell/main'
 
 const root = document.getElementById('page')
 const facts = document.getElementById('page-facts')
@@ -62,5 +65,5 @@ router.start()
 /** Watch the own session: the URL drops the shared link's session, sources and relay, and Watch is made again. */
 function watchMine(): void {
   history.replaceState(history.state, '', `${location.pathname}${mineSearch(location.search)}${location.hash}`)
-  void router.reload()
+  background(LOG, router.reload())
 }

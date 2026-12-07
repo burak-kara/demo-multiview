@@ -16,6 +16,7 @@
 
 import { Tuple } from 'moqtail/model'
 import { logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import type { ViewerConfig } from './config'
 import type { DirectoryClient, DiscoveryClient, SourceDirectory } from './discovery'
 import { DiscoverySession } from './discovery_session'
@@ -89,13 +90,13 @@ export interface AppDeps {
    * refuses does not join, is not offered by "+", and counts as not announced. Call
    * {@link MultiviewApp.recheck} when its answer may have changed.
    */
-  admit?(sourceId: string): boolean
+  admit?: (sourceId: string) => boolean
   /**
    * Opens a session of the app's own on the relay, for SUBSCRIBE_NAMESPACE while no view holds the
    * players' shared client (MOQtail finding #31). Without it, the app discovers sources only once
    * a view plays.
    */
-  connect?(): Promise<DiscoveryClient>
+  connect?: () => Promise<DiscoveryClient>
 }
 
 /** A rendition switch that a resize started, until its first frame. */
@@ -232,12 +233,12 @@ export class MultiviewApp {
   add(sourceId: string): void {
     if (this.#stopping || this.#views.has(sourceId) || this.#views.size >= MAX_VIEWS) return
     if (this.#views.size === 0 && !this.#touched) {
-      void this.#show(sourceId)
+      background(LOG, this.#show(sourceId))
       this.#place(preset([sourceId]))
     } else {
       const rect = this.#savedRect(sourceId) ?? freeSpot(this.#layout) ?? leastCoveredSpot(this.#layout)
       this.#touched = true
-      void this.#show(sourceId)
+      background(LOG, this.#show(sourceId))
       this.#place(new Map(this.#layout).set(sourceId, rect))
       this.#save()
     }
@@ -269,7 +270,7 @@ export class MultiviewApp {
     layout.delete(sourceId)
     this.#place(layout)
     this.#save()
-    void record.handle.destroy()
+    background(LOG, record.handle.destroy())
     this.#discover()
     this.#showSessions()
     this.#updateAvailable()
@@ -402,8 +403,8 @@ export class MultiviewApp {
       if (handle.state !== 'error') continue
       this.#release(handle)
       this.#deps.player.removeView(sourceId)
-      void handle.destroy()
-      void this.#show(sourceId)
+      background(LOG, handle.destroy())
+      background(LOG, this.#show(sourceId))
     }
     this.#showSessions()
     this.#deps.player.setLayout(this.#layout)
@@ -455,7 +456,7 @@ export class MultiviewApp {
     if (this.#stopping) return
     // Every player emits the same shared instance: only a new one (a reconnect) is attached
     const moved = client === this.#client ? Promise.resolve() : this.#follow(client)
-    void this.#discovery?.replaceWith(client, moved)
+    if (this.#discovery) background(LOG, this.#discovery.replaceWith(client, moved))
     this.#showSessions()
   }
 
@@ -476,7 +477,7 @@ export class MultiviewApp {
   #onDiscoveryEnded(): void {
     this.#feed.detach()
     this.#wireFeed.detach()
-    void this.#deps.directory.detach()
+    background(LOG, this.#deps.directory.detach())
     this.#client = undefined
     this.#showSessions()
   }
@@ -516,7 +517,7 @@ export class MultiviewApp {
         if (previous.has(id) || this.#views.has(id) || this.#views.size >= MAX_VIEWS) continue
         const rect = this.#savedRect(id)
         if (!rect) continue
-        void this.#show(id)
+        background(LOG, this.#show(id))
         this.#place(new Map(this.#layout).set(id, rect))
       }
     } else {
@@ -524,7 +525,7 @@ export class MultiviewApp {
         .filter((id) => !this.#views.has(id))
         .slice(0, Math.max(MAX_VIEWS - this.#views.size, 0))
       if (joining.length > 0) {
-        for (const id of joining) void this.#show(id)
+        for (const id of joining) background(LOG, this.#show(id))
         this.#applyPreset()
         return true
       }
@@ -583,9 +584,10 @@ export class MultiviewApp {
   /** Shows the first error while every view is in `error`; hides it otherwise. */
   #showError(): void {
     const records = [...this.#views.values()]
-    if (records.length > 0 && records.every(({ handle }) => handle.state === 'error')) {
+    const [first] = records
+    if (first && records.every(({ handle }) => handle.state === 'error')) {
       this.#errorShown = true
-      this.#deps.player.setError(records[0]!.error ?? 'Error')
+      this.#deps.player.setError(first.error ?? 'Error')
     } else if (this.#errorShown) {
       this.#errorShown = false
       this.#deps.player.setError(undefined)

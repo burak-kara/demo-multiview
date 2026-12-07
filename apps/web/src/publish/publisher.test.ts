@@ -42,15 +42,17 @@ class FakeClient {
   #ended = false
   connect!: () => void
   readonly trackSources = new Map<string, { trackAlias: bigint }>()
-  readonly disconnect = vi.fn(async () => {
-    if (this.#ended) return
-    this.#ended = true
-    this.emit('sessionterminated', 'disconnect')
+  readonly disconnect = vi.fn(() => {
+    if (!this.#ended) {
+      this.#ended = true
+      this.emit('sessionterminated', 'disconnect')
+    }
+    return Promise.resolve()
   })
   readonly publishNamespace = vi.fn((namespace: Tuple) => this.#reply(namespace, {}))
   readonly publish = vi.fn((name: FullTrackName) => this.#reply(name.namespace, { requestId: 1n }))
-  readonly publishDone = vi.fn(async () => undefined)
-  readonly unpublishNamespace = vi.fn<(namespace: Tuple) => Promise<void>>(async () => undefined)
+  readonly publishDone = vi.fn(() => Promise.resolve())
+  readonly unpublishNamespace = vi.fn<(namespace: Tuple) => Promise<void>>(() => Promise.resolve())
   readonly addOrUpdateTrack = vi.fn((track: Track) => {
     const name = track.fullTrackName.toString()
     this.trackSources.set(name, { trackAlias: BigInt(this.trackSources.size) })
@@ -150,7 +152,7 @@ function rig() {
         spec,
         onFailed,
         start: vi.fn<() => void>(),
-        stop: vi.fn(async () => undefined),
+        stop: vi.fn(() => Promise.resolve()),
         abandon: vi.fn<() => void>(),
       }
       pipelines.push(pipeline)
@@ -294,7 +296,7 @@ test('a failed stream that is still withdrawing does not drop the hold of a new 
   publisher.handle(START)
   made[0]!.connect()
   await made[0]!.answerAll(START.namespace)
-  const withdrawal = Promise.withResolvers<void>()
+  const withdrawal = Promise.withResolvers<undefined>()
   pipelines[0]!.stop.mockReturnValueOnce(withdrawal.promise)
   pipelines[0]!.onFailed('encoder 720p: boom')
 
@@ -302,7 +304,7 @@ test('a failed stream that is still withdrawing does not drop the hold of a new 
   publisher.handle(START)
   await vi.advanceTimersByTimeAsync(0)
   expect(made).toHaveLength(1)
-  withdrawal.resolve()
+  withdrawal.resolve(undefined)
   await made[0]!.answerAll(START.namespace)
   expect(made[0]!.disconnect).not.toHaveBeenCalled()
   expect(posted.at(-1)).toEqual({ type: 'live', id: 1 })

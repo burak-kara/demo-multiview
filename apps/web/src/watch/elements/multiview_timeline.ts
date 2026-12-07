@@ -125,7 +125,7 @@ type Hit = { kind: 'bar'; lane: Lane; bar: Bar } | { kind: 'marker'; lane: Lane;
 export class MultiviewTimeline extends HTMLElement {
   readonly #canvas = document.createElement('canvas')
   readonly #tip = document.createElement('div')
-  readonly #reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+  readonly #reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   #model: TimelineModel | undefined
   #highlighted: string | undefined
   #paused = false
@@ -215,7 +215,7 @@ export class MultiviewTimeline extends HTMLElement {
   readonly #tick = (): void => {
     this.#frame = requestAnimationFrame(this.#tick)
     const time = performance.now()
-    const interval = this.#reducedMotion?.matches ? REDUCED_FRAME_MS : 0
+    const interval = this.#reducedMotion.matches ? REDUCED_FRAME_MS : 0
     if (this.#paused ? !this.#dirty : !this.#dirty && time - this.#lastDraw < interval) return
     this.#lastDraw = time
     this.#dirty = false

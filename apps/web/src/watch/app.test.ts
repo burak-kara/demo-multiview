@@ -15,7 +15,8 @@
  */
 
 import { Tuple } from 'moqtail/model'
-import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, expectTypeOf, test, vi } from 'vitest'
+import { background } from '../shell/background'
 import { EMPTY_TEXT, MultiviewApp, offerText, type AppConfig, type ViewHandle } from './app'
 import { type DiscoveryClient, SourceDirectory } from './discovery'
 import type { MultiviewPlayer } from './elements/multiview_player'
@@ -32,8 +33,7 @@ import './elements/multiview_wire_log'
 import { WireLog } from './wire_log'
 
 /** Typecheck: the real view satisfies what the app uses. */
-const _realView = (view: SourceView): ViewHandle => view
-void _realView
+expectTypeOf<SourceView>().toExtend<ViewHandle>()
 
 const HIGH: Choice = { id: 'high', rank: 0, priority: 64 }
 const LOW: Choice = { id: 'low', rank: 1, priority: 192 }
@@ -152,7 +152,7 @@ test('an overlapping request is accepted and saved', async () => {
   expect(app.layout.get('cam-1')).toEqual({ x: 4, y: 0, w: 6, h: 6 })
   expect(view('cam-1').applied).toEqual([HIGH])
   expect(app.touched).toBe(true)
-  const saved = new Map<string, unknown>(JSON.parse(localStorage.getItem(KEY)!))
+  const saved = new Map<string, unknown>(JSON.parse(localStorage.getItem(KEY)!) as [string, unknown][])
   expect(saved.get('cam-1')).toEqual({ x: 4, y: 0, w: 6, h: 6 })
 })
 
@@ -785,7 +785,8 @@ test('the header counts the distinct sessions of the shown views', async () => {
 
 test('unmount during start destroys every view', async () => {
   const { app, directory, created, createView } = rig(['cam-1', 'cam-2'], { pending: true })
-  void app.start()
+  // Its views never finish starting, so nothing can wait for it
+  background('app.test', app.start())
   await app.stop()
   expect(created.map((view) => view.destroyed)).toEqual([true, true])
 

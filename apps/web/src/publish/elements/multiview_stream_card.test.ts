@@ -97,7 +97,7 @@ test('a starting card offers Cancel, which posts stop', () => {
   expect(action.disabled).toBe(false)
   expect(remove.hidden).toBe(true)
   const stops: unknown[] = []
-  element.addEventListener('cardstop', (event) => stops.push((event as CustomEvent).detail))
+  element.addEventListener('cardstop', (event) => stops.push((event as CustomEvent<unknown>).detail))
   action.click()
   expect(stops).toEqual([{ id: 1 }])
 })
@@ -151,7 +151,7 @@ test('edits, Go Live, Stop and remove are events with the card id', () => {
   const { action, remove, source, channel, show } = rig()
   const events: [string, unknown][] = []
   for (const type of ['cardedit', 'cardstart', 'cardstop', 'cardremove'])
-    document.body.addEventListener(type, (event) => events.push([type, (event as CustomEvent).detail]))
+    document.body.addEventListener(type, (event) => events.push([type, (event as CustomEvent<unknown>).detail]))
 
   channel.value = 'quiz'
   channel.dispatchEvent(new Event('input', { bubbles: true }))
@@ -177,7 +177,7 @@ test('edits, Go Live, Stop and remove are events with the card id', () => {
 test('Tab in the empty channel field takes the hint as the channel', () => {
   const { element, channel } = rig({ channel: '', hint: 'harbor' })
   const edits: unknown[] = []
-  element.addEventListener('cardedit', (event) => edits.push((event as CustomEvent).detail))
+  element.addEventListener('cardedit', (event) => edits.push((event as CustomEvent<unknown>).detail))
   const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
   channel.dispatchEvent(event)
   expect(event.defaultPrevented).toBe(true)
@@ -199,8 +199,8 @@ test('an unknown source kind from the select is ignored', () => {
 test('a camera without a device id (no permission yet) selects the kind only', () => {
   const { element, source, show } = rig()
   show({ cameras: [{ deviceId: '', label: '' }] })
-  const listener = vi.fn()
-  element.addEventListener('cardedit', (event) => listener((event as CustomEvent).detail))
+  const listener = vi.fn<(detail: unknown) => void>()
+  element.addEventListener('cardedit', (event) => listener((event as CustomEvent<unknown>).detail))
   const option = [...source.options].find((o) => o.value.startsWith('camera:'))!
   expect(option.textContent).toBe('Camera — Camera 1')
   source.value = option.value

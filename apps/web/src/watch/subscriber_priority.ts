@@ -31,8 +31,8 @@ const CATALOG_TRACK = 'catalog'
 
 /** What {@link SubscriberPriority} uses of a `MOQtailClient`. */
 export interface PriorityClient {
-  on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
-  off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
+  on<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
+  off<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
   readonly requests: ReadonlyMap<bigint, MOQtailRequest>
   readonly subscriptionAliasMap: ReadonlyMap<bigint, bigint>
   readonly subscriptions: ReadonlyMap<bigint, { readonly requestId: bigint }>
