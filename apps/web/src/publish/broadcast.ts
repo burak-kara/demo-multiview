@@ -36,7 +36,12 @@ const LOG = 'publisher/broadcast'
 const CATALOG_TRACK = 'catalog'
 const CATALOG_PRIORITY = 0
 const MEDIA_PRIORITY = 128
-/** The catalog is re-sent this often, so a late subscriber gets it within one interval. */
+/**
+ * The catalog is re-sent this often (MSF-01 §5: again before it can fall out of a cache). The
+ * relay keeps a cached group for its cache TTL only (30 min by default), and this live-only
+ * publisher refuses the FETCH that would refill an evicted group, so a catalog sent once would
+ * reach no viewer that joins after the TTL.
+ */
 const CATALOG_INTERVAL_MS = 2000
 
 /** The LOC properties of a frame's object: capture time, frame marking, and on key frames the decoder description. */
@@ -70,9 +75,10 @@ interface Publication {
 /** One stream as an MSF broadcast: a catalog track and one LOC video track per rendition. */
 export class StreamBroadcast {
   readonly #client: BroadcastClient
-  readonly #label: string
   readonly #ladder: Ladder
   readonly #namespace: Tuple
+  /** The catalog JSON, encoded once: every catalog object carries these bytes. */
+  readonly #catalogBytes: Uint8Array
   readonly #tracks = new Map<string, Publication>()
   #catalogGroup = 0n
   #catalogTimer: ReturnType<typeof setInterval> | undefined
@@ -82,9 +88,9 @@ export class StreamBroadcast {
   /** `namespace` is the stream's full path, `multiview/<session>/<channel>`. */
   constructor(client: BroadcastClient, namespace: string, label: string, ladder: Ladder) {
     this.#client = client
-    this.#label = label
     this.#ladder = ladder
     this.#namespace = Tuple.fromUtf8Path(namespace)
+    this.#catalogBytes = new TextEncoder().encode(JSON.stringify(buildCatalog(label, ladder)))
   }
 
   /**
@@ -219,7 +225,6 @@ export class StreamBroadcast {
   #sendCatalog(): void {
     const track = this.#tracks.get(CATALOG_TRACK)
     if (!track) return
-    const json = new TextEncoder().encode(JSON.stringify(buildCatalog(this.#label, this.#ladder)))
     track.controller.enqueue(
       MoqtObject.newWithPayload(
         track.fullTrackName,
@@ -228,7 +233,7 @@ export class StreamBroadcast {
         ObjectForwardingPreference.Subgroup,
         0n,
         null,
-        json,
+        this.#catalogBytes,
       ),
     )
   }

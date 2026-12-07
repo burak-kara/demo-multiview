@@ -172,6 +172,10 @@ depends on where in the 2 s GoP the change falls. The switch delay with the curr
 - **The relay has 10 s to answer a start (finding #35).** moqtail sets no time limit on connect,
   PUBLISH_NAMESPACE or PUBLISH. The Publish page fails a start after 10 s. A reply that arrives
   later is withdrawn.
+- **The catalog is sent again every 2 s (finding #37).** The relay keeps a cached catalog only for
+  its cache TTL (30 min by default). The publisher keeps no past objects, so it refuses the FETCH
+  that would get an expired catalog again. A catalog sent once would not reach a viewer that joins
+  after the TTL.
 - **Publish ignores `?relay=`.** A crafted link cannot send your camera to another relay. Set the
   relay in the RELAY URL field, before the first Go Live.
 - **The relay announces streams that stopped (finding #34).** After a stream with a viewer

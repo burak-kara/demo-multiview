@@ -194,6 +194,34 @@ test('stop twice sends each PUBLISH_DONE and UNPUBLISH_NAMESPACE once', async ()
   expect(spies.removeTrack).toHaveBeenCalledTimes(TRACK_COUNT)
 })
 
+/** The hex of the track name `catalog`, as FullTrackName prints it. */
+const CATALOG_HEX = ':636174616c6f67'
+const TEN_SECONDS_MS = 10_000
+
+test('every catalog object carries the same bytes', async () => {
+  vi.useFakeTimers()
+  try {
+    const { client, c } = spied()
+    const payloads: (Uint8Array | null)[] = []
+    const add = c.addOrUpdateTrack
+    c.addOrUpdateTrack = (t) => {
+      add(t)
+      if (!t.fullTrackName.toString().endsWith(CATALOG_HEX)) return
+      const live = t.trackSource.live as { onNewObject(l: (o: { payload: Uint8Array | null }) => void): void }
+      live.onNewObject((o) => void payloads.push(o.payload))
+    }
+    const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+    await broadcast.start()
+    await vi.advanceTimersByTimeAsync(TEN_SECONDS_MS)
+    expect(payloads.length).toBeGreaterThan(1)
+    // One encoding, sent each time: the very same bytes, not an equal copy
+    expect(payloads.filter((p) => p !== payloads[0])).toEqual([])
+    await broadcast.stop()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 test('stop on a broadcast that never announced sends no UNPUBLISH_NAMESPACE', async () => {
   const { client, spies } = spied()
   const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
