@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { beforeEach, expect, test, vi } from 'vitest'
-import { WireLog } from '../wire_log'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { WireLog, type LogRow } from '../wire_log'
 import { MultiviewWireLog } from './multiview_wire_log'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
@@ -35,6 +35,7 @@ function rig() {
 const button = (element: MultiviewWireLog, name: string) => element.querySelector<HTMLButtonElement>(`button.${name}`)!
 
 beforeEach(() => document.body.replaceChildren())
+afterEach(() => vi.restoreAllMocks())
 
 test('rows render with type and text', async () => {
   const { element, rows } = rig()
@@ -56,7 +57,7 @@ test('rows added later are appended, and a changed row is redrawn', async () => 
   await frame()
   expect(rows()).toHaveLength(4)
   expect(rows()[3]?.querySelector('.dir')?.textContent).toBe('←')
-  Object.assign(added, { rttMs: 22.4 })
+  log.update(added, { rttMs: 22.4 })
   await frame()
   expect(rows()[3]?.textContent).toContain('22 ms')
 })
@@ -91,12 +92,16 @@ test('"only" follows the selected source: disabled with none, toggles the filter
 test('"pause" dispatches pausechange and freezes the log; a second press resumes', async () => {
   const { element, log, rows } = rig()
   const seen: boolean[] = []
-  element.addEventListener('pausechange', (event) =>
-    seen.push((event as CustomEvent<{ paused: boolean }>).detail.paused),
-  )
+  // The owner (the app) sets log.paused; the element only asks for it.
+  element.addEventListener('pausechange', (event) => {
+    const { paused } = (event as CustomEvent<{ paused: boolean }>).detail
+    seen.push(paused)
+    log.paused = paused
+  })
   button(element, 'pause').click()
   expect(seen).toEqual([true])
   expect(log.paused).toBe(true)
+  expect(button(element, 'pause').textContent).toBe('resume')
   await frame()
   log.add({ at: 50, direction: 'out', type: 'FETCH', text: '' })
   await frame()
@@ -105,6 +110,13 @@ test('"pause" dispatches pausechange and freezes the log; a second press resumes
   expect(seen).toEqual([true, false])
   await frame()
   expect(rows()).toHaveLength(4)
+})
+
+test('"pause" alone does not freeze the log: the owner does', () => {
+  const { element, log } = rig()
+  button(element, 'pause').click()
+  expect(log.paused).toBe(false)
+  expect(button(element, 'pause').textContent).toBe('pause')
 })
 
 test('"copy" writes the log as text to the clipboard', () => {
@@ -147,4 +159,92 @@ test('hovering a row dispatches hoversource; leaving clears it; highlight marks 
   expect(rows().map((row) => row.classList.contains('highlighted'))).toEqual([false, false, true])
   element.highlight(undefined)
   expect(rows().some((row) => row.classList.contains('highlighted'))).toBe(false)
+})
+
+test('draws nothing while the log does not change', async () => {
+  const spy = vi.spyOn(globalThis, 'requestAnimationFrame')
+  rig()
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  expect(spy).not.toHaveBeenCalled()
+})
+
+test('a burst past the limit draws once and keeps the last rows', async () => {
+  const log = new WireLog(3)
+  const element = document.createElement('multiview-wire-log')
+  element.log = log
+  document.body.append(element)
+  const spy = vi.spyOn(globalThis, 'requestAnimationFrame')
+  for (let n = 1; n <= 5; n++) log.add({ at: n, direction: 'out', type: 'FETCH', text: `row ${n}` })
+  await frame()
+  expect(spy).toHaveBeenCalledTimes(2) // one for the burst, one for this test's own frame
+  expect([...element.querySelectorAll('li')].map((li) => li.querySelector('.detail')?.textContent)).toEqual([
+    'row 3',
+    'row 4',
+    'row 5',
+  ])
+})
+
+test('rows dropped from the head leave the list from the head, without a rebuild', async () => {
+  const log = new WireLog(2)
+  const element = document.createElement('multiview-wire-log')
+  element.log = log
+  document.body.append(element)
+  log.add({ at: 1, direction: 'out', type: 'FETCH', text: 'a' })
+  log.add({ at: 2, direction: 'out', type: 'FETCH', text: 'b' })
+  await frame()
+  const [, kept] = element.querySelectorAll('li')
+  const rebuild = vi.spyOn(element.querySelector('ol')!, 'replaceChildren')
+  log.add({ at: 3, direction: 'out', type: 'FETCH', text: 'c' })
+  await frame()
+  expect(rebuild).not.toHaveBeenCalled()
+  expect(element.querySelectorAll('li')[0]).toBe(kept)
+  expect(element.querySelectorAll('li')).toHaveLength(2)
+})
+
+test('a row that update touched is redrawn, and others are left alone', async () => {
+  const { log, rows } = rig()
+  await frame()
+  const [first, second] = rows()
+  const [row] = log.rows('cam-1')
+  log.update(row as LogRow, { sourceId: 'cam-9', text: 'changed' })
+  await frame()
+  expect(rows()[0]).toBe(first)
+  expect(rows()[1]).toBe(second)
+  expect(second?.textContent).toContain('changed')
+  expect((second as HTMLElement).dataset['source']).toBe('cam-9')
+})
+
+test('stops listening to the log when it is replaced and when it is removed', async () => {
+  const { element, log } = rig()
+  await frame()
+  const spy = vi.spyOn(globalThis, 'requestAnimationFrame')
+  element.log = new WireLog()
+  log.add({ at: 99, direction: 'out', type: 'FETCH', text: '' })
+  element.remove()
+  log.add({ at: 100, direction: 'out', type: 'FETCH', text: '' })
+  await frame()
+  expect(spy).toHaveBeenCalledTimes(1) // this test's own frame
+})
+
+test('new rows do not scroll a list the user scrolled up', async () => {
+  const { log, element } = rig()
+  await frame()
+  const list = element.querySelector('ol')!
+  Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
+  Object.defineProperty(list, 'clientHeight', { value: 100, configurable: true })
+  let top = 0
+  Object.defineProperty(list, 'scrollTop', {
+    get: () => top,
+    set: (value: number) => (top = value),
+    configurable: true,
+  })
+  list.dispatchEvent(new Event('scroll'))
+  log.add({ at: 60, direction: 'out', type: 'FETCH', text: 'more' })
+  await frame()
+  expect(top).toBe(0)
+  top = 900
+  list.dispatchEvent(new Event('scroll'))
+  log.add({ at: 61, direction: 'out', type: 'FETCH', text: 'more' })
+  await frame()
+  expect(top).toBe(1000)
 })

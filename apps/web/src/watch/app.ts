@@ -385,7 +385,9 @@ export class MultiviewApp {
     wireLog.addEventListener(
       'pausechange',
       (event) => {
-        timeline.paused = detail<{ paused: boolean }>(event).paused
+        const { paused } = detail<{ paused: boolean }>(event)
+        if (wireLog.log) wireLog.log.paused = paused
+        timeline.paused = paused
       },
       { signal },
     )

@@ -16,7 +16,7 @@
 
 import { expect, test } from 'vitest'
 import { FullTrackName, Tuple, type Message } from 'moqtail/model'
-import { describe as describeMessage, messageType, WireLog, type LogRow } from './wire_log'
+import { describe as describeMessage, formatRow, messageType, WireLog, type LogRow } from './wire_log'
 
 const row = (n: number, sourceId?: string): LogRow => ({
   at: n,
@@ -110,4 +110,29 @@ test('toText with a source id writes only that source rows', () => {
   log.add({ at: 1, direction: 'out', type: 'SUBSCRIBE', sourceId: 'cam-1', text: 'a' })
   log.add({ at: 2, direction: 'out', type: 'SUBSCRIBE', sourceId: 'cam-2', text: 'b' })
   expect(log.toText('cam-2')).toBe('2  →  SUBSCRIBE  b')
+})
+
+test('add and update emit change with the row they touched', () => {
+  const log = new WireLog()
+  const seen: LogRow[] = []
+  log.on('change', (changed) => seen.push(changed))
+  const added = log.add(row(1))
+  expect(seen).toEqual([added])
+  log.update(added, { sourceId: 'cam-1', rttMs: 5, text: 'x' })
+  expect(seen).toHaveLength(2)
+  expect(seen[1]).toBe(added)
+  expect(added).toMatchObject({ sourceId: 'cam-1', rttMs: 5, text: 'x' })
+})
+
+test('formatRow gives the arrow, the request id, the text and the round-trip time', () => {
+  expect(
+    formatRow({ at: 40.4, direction: 'in', type: 'SUBSCRIBE_OK', text: 'alias 7', requestId: 4n, rttMs: 27.6 }),
+  ).toEqual({
+    time: '40',
+    arrow: '←',
+    type: 'SUBSCRIBE_OK',
+    detail: 'req 4 · alias 7 · 28 ms',
+  })
+  expect(formatRow({ at: 1, direction: 'out', type: 'FETCH', text: '' })).toMatchObject({ arrow: '→', detail: '' })
+  expect(formatRow({ at: 1, direction: 'note', type: 'SESSION', text: 'a' }).arrow).toBe('·')
 })
