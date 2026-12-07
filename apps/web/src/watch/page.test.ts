@@ -61,7 +61,7 @@ function settings(overrides: Partial<WatchSettings> = {}) {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
 /** The labels of the shown views. */
-const labels = (root: HTMLElement) => [...root.querySelectorAll('mv-view')].map((view) => view.label)
+const labels = (root: HTMLElement) => [...root.querySelectorAll('multiview-view')].map((view) => view.label)
 
 /** Views that never start, on players that hand the page `client` when the test connects them. */
 function connectable() {
@@ -101,7 +101,7 @@ function clientPlayer() {
 
 /** Asks the player to close the view of `sourceId`, as its close button does. */
 const closeView = (root: HTMLElement, sourceId: string) =>
-  root.querySelector('mv-player')!.dispatchEvent(new CustomEvent('removerequest', { detail: { sourceId } }))
+  root.querySelector('multiview-player')!.dispatchEvent(new CustomEvent('removerequest', { detail: { sourceId } }))
 
 /** `0 WebTransport sessions`, neither `ok` nor `warning`. */
 function expectNoSessions(sessions: Element) {
@@ -124,9 +124,9 @@ test('mount builds the stage and the panels and sets the bar; unmount empties ro
   // A session without sources: the app starts, and no view (no real player) is made
   const page = new WatchPage(settings({ relayUrl: 'moqt://relay.example:4433', search: '?session=3f9a1c02' }).value)
   page.mount(root, header)
-  expect(root.querySelector('mv-player')).not.toBeNull()
-  expect(root.querySelector('mv-timeline')).not.toBeNull()
-  expect(root.querySelector('mv-wire-log')).not.toBeNull()
+  expect(root.querySelector('multiview-player')).not.toBeNull()
+  expect(root.querySelector('multiview-timeline')).not.toBeNull()
+  expect(root.querySelector('multiview-wire-log')).not.toBeNull()
   expect(facts.textContent).toContain('Your session 3f9a1c02')
   expect(facts.textContent).toContain('moqt-22')
   expect(facts.querySelector('.relay-host')?.textContent).toBe('relay.example:4433')
@@ -259,7 +259,7 @@ test('the own session with no live channel shows the empty text, and unmount sti
   const { root, header } = rig()
   const page = new WatchPage(settings().value)
   page.mount(root, header)
-  expect(root.querySelector('mv-player')?.textContent).toContain(EMPTY_TEXT)
+  expect(root.querySelector('multiview-player')?.textContent).toContain(EMPTY_TEXT)
   expect(EMPTY_TEXT).toBe('No stream in this session yet. Start one on the Publish tab, or open a share link.')
 
   await page.unmount()
@@ -273,7 +273,7 @@ test('the own session without ?sources= starts with the live channels', async ()
   const { root, header } = rig()
   const page = new WatchPage(settings({ liveChannels: () => ['news', 'quiz'] }).value)
   page.mount(root, header)
-  expect([...root.querySelectorAll('mv-view')].map((view) => view.label)).toEqual(['news', 'quiz'])
+  expect([...root.querySelectorAll('multiview-view')].map((view) => view.label)).toEqual(['news', 'quiz'])
   await page.unmount()
 })
 
@@ -309,7 +309,7 @@ test('own session with a view shown: a channel that goes live is left to discove
   const { value, fire } = settings({ liveChannels: () => ['news'] })
   const page = new WatchPage(value)
   page.mount(root, header)
-  expect(root.querySelectorAll('mv-view')).toHaveLength(1)
+  expect(root.querySelectorAll('multiview-view')).toHaveLength(1)
   fire('quiz')
   expect(add).not.toHaveBeenCalled()
   await page.unmount()

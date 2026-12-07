@@ -31,9 +31,9 @@ import {
 } from '../grid'
 import { revealMask } from '../reveal'
 import { FullscreenEnter, FullscreenExit, icon, Plus, RotateCcw, Tag } from './icons'
-import type { MvView } from './mv_view'
+import type { MultiviewView } from './multiview_view'
 
-const LOG = 'MvPlayer'
+const LOG = 'MultiviewPlayer'
 
 /** Pointer travel, in px, before a press becomes a drag. */
 const DRAG_THRESHOLD = 4
@@ -108,7 +108,7 @@ function iconButton(className: string, label: string, node: IconNode): HTMLButto
 }
 
 /**
- * `<mv-player>`: the player frame, in light DOM and unstyled. It holds one to six `<mv-view>`
+ * `<multiview-player>`: the player frame, in light DOM and unstyled. It holds one to six `<multiview-view>`
  * elements in a 12×6 grid (the CSS makes the host a grid; the player sets the box (`--x --y --w --h`, in cells),
  * `z-index` and the `bottom-row` attribute on the views, and the box on the outline), the control bar,
  * and the empty and error overlays. Views may overlap: the one raised last is on top (a press, a click or a
@@ -133,8 +133,8 @@ function iconButton(className: string, label: string, node: IconNode): HTMLButto
  * View attribute: `bottom-row` (the view ends on the last grid row; the CSS lifts its resize
  * handle above the control bar).
  */
-export class MvPlayer extends HTMLElement {
-  readonly #views = new Map<string, { view: MvView; onRemove: () => void }>()
+export class MultiviewPlayer extends HTMLElement {
+  readonly #views = new Map<string, { view: MultiviewView; onRemove: () => void }>()
   #layout: Layout = new Map()
   /** Ids of the placed views, from the least to the most recently raised. Not saved. */
   #recency: string[] = []
@@ -222,7 +222,7 @@ export class MvPlayer extends HTMLElement {
   }
 
   /** Adds `view` as a child, for the source `sourceId`; throws at six views or a repeated id. It gets no place until `setLayout`. */
-  addView(view: MvView, sourceId: string): void {
+  addView(view: MultiviewView, sourceId: string): void {
     if (this.#views.size >= MAX_VIEWS) throw new Error(`The player holds at most ${MAX_VIEWS} views`)
     if (this.#views.has(sourceId)) throw new Error(`The player already has a view for ${sourceId}`)
     const onRemove = (): void => this.#dispatch('removerequest', { sourceId })
@@ -561,7 +561,7 @@ export class MvPlayer extends HTMLElement {
   #onPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || this.#press || !(event.target instanceof Element)) return
     if (event.target.closest('.remove')) return
-    const view = event.target.closest('mv-view')
+    const view = event.target.closest('multiview-view')
     const sourceId = [...this.#views].find(([, entry]) => entry.view === view)?.[0]
     const rect = sourceId === undefined ? undefined : this.#layout.get(sourceId)
     if (!view || sourceId === undefined || !rect) return
@@ -621,8 +621,8 @@ export class MvPlayer extends HTMLElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mv-player': MvPlayer
+    'multiview-player': MultiviewPlayer
   }
 }
 
-if (!customElements.get('mv-player')) customElements.define('mv-player', MvPlayer)
+if (!customElements.get('multiview-player')) customElements.define('multiview-player', MultiviewPlayer)

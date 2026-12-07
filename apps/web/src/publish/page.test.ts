@@ -54,7 +54,7 @@ function rig() {
   const header = renderFacts(facts)
   const page = new PublishPage(service)
   page.mount(root, header)
-  const cards = () => [...root.querySelectorAll('mv-stream-card')]
+  const cards = () => [...root.querySelectorAll('multiview-stream-card')]
   const add = root.querySelector<HTMLButtonElement>('button.add-card')!
   const relay = root.querySelector<HTMLInputElement>('input.relay')!
   return { worker, service, root, facts, header, page, cards, add, relay }
@@ -140,14 +140,14 @@ test('Go Live starts the card, Stop stops it, and remove removes it', () => {
   const { service, worker, root, cards } = rig()
   const [first] = service.table.cards
   service.table.edit(first!.id, { channel: 'news' })
-  const action = () => root.querySelector<HTMLButtonElement>('mv-stream-card button.action')!
+  const action = () => root.querySelector<HTMLButtonElement>('multiview-stream-card button.action')!
   action().click()
   expect(worker.posted).toMatchObject([{ type: 'start', id: first!.id, namespace: 'multiview/3f9a1c02/news' }])
   worker.reply({ type: 'live', id: first!.id })
   action().click()
   expect(worker.posted.at(-1)).toEqual({ type: 'stop', id: first!.id })
   worker.reply({ type: 'stopped', id: first!.id })
-  root.querySelector<HTMLButtonElement>('mv-stream-card button.remove')!.click()
+  root.querySelector<HTMLButtonElement>('multiview-stream-card button.remove')!.click()
   expect(cards()).toHaveLength(0)
 })
 
@@ -155,7 +155,7 @@ test('stats reach the card of their stream', () => {
   const { service, worker, root } = rig()
   goLive(service, worker)
   worker.reply({ type: 'stats', id: service.table.cards[0]!.id, fps: 10, dropped: 0, queue: 0 })
-  expect(root.querySelector('mv-stream-card .health')?.textContent).toBe('10 fps · 0 dropped · queue 0')
+  expect(root.querySelector('multiview-stream-card .health')?.textContent).toBe('10 fps · 0 dropped · queue 0')
 })
 
 test('unmount leaves the streams running and stops following the service', async () => {

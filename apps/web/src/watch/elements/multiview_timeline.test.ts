@@ -16,7 +16,7 @@
 
 import { beforeEach, expect, test, vi } from 'vitest'
 import { TimelineModel } from '../timeline_model'
-import { delayScale, delayToY, MvTimeline, readPalette, timeToX } from './mv_timeline'
+import { delayScale, delayToY, MultiviewTimeline, readPalette, timeToX } from './multiview_timeline'
 
 const NOW = 100_000
 
@@ -56,17 +56,17 @@ test('delayToY clamps into the line area and copes with no maximum', () => {
   expect(delayToY(5, 0, 10, 20)).toBe(30)
 })
 
-function timeline(): MvTimeline {
-  const element = document.createElement('mv-timeline')
+function timeline(): MultiviewTimeline {
+  const element = document.createElement('multiview-timeline')
   document.body.append(element)
   return element
 }
 
 beforeEach(() => document.body.replaceChildren())
 
-test('mv-timeline is defined and holds one canvas once connected', () => {
+test('multiview-timeline is defined and holds one canvas once connected', () => {
   const element = timeline()
-  expect(element).toBeInstanceOf(MvTimeline)
+  expect(element).toBeInstanceOf(MultiviewTimeline)
   expect(element.querySelectorAll('canvas')).toHaveLength(1)
   element.remove()
   document.body.append(element)

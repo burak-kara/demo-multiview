@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Relay config for the multi-view demo. Keys: vendor/moqtail/apps/relay/relay.example.yaml
+# Relay config for the multiview demo. Keys: vendor/moqtail/apps/relay/relay.example.yaml
 # (an unknown key is a startup error). Relative paths resolve from the repo root, where
 # scripts/relay.sh starts the relay.
 bind: '127.0.0.1:4433'

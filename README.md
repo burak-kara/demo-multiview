@@ -1,4 +1,4 @@
-# MOQtail multi-view demo
+# MOQtail multiview demo
 
 A publisher sends several camera tracks over MOQT, and a viewer shows them as a multiview player
 on one WebTransport session. It uses MOQT draft-22, MSF-01 with CMSF-01, and LOC packaging, with
