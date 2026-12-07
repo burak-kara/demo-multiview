@@ -17,6 +17,8 @@
 import { logger } from 'moqtail/util'
 import { type Bar, type Lane, type Marker, TIMELINE_WINDOW_MS, type TimelineModel } from '../timeline_model'
 
+const LOG = 'MultiviewTimeline'
+
 /** The smallest text drawn (CSS px): the MOQtail apps' smallest text, `text-[10px]`. */
 const MIN_FONT_PX = 10
 /** Delay above the baseline (ms) from which the delay line turns red. */
@@ -173,7 +175,7 @@ export class MultiviewTimeline extends HTMLElement {
     this.#palette = readPalette(style)
     if (!this.#palette && !this.#paletteLogged) {
       this.#paletteLogged = true
-      logger.error('multiview-timeline: a CSS token of the palette is missing; nothing is drawn')
+      logger.error(LOG, 'a CSS token of the palette is missing; nothing is drawn')
     }
   }
 
