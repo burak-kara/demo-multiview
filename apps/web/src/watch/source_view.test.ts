@@ -114,6 +114,13 @@ class FakePlayer {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener])
   }
 
+  off(event: string, listener: Listener): void {
+    this.listeners.set(
+      event,
+      (this.listeners.get(event) ?? []).filter((l) => l !== listener),
+    )
+  }
+
   emit(event: string, ...args: unknown[]): void {
     for (const listener of this.listeners.get(event) ?? []) listener(...args)
   }
@@ -327,8 +334,12 @@ async function waiting() {
   const states: SourceState[] = []
   view.on('state', (state) => states.push(state))
   await view.start()
-  return { player, view, states }
+  return { client, player, view, states }
 }
+
+/** An incoming stream of `track` opens on `client`: media data, unless the track is the catalog. */
+const data = (client: FakeClient, track: string, streamId = 1) =>
+  client.header({ streamId, at: 0, track: { namespace: NAMESPACE, name: track } })
 
 test('no playing within FIRST_FRAME_WAIT_MS of subscribing: the view says the publisher left', async () => {
   const { view, states } = await waiting()
@@ -344,10 +355,11 @@ test('no playing within FIRST_FRAME_WAIT_MS of subscribing: the view says the pu
   expect(states).toEqual(['left'])
 })
 
-test('playing at 5 s: the view plays and is never marked left', async () => {
-  const { player, view, states } = await waiting()
+test('media data at 5 s: the view plays and is never marked left', async () => {
+  const { client, player, view, states } = await waiting()
 
   vi.advanceTimersByTime(5000)
+  data(client, 'video')
   player.emit('playing')
   vi.advanceTimersByTime(10_000)
 
@@ -378,14 +390,102 @@ test('publisher left by the wait, then playing: the view recovers', async () => 
   expect(states).toEqual(['left', 'playing'])
 })
 
-test("after the wait, the player's own catalog timeout does not turn publisher left into an error", async () => {
+test('an error after the silent wait shows error', async () => {
   const { player, view } = await waiting()
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+  expect(view.state).toBe('left')
 
   player.emit('error', new Error('No catalog within 10000 ms'))
 
+  expect(view.state).toBe('error')
+  expect(view.element.message).toBe('No catalog within 10000 ms')
+})
+
+test('the first media data of the client plays a view left by the wait', async () => {
+  const { client, view, states } = await waiting()
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  data(client, 'video')
+
+  expect(view.state).toBe('playing')
+  expect(states).toEqual(['left', 'playing'])
+})
+
+test('a reconnect with no media marks the view left again', async () => {
+  const { client, player, view } = await waiting()
+  data(client, 'video')
+  player.emit('playing')
+  expect(view.state).toBe('playing')
+
+  player.emit('client', new FakeClient())
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
   expect(view.state).toBe('left')
   expect(view.element.message).toBe('Publisher left')
+})
+
+test('a playing after a reconnect does not stop the wait', async () => {
+  const { client, player, view } = await waiting()
+  data(client, 'video')
+  player.emit('playing')
+
+  // On `reconnected` the player emits the new client, then `playing` again as it resumes
+  player.emit('client', new FakeClient())
+  player.emit('playing')
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  expect(view.state).toBe('left')
+})
+
+test('media data of the new client keeps the view playing', async () => {
+  const { client, player, view } = await waiting()
+  data(client, 'video')
+  player.emit('playing')
+
+  const next = new FakeClient()
+  player.emit('client', next)
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS - 1)
+  data(next, 'video')
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  expect(view.state).toBe('playing')
+})
+
+test('catalog data alone does not stop the wait', async () => {
+  const { client, view, states } = await waiting()
+
+  vi.advanceTimersByTime(1000)
+  data(client, 'catalog')
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS - 1000)
+
+  expect(view.state).toBe('left')
+  expect(states).toEqual(['left'])
+})
+
+test('markLeft is final', async () => {
+  const { client, player, view, states } = await waiting()
+
+  view.markLeft()
+  player.emit('playing')
+  player.emit('error', new Error('relay gone'))
+  data(client, 'video')
+  player.emit('client', new FakeClient())
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  expect(view.state).toBe('left')
+  expect(view.element.message).toBe('Publisher left')
+  expect(states).toEqual(['left'])
+})
+
+test('the wait does not replace an error', async () => {
+  const { player, view } = await waiting()
+
+  player.emit('error', new Error('relay gone'))
+  player.emit('client', new FakeClient())
+  vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
+
+  expect(view.state).toBe('error')
+  expect(view.element.message).toBe('relay gone')
 })
 
 test('markLeft is final: a later playing does not bring the view back', async () => {

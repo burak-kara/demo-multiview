@@ -17,6 +17,7 @@
 import {
   SubscribeRequest,
   type ClientEvents,
+  type DataHeaderEvent,
   type DataStreamEndEvent,
   type MOQtailRequest,
   type SubscribeUpdateOptions,
@@ -142,6 +143,11 @@ export class FakeClient extends Emitter<ClientEvents> {
   /** A stream ends. */
   streamEnd(streamId: number, at: number, reason: DataStreamEndEvent['reason'] = 'fin'): void {
     this.emit('dataevent', { kind: 'end', direction: 'in', streamId, at, reason })
+  }
+
+  /** The track a stream carries: only a header that names its track is resolved here. */
+  trackNameOf(header: DataHeaderEvent): FullTrackName | undefined {
+    return header.fullTrackName
   }
 
   request(requestId: bigint): SubscribeRequest {

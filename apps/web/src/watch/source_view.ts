@@ -15,7 +15,7 @@
  */
 
 import type { Tuple } from 'moqtail/model'
-import { liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
+import { followData, liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
 import { Emitter, logger } from 'moqtail/util'
 import type { MultiviewView, ViewState } from './elements/multiview_view'
 import './elements/multiview_view'
@@ -27,10 +27,10 @@ const LOG = 'viewer/source'
 const INITIAL_PRIORITY = 192
 
 /**
- * How long a view waits for its first drawn frame (`playing`) after it subscribes. The relay can
- * announce a namespace whose publisher has left and answer its SUBSCRIBEs with SUBSCRIBE_OK and
- * no media (MOQtail finding #34), even after it delivered a catalog: such a view then says
- * "Publisher left", not "Loading…". A later `playing` brings it back.
+ * How long a view waits for media data from each new client of its player (the first one, and
+ * each one after a reconnect). The relay can announce a namespace whose publisher has left and
+ * answer its SUBSCRIBEs with SUBSCRIBE_OK and no media (MOQtail finding #34), even after it
+ * delivered a catalog: such a view then says "Publisher left", not "Loading…" or a frozen frame.
  */
 export const FIRST_FRAME_WAIT_MS = 6_000
 
@@ -46,6 +46,16 @@ export interface SourceViewEvents {
   priorityupdate: (requestId: bigint, priority: number) => void
 }
 
+/** Where a view is; {@link SourceView} lists what moves it from one phase to another. */
+type Phase =
+  | { state: 'loading' }
+  | { state: 'playing' }
+  | { state: 'error'; message: string }
+  | { state: 'left'; reason: 'done' | 'silent' }
+
+/** The track name of the catalog (MSF-01 §5): its data is not media. */
+const CATALOG_TRACK = 'catalog'
+
 const STATUS_TEXT: Record<SourceState, string> = {
   loading: 'Loading…',
   playing: '',
@@ -58,11 +68,22 @@ const STATUS_TEXT: Record<SourceState, string> = {
  * and a pinned rendition that `apply` sets. Every view's player shares the page's one MOQT
  * session. The caller places `element` on the page and removes it.
  *
- * State: `loading` until the player emits `playing`; `playing` on `playing`; `error` on the
- * player's `error` event or a failed `start` (detail: the message). `left` by `markLeft` is
- * final: later player events no longer change it (the publisher's namespace ended). `left` also
- * when the view is still loading {@link FIRST_FRAME_WAIT_MS} after the player's first client (it
- * subscribes then); that one ends with a later `playing`, and only then.
+ * A view is in one of four phases. The element shows its state, and `state` is emitted on each
+ * change:
+ *
+ * - `loading`: from the start until the view plays, fails or leaves.
+ * - `playing`: entered from `loading`, `left/silent` or `error` on the player's `playing` event or
+ *   on the first media data of the player's current client.
+ * - `error` (detail: the message): entered on the player's `error` event or a failed `start`, from
+ *   any phase except `left/done`.
+ * - `left`, with a reason:
+ *   - `done`: the publisher's namespace ended (`markLeft`). It is final: no later event changes it.
+ *   - `silent`: no media data came from the player's current client within
+ *     {@link FIRST_FRAME_WAIT_MS}, while the view was `loading` or `playing`.
+ *
+ * Each new client of the player (the first one, and each one after a reconnect) starts the wait
+ * again, unless the view is `left/done`. Media data is data of any track but the catalog; only it
+ * stops the wait. The wait never replaces an `error`, so Retry stays available.
  */
 export class SourceView {
   readonly sourceId: string
@@ -72,19 +93,19 @@ export class SourceView {
   readonly #events = new Emitter<SourceViewEvents>()
   readonly #priority: SubscriberPriority
   #player: MOQtailPlayer | undefined
-  #state: SourceState = 'loading'
+  #phase: Phase = { state: 'loading' }
   #lastPriority: number | undefined
   /** Settles when the running `apply` and those queued before it are done; never rejects. */
   #tail: Promise<void> = Promise.resolve()
   /** Counts `apply` calls: a queued call runs only if no newer call came after it. */
   #ticket = 0
   #destroyed = false
-  /** Runs out {@link FIRST_FRAME_WAIT_MS} after the first client unless the view played first. */
+  /** Runs out {@link FIRST_FRAME_WAIT_MS} after the current client unless media data came first. */
   #frameWait: ReturnType<typeof setTimeout> | undefined
-  /** Set once the wait started, so a reconnect does not start it again. */
-  #waited = false
-  /** True while `left` comes from the first-frame wait, not from `markLeft`. */
-  #silent = false
+  /** True once media data came from the player's current client. */
+  #mediaSeen = false
+  /** Stops following the player's data events. */
+  #stopData: (() => void) | undefined
 
   constructor(
     sourceId: string,
@@ -102,11 +123,11 @@ export class SourceView {
     })
     this.element = document.createElement('multiview-view')
     this.element.label = sourceId
-    this.#setState('loading')
+    this.#enter(this.#phase)
   }
 
   get state(): SourceState {
-    return this.#state
+    return this.#phase.state
   }
 
   get player(): MOQtailPlayer {
@@ -151,21 +172,22 @@ export class SourceView {
     player.on('client', (client) => {
       if (this.#destroyed) return
       this.#priority.attach(client)
-      this.#waitForFrame()
+      this.#waitForMedia()
     })
-    player.on('playing', () => {
+    this.#stopData = followData(player, (_event, track) => {
+      if (this.#destroyed || this.#mediaSeen || track === undefined || track === CATALOG_TRACK) return
+      this.#mediaSeen = true
       this.#stopWaiting()
-      // A view left by the wait plays again; one left by `markLeft` stays left
-      if (this.#silent) {
-        this.#silent = false
-        this.#show('playing')
-      } else this.#setState('playing')
+      this.#play()
+    })
+    // Not a stop for the wait: the player emits `playing` again as it resumes after a reconnect
+    player.on('playing', () => {
+      this.#play()
       this.#showBadge()
     })
     player.on('error', (error) => {
       logger.warn(LOG, `view ${this.sourceId}`, error)
-      this.#stopWaiting()
-      this.#setState('error', error.message)
+      this.#fail(error.message)
     })
     player.on('renditionchange', (_source, rendition) => {
       this.#showBadge()
@@ -175,7 +197,7 @@ export class SourceView {
     try {
       await player.start()
     } catch (error) {
-      this.#setState('error', error instanceof Error ? error.message : String(error))
+      this.#fail(error instanceof Error ? error.message : String(error))
       throw error
     }
   }
@@ -201,8 +223,7 @@ export class SourceView {
   /** The source's namespace ended (NAMESPACE_DONE): the view stays and says so. */
   markLeft(): void {
     this.#stopWaiting()
-    this.#silent = false
-    this.#setState('left')
+    if (!this.#isDone()) this.#enter({ state: 'left', reason: 'done' })
   }
 
   /**
@@ -212,6 +233,8 @@ export class SourceView {
   async destroy(): Promise<void> {
     this.#destroyed = true
     this.#stopWaiting()
+    this.#stopData?.()
+    this.#stopData = undefined
     this.#priority.detach()
     try {
       await this.#player?.destroy()
@@ -267,16 +290,17 @@ export class SourceView {
     this.element.badge = parts.filter((part) => part !== undefined).join(' · ')
   }
 
-  /** Starts the first-frame wait once, on the first client: the player subscribes next. */
-  #waitForFrame(): void {
-    if (this.#waited) return
-    this.#waited = true
+  /** Starts the wait for the new client's first media data: the player subscribes on it next. */
+  #waitForMedia(): void {
+    this.#stopWaiting()
+    this.#mediaSeen = false
+    if (this.#isDone()) return
     this.#frameWait = setTimeout(() => {
       this.#frameWait = undefined
-      if (this.#state !== 'loading') return
-      logger.warn(LOG, `view ${this.sourceId}: no frame within ${FIRST_FRAME_WAIT_MS} ms: shown as publisher left`)
-      this.#setState('left')
-      this.#silent = true
+      const { state } = this.#phase
+      if (state !== 'loading' && state !== 'playing') return
+      logger.warn(LOG, `view ${this.sourceId}: no media within ${FIRST_FRAME_WAIT_MS} ms: shown as publisher left`)
+      this.#enter({ state: 'left', reason: 'silent' })
     }, FIRST_FRAME_WAIT_MS)
   }
 
@@ -285,16 +309,29 @@ export class SourceView {
     this.#frameWait = undefined
   }
 
-  #setState(state: SourceState, detail?: string): void {
-    if (this.#state === 'left') return
-    this.#show(state, detail)
+  /** Enters `playing` from `loading`, `left/silent` or `error`; does nothing in another phase. */
+  #play(): void {
+    if (this.#phase.state === 'playing' || this.#isDone()) return
+    this.#enter({ state: 'playing' })
   }
 
-  #show(state: SourceState, detail?: string): void {
-    this.#state = state
-    this.element.state = state
-    this.element.message = detail ?? STATUS_TEXT[state]
-    this.#events.emit('state', state, detail)
+  /** Enters `error` from any phase except `left/done`. */
+  #fail(message: string): void {
+    this.#stopWaiting()
+    if (!this.#isDone()) this.#enter({ state: 'error', message })
+  }
+
+  #isDone(): boolean {
+    return this.#phase.state === 'left' && this.#phase.reason === 'done'
+  }
+
+  /** The only writer of the phase: shows it on the element and emits `state`. */
+  #enter(phase: Phase): void {
+    this.#phase = phase
+    const detail = phase.state === 'error' ? phase.message : undefined
+    this.element.state = phase.state
+    this.element.message = detail ?? STATUS_TEXT[phase.state]
+    this.#events.emit('state', phase.state, detail)
   }
 }
 

@@ -164,7 +164,7 @@ export class MultiviewApp {
   readonly #described = new Map<string, Map<string, { rank: number; tier: Tier }>>()
   #hovered: string | undefined
   #layout: Layout = new Map()
-  /** The directory's last list, since the current client was attached. */
+  /** The directory's last list. */
   #discovered: readonly string[] = []
   /** The admitted sources of `#discovered`. */
   #announced: readonly string[] = []
@@ -244,7 +244,7 @@ export class MultiviewApp {
   /** Applies `admit` again to the discovered sources: a newly admitted one joins or is offered as when it is announced. */
   recheck(): void {
     if (this.#stopping) return
-    this.#onDirectory(this.#discovered)
+    this.#onDirectory(this.#discovered, 'update')
   }
 
   /** Removes the view of `sourceId` and destroys its player; nothing else moves. */
@@ -487,9 +487,6 @@ export class MultiviewApp {
     this.#client = client
     this.#feed.attach(client)
     this.#wireFeed.attach(client)
-    // The directory lists the new client's namespaces from empty; that is no NAMESPACE_DONE
-    this.#discovered = []
-    this.#announced = []
     const attached = this.#deps.directory
       .attach(client)
       .catch((error: unknown) => logger.warn(LOG, 'SUBSCRIBE_NAMESPACE was not sent', error))
@@ -538,8 +535,13 @@ export class MultiviewApp {
     this.#onClient(client)
   }
 
-  readonly #onDirectory = (sources: readonly string[]): void => {
-    const previous = new Set(this.#announced)
+  /**
+   * Follows the directory's list. A source that leaves it on an `update` (NAMESPACE_DONE) marks its
+   * view left. A `reset` lists a new client's namespaces from empty: that is no NAMESPACE_DONE, so
+   * it marks none.
+   */
+  readonly #onDirectory = (sources: readonly string[], cause: 'reset' | 'update'): void => {
+    const previous = new Set(cause === 'reset' ? [] : this.#announced)
     this.#discovered = sources
     const { admit } = this.#deps
     this.#announced = [...new Set(sources)].filter((id) => !admit || admit(id))

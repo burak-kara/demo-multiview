@@ -55,6 +55,19 @@ test('change carries the sorted list', async () => {
   expect(seen).toEqual([['cam-2'], ['cam-1', 'cam-2']])
 })
 
+test('attach emits reset with an empty list', async () => {
+  const client = new FakeClient()
+  const directory = newDirectory()
+  const seen: [readonly string[], string][] = []
+  directory.on('change', (sources, cause) => seen.push([sources, cause]))
+  await directory.attach(client)
+  client.announce('multiview', 'cam-1')
+  expect(seen).toEqual([
+    [[], 'reset'],
+    [['cam-1'], 'update'],
+  ])
+})
+
 test('another prefix is ignored', async () => {
   const client = new FakeClient()
   const directory = newDirectory()
