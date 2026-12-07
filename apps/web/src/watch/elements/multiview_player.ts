@@ -71,8 +71,9 @@ const clearMask = (element: HTMLElement): void => {
  * views in the order of the layout given to `setLayout`. A `ViewDragController` turns pointer drags
  * into `layoutrequest`s.
  *
- * Children, by class: `controls` (the `<multiview-controls>` bar, documented there), `outline` (the
- * drag preview), `empty` and `error`. Host attribute: `badges-hidden`, which the bar toggles. View
+ * Children, in DOM order (so in stacking order): `views` (the isolated layer that holds the views),
+ * `outline` (the drag preview), `empty`, `error` and `controls` (the `<multiview-controls>` bar,
+ * documented there). Host attribute: `badges-hidden`, which the bar toggles. View
  * attribute: `bottom-row` (the view ends on the last grid row; the CSS lifts its resize handle above
  * the control bar).
  */
@@ -88,6 +89,8 @@ export class MultiviewPlayer extends HTMLElement {
   #selected: string | undefined
   #built = false
 
+  /** The views' own isolated layer: the overlays that follow it stack above the views by DOM order. */
+  readonly #viewsLayer = element('div', 'views')
   readonly #controls = document.createElement('multiview-controls')
   readonly #outline = element('div', 'outline')
   readonly #empty = element('div', 'empty')
@@ -120,7 +123,7 @@ export class MultiviewPlayer extends HTMLElement {
       this.#built = true
       this.setAttribute('tabindex', '0')
       this.#build()
-      this.append(this.#outline, this.#empty, this.#error, this.#controls)
+      this.append(this.#viewsLayer, this.#outline, this.#empty, this.#error, this.#controls)
     }
   }
 
@@ -137,7 +140,7 @@ export class MultiviewPlayer extends HTMLElement {
     view.addEventListener('removerequest', onRemove)
     this.#views.set(sourceId, { view, onRemove })
     this.#viewIds.set(view, sourceId)
-    this.append(view)
+    this.#viewsLayer.append(view)
     this.#place(sourceId)
   }
 

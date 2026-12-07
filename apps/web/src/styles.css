@@ -475,8 +475,15 @@ multiview-view[bottom-row] .resize-handle {
   inset-block-end: var(--bar-clearance);
 }
 
-/* Views take z-index 1 to MAX_VIEWS (6) from the player. The drag preview is above them, below
-   the overlays. */
+/* The views' layer. It is isolated, so the views' z-index 1 to MAX_VIEWS (6), set by the player,
+   stays inside it. Its siblings (the drag preview, the overlays, the control bar) follow it in
+   DOM order and stack above it without a z-index. */
+multiview-player .views {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
 multiview-player .outline {
   position: absolute;
   left: calc(var(--x) * 100% / 12);
@@ -488,16 +495,16 @@ multiview-player .outline {
     transition-duration: 0.18s;
     transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
   }
-  z-index: 7;
   border: 2px dashed var(--highlight);
   pointer-events: none;
   @apply bg-orange-400/12;
 }
 
 /* The Video.js skin's backdrop under the control bar (`.video-controls-backdrop`): it keeps the
-   bar's white text readable over a bright frame, and fades with the bar. Above the views, below
-   the overlays; it takes no pointer. */
-multiview-player::after {
+   bar's white text readable over a bright frame, and fades with the bar. It is the views layer's
+   last child, so it must be above the views' z-index 1 to 6 and below the siblings that follow
+   the layer; it takes no pointer. */
+multiview-player .views::after {
   content: '';
   position: absolute;
   inset-inline: 0;
@@ -516,17 +523,14 @@ multiview-player::after {
   transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
 }
 
-multiview-player:has(> multiview-controls[controls-idle])::after {
+multiview-player:has(> multiview-controls[controls-idle]) .views::after {
   opacity: 0;
 }
 
-/* Overlays and the control bar are appended before the views: they need an explicit stacking,
-   above the views' 1..MAX_VIEWS. */
 multiview-player .empty,
 multiview-player .error {
   position: absolute;
   inset: 0;
-  z-index: 8;
   display: grid;
   place-content: center;
   justify-items: center;
@@ -584,7 +588,6 @@ multiview-player .controls {
   position: absolute;
   inset-inline: var(--bar-inset);
   inset-block-end: var(--bar-inset);
-  z-index: 9;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
