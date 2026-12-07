@@ -33,6 +33,16 @@ export type DiscoveryClient = DirectoryClient & WireLogClient & { disconnect(rea
 
 type NamespaceSubscription = Awaited<ReturnType<DirectoryClient['subscribeNamespace']>>
 
+/** The events of a {@link SourceDirectory}. */
+export interface SourceDirectoryEvents {
+  /**
+   * The sorted list, after each change. `reset`: the list was cleared for a new client, which sends
+   * NAMESPACE again for every known namespace; no source ended. `update`: NAMESPACE or
+   * NAMESPACE_DONE.
+   */
+  change: (sources: readonly string[], cause: 'reset' | 'update') => void
+}
+
 /** The source ID of a namespace suffix: its path without the leading `/`. */
 function sourceId(suffix: Tuple): string {
   return suffix.toUtf8Path().replace(/^\//, '')
@@ -41,9 +51,9 @@ function sourceId(suffix: Tuple): string {
 /**
  * The sources the relay knows under one namespace prefix, learned with SUBSCRIBE_NAMESPACE
  * (moqt-22 §9.15): NAMESPACE adds a source, NAMESPACE_DONE removes it. Emits `change` with the
- * sorted list.
+ * sorted list and its cause.
  */
-export class SourceDirectory extends Emitter<{ change: (sources: readonly string[]) => void }> {
+export class SourceDirectory extends Emitter<SourceDirectoryEvents> {
   readonly #prefix: Tuple
   readonly #path: string
   readonly #found = new Set<string>()
@@ -63,8 +73,9 @@ export class SourceDirectory extends Emitter<{ change: (sources: readonly string
 
   /**
    * Subscribes to the prefix on `client`. Does nothing when `client` is already attached. A
-   * different client replaces the old one: the list is cleared, because the relay sends NAMESPACE
-   * again for every known namespace. A REQUEST_ERROR is logged and leaves the list empty.
+   * different client replaces the old one: the list is cleared, at once and with cause `reset`,
+   * because the relay sends NAMESPACE again for every known namespace. A REQUEST_ERROR is logged
+   * and leaves the list empty.
    */
   async attach(client: DirectoryClient): Promise<void> {
     if (client === this.#client) return
@@ -74,7 +85,7 @@ export class SourceDirectory extends Emitter<{ change: (sources: readonly string
     client.on('peernamespace', this.#onNamespace)
     client.on('peernamespacedone', this.#onNamespaceDone)
     this.#found.clear()
-    this.#emitChange()
+    this.#emitChange('reset')
     if (previous) await this.#cancel(previous)
     if (this.#client !== client) return
     const subscription = await client.subscribeNamespace(this.#prefix)
@@ -119,16 +130,16 @@ export class SourceDirectory extends Emitter<{ change: (sources: readonly string
     const id = sourceId(suffix)
     if (this.#found.has(id)) return
     this.#found.add(id)
-    this.#emitChange()
+    this.#emitChange('update')
   }
 
   readonly #onNamespaceDone = (prefix: Tuple, suffix: Tuple): void => {
     if (prefix.toUtf8Path() !== this.#path) return
-    if (this.#found.delete(sourceId(suffix))) this.#emitChange()
+    if (this.#found.delete(sourceId(suffix))) this.#emitChange('update')
   }
 
-  #emitChange(): void {
-    this.emit('change', this.sources)
+  #emitChange(cause: 'reset' | 'update'): void {
+    this.emit('change', this.sources, cause)
   }
 }
 

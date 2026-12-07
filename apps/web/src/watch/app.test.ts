@@ -377,7 +377,7 @@ test('a seventh source is not added and a shown source is not added twice', asyn
   document.body.replaceChildren()
   const one = rig(['cam-1'])
   await one.app.start()
-  one.directory.emit('change', ['cam-1', 'cam-2', 'cam-2', 'cam-1'])
+  one.directory.emit('change', ['cam-1', 'cam-2', 'cam-2', 'cam-1'], 'update')
   await settle()
   expect(one.createView.mock.calls.map(([id]) => id)).toEqual(['cam-1', 'cam-2'])
   expect(ids(one.player)).toEqual(['cam-1', 'cam-2'])
@@ -396,11 +396,22 @@ test('NAMESPACE_DONE for a shown source marks it left and keeps it', async () =>
   expect(view('cam-1').left).toBe(false)
   expect([...app.layout.keys()]).toEqual(['cam-1', 'cam-2'])
   expect(ids(player)).toEqual(['cam-1', 'cam-2'])
+})
 
-  // A reconnect starts the list again from empty: that is not NAMESPACE_DONE
-  view('cam-1').player.emit('client', new FakeClient())
+test('a reset does not mark shown views left', async () => {
+  const { app, directory, view } = rig(['cam-1', 'cam-2'])
+  await app.start()
+  const a = new FakeClient()
+  view('cam-1').player.emit('client', a)
   await settle()
+  a.announce('multiview', 'cam-1')
+  a.announce('multiview', 'cam-2')
+
+  // A new client starts the list again from empty: that is no NAMESPACE_DONE
+  await directory.attach(new FakeClient())
+
   expect(view('cam-1').left).toBe(false)
+  expect(view('cam-2').left).toBe(false)
 })
 
 test('the switch delay runs from the request to the matching rendition event', async () => {
@@ -465,7 +476,7 @@ test('when every view fails, the error shows and retry recreates the views', asy
 test('add places at the first free spot; removing the last view still offers its source', async () => {
   const { app, player, directory, view } = rig(['cam-1'])
   await app.start()
-  directory.emit('change', ['cam-1'])
+  directory.emit('change', ['cam-1'], 'update')
   app.request('cam-1', { x: 0, y: 0, w: 8, h: 4 })
   app.add('cam-9')
   expect(app.layout.get('cam-9')).toEqual<Rect>({ x: 8, y: 0, w: 4, h: 2 })
@@ -492,7 +503,7 @@ test('removing the last view shows the empty state when no source is announced',
 test('removing the last view says how many announced sources "+" offers', async () => {
   const { app, player, directory } = rig(['cam-1'])
   await app.start()
-  directory.emit('change', ['cam-1'])
+  directory.emit('change', ['cam-1'], 'update')
   const setEmpty = vi.spyOn(player, 'setEmpty')
   app.remove('cam-1')
   expect(setEmpty).toHaveBeenLastCalledWith(offerText(1))
@@ -1046,13 +1057,13 @@ test('offer: announced sources are only offered by "+", and the empty player cou
   const setAvailable = vi.spyOn(player, 'setAvailable')
   const setEmpty = vi.spyOn(player, 'setEmpty')
   await app.start()
-  directory.emit('change', ['news', 'quiz'])
+  directory.emit('change', ['news', 'quiz'], 'update')
   expect(ids(player)).toEqual([])
   expect(setAvailable).toHaveBeenLastCalledWith(['news', 'quiz'], false)
   expect(setEmpty).toHaveBeenLastCalledWith(offerText(2))
 
   app.add('news')
-  directory.emit('change', ['news', 'quiz', 'talk'])
+  directory.emit('change', ['news', 'quiz', 'talk'], 'update')
   expect(ids(player)).toEqual(['news'])
   expect(setAvailable).toHaveBeenLastCalledWith(['quiz', 'talk'], false)
 })
