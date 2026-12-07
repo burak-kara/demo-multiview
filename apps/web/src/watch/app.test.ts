@@ -17,8 +17,8 @@
 import { Tuple } from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
 import { beforeEach, expect, test, vi } from 'vitest'
-import { EMPTY_TEXT, MultiviewApp, type ViewHandle } from './app'
-import { type DirectoryClient, SourceDirectory } from './discovery'
+import { EMPTY_TEXT, MultiviewApp, offerText, type AppConfig, type ViewHandle } from './app'
+import { type DirectoryClient, type DiscoveryClient, SourceDirectory } from './discovery'
 import type { MvPlayer } from './elements/mv_player'
 import './elements/mv_player'
 import './elements/mv_view'
@@ -141,7 +141,15 @@ class FakeView implements ViewHandle {
 }
 
 /** An app on a real player and directory, with fake views and a settable clock. */
-function rig(sources: string[], options: { pending?: boolean; admit?: (sourceId: string) => boolean } = {}) {
+function rig(
+  sources: string[],
+  options: {
+    pending?: boolean
+    admit?: (sourceId: string) => boolean
+    announced?: AppConfig['announced']
+    connect?: () => Promise<DiscoveryClient>
+  } = {},
+) {
   const player = document.createElement('mv-player')
   document.body.append(player)
   const directory = new SourceDirectory(Tuple.fromUtf8Path('multiview'))
@@ -161,7 +169,11 @@ function rig(sources: string[], options: { pending?: boolean; admit?: (sourceId:
   wireLog.log = log
   const sessions: number[] = []
   const clock = { now: 0 }
-  const config = { relayUrl: 'moqt://127.0.0.1:4433', prefix: 'multiview', sources }
+  const config = {
+    prefix: 'multiview',
+    sources,
+    ...(options.announced && { announced: options.announced }),
+  }
   const app = new MultiviewApp(config, {
     player,
     directory,
@@ -174,6 +186,7 @@ function rig(sources: string[], options: { pending?: boolean; admit?: (sourceId:
     createView,
     now: () => clock.now,
     ...(options.admit && { admit: options.admit }),
+    ...(options.connect && { connect: options.connect }),
   })
   /** The latest view made for `sourceId`. */
   const view = (sourceId: string): FakeView => {
@@ -472,13 +485,13 @@ test('removing the last view shows the empty state when no source is announced',
   expect(setEmpty).toHaveBeenLastCalledWith(EMPTY_TEXT)
 })
 
-test('removing the last view keeps the empty state hidden while a source is announced', async () => {
+test('removing the last view says how many announced sources "+" offers', async () => {
   const { app, player, directory } = rig(['cam-1'])
   await app.start()
   directory.emit('change', ['cam-1'])
   const setEmpty = vi.spyOn(player, 'setEmpty')
   app.remove('cam-1')
-  expect(setEmpty).not.toHaveBeenCalledWith(EMPTY_TEXT)
+  expect(setEmpty).toHaveBeenLastCalledWith(offerText(1))
 })
 
 test('start restores the saved layout and leaves the saved rects as they are', async () => {
@@ -978,4 +991,123 @@ test('a removed or retried view keeps no listener of the app', async () => {
   expect(created.at(-1)).not.toBe(failed)
   expect(failed.listeners).toBe(0)
   expect(failed.player.listeners).toBe(0)
+})
+
+/** A discovery session that the test opens when it likes: `open` hands over a new client. */
+function discoverySessions() {
+  const opened: FakeClient[] = []
+  const waiting: ((client: FakeClient) => void)[] = []
+  const connect = vi.fn(() => new Promise<DiscoveryClient>((resolve) => waiting.push(resolve)))
+  const open = async (): Promise<FakeClient> => {
+    const client = new FakeClient()
+    opened.push(client)
+    waiting.shift()?.(client)
+    await settle()
+    return client
+  }
+  return { connect, open, opened }
+}
+
+test('offer: announced sources are only offered by "+", and the empty player counts them', async () => {
+  const { app, player, directory } = rig([], { announced: 'offer' })
+  const setAvailable = vi.spyOn(player, 'setAvailable')
+  const setEmpty = vi.spyOn(player, 'setEmpty')
+  await app.start()
+  directory.emit('change', ['news', 'quiz'])
+  expect(ids(player)).toEqual([])
+  expect(setAvailable).toHaveBeenLastCalledWith(['news', 'quiz'], false)
+  expect(setEmpty).toHaveBeenLastCalledWith(offerText(2))
+
+  app.add('news')
+  directory.emit('change', ['news', 'quiz', 'talk'])
+  expect(ids(player)).toEqual(['news'])
+  expect(setAvailable).toHaveBeenLastCalledWith(['quiz', 'talk'], false)
+})
+
+test('with no view, discovery runs on a session of its own, which the header counts', async () => {
+  const { connect, open } = discoverySessions()
+  const { app, player, sessions } = rig([], { announced: 'offer', connect })
+  await app.start()
+  expect(connect).toHaveBeenCalledTimes(1)
+  expect(sessions).not.toContain(1)
+
+  const discovery = await open()
+  expect(discovery.namespacePrefixes).toEqual(['/multiview'])
+  expect(sessions.at(-1)).toBe(1)
+  discovery.announce('multiview', 'news')
+  expect(player.querySelector('.add-option')?.textContent).toBe('news')
+})
+
+test('a view does not open a discovery session', async () => {
+  const { connect } = discoverySessions()
+  const { app } = rig(['cam-1'], { connect })
+  await app.start()
+  expect(connect).not.toHaveBeenCalled()
+})
+
+test("a view's shared client replaces the discovery session, which closes once the directory left it", async () => {
+  const { connect, open } = discoverySessions()
+  const { app, sessions, view } = rig([], { announced: 'offer', connect })
+  await app.start()
+  const discovery = await open()
+  discovery.announce('multiview', 'news')
+
+  app.add('news')
+  // The view's player has no client yet: discovery still runs and still counts
+  expect(discovery.disconnectCount).toBe(0)
+  expect(sessions.at(-1)).toBe(1)
+
+  const shared = new FakeClient()
+  view('news').player.connect(shared)
+  expect(sessions.at(-1)).toBe(1)
+  await settle()
+  expect(shared.namespacePrefixes).toEqual(['/multiview'])
+  expect(discovery.cancelCount).toBe(1)
+  expect(discovery.disconnectCount).toBe(1)
+})
+
+test('removing the last view opens a new discovery session', async () => {
+  const { connect, open } = discoverySessions()
+  const { app, view } = rig(['cam-1'], { connect })
+  await app.start()
+  view('cam-1').player.connect(new FakeClient())
+  await settle()
+
+  app.remove('cam-1')
+  expect(connect).toHaveBeenCalledTimes(1)
+  const discovery = await open()
+  expect(discovery.namespacePrefixes).toEqual(['/multiview'])
+})
+
+test("a discovery session that sets up after a view's client came is closed at once", async () => {
+  const { connect, open } = discoverySessions()
+  const { app, sessions, view } = rig([], { announced: 'offer', connect })
+  await app.start()
+  app.add('news')
+  view('news').player.connect(new FakeClient())
+  await settle()
+
+  const late = await open()
+  expect(late.disconnectCount).toBe(1)
+  expect(late.namespacePrefixes).toEqual([])
+  expect(sessions.at(-1)).toBe(1)
+})
+
+test('a discovery session that ends by itself no longer counts', async () => {
+  const { connect, open } = discoverySessions()
+  const { app, sessions } = rig([], { connect })
+  await app.start()
+  const discovery = await open()
+  expect(sessions.at(-1)).toBe(1)
+  discovery.terminate()
+  expect(sessions.at(-1)).toBe(0)
+})
+
+test('stop closes the discovery session', async () => {
+  const { connect, open } = discoverySessions()
+  const { app } = rig([], { connect })
+  await app.start()
+  const discovery = await open()
+  await app.stop()
+  expect(discovery.disconnectCount).toBe(1)
 })
