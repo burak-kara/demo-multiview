@@ -41,6 +41,22 @@ export class FakeClient extends Emitter<ClientEvents> {
   namespaceReply?: 'requestOk' | 'requestError'
   /** How many times the session was closed. */
   disconnectCount = 0
+  readonly #listeners = new Map<string, Set<unknown>>()
+
+  override on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void {
+    this.#listeners.set(event, (this.#listeners.get(event) ?? new Set()).add(listener))
+    super.on(event, listener)
+  }
+
+  override off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void {
+    this.#listeners.get(event)?.delete(listener)
+    super.off(event, listener)
+  }
+
+  /** How many listeners `event` has now. */
+  listenerCount(event: keyof ClientEvents & string): number {
+    return this.#listeners.get(event)?.size ?? 0
+  }
 
   disconnect(): Promise<void> {
     this.disconnectCount += 1
