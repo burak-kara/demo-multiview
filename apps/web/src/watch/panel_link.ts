@@ -68,7 +68,7 @@ export class PanelLink {
       panel.addEventListener(
         'hoversource',
         (event) => {
-          const { sourceId } = (event as CustomEvent<{ sourceId: string | undefined }>).detail
+          const { sourceId } = event.detail
           this.#highlight(sourceId ?? player.selected)
           for (const [id, view] of this.#views) view.highlighted = id === sourceId
         },
@@ -78,7 +78,7 @@ export class PanelLink {
     wireLog.addEventListener(
       'pausechange',
       (event) => {
-        const { paused } = (event as CustomEvent<{ paused: boolean }>).detail
+        const { paused } = event.detail
         if (wireLog.log) wireLog.log.paused = paused
         timeline.paused = paused
         wireLog.paused = paused

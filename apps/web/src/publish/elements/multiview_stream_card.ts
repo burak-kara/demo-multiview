@@ -55,6 +55,9 @@ const PATTERN_INTERVAL_MS = 1000 / LADDERS.test.framerate
 const CAMERA_PREFIX = 'camera:'
 
 /** The heights of a kind's renditions: `720·180`, `720·360·180`. */
+/** A source kind with no device to choose: its option value is the kind itself. */
+const isPatternKind = (value: string): value is Exclude<SourceKind, 'camera'> => value === 'screen' || value === 'test'
+
 const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r) => r.height).join('·')
 
 /**
@@ -109,7 +112,10 @@ export class MultiviewStreamCard extends HTMLElement {
     this.#video.playsInline = true
     this.#canvas.width = PREVIEW_WIDTH
     this.#canvas.height = PREVIEW_HEIGHT
-    this.#source.addEventListener('change', () => this.#edit(this.#patchOf(this.#source.value)))
+    this.#source.addEventListener('change', () => {
+      const patch = this.#patchOf(this.#source.value)
+      if (patch !== undefined) this.#edit(patch)
+    })
     this.#channel.addEventListener('input', () => this.#edit({ channel: this.#channel.value }))
     acceptHintOnTab(this.#channel)
     this.#action.addEventListener('click', () => {
@@ -302,8 +308,8 @@ export class MultiviewStreamCard extends HTMLElement {
     this.#source.value = value
   }
 
-  #patchOf(value: string): StreamPatch {
-    if (!value.startsWith(CAMERA_PREFIX)) return { kind: value as Exclude<SourceKind, 'camera'> }
+  #patchOf(value: string): StreamPatch | undefined {
+    if (!value.startsWith(CAMERA_PREFIX)) return isPatternKind(value) ? { kind: value } : undefined
     const deviceId = value.slice(CAMERA_PREFIX.length)
     // Before the first camera permission the browser lists a camera with no id: the browser picks it
     return deviceId === '' ? { kind: 'camera' } : { kind: 'camera', deviceId }
@@ -384,5 +390,13 @@ if (!customElements.get('multiview-stream-card')) customElements.define('multivi
 declare global {
   interface HTMLElementTagNameMap {
     'multiview-stream-card': MultiviewStreamCard
+  }
+
+  /** The bubbling events of `<multiview-stream-card>`, with their payloads. */
+  interface HTMLElementEventMap {
+    cardedit: CustomEvent<CardEdit>
+    cardstart: CustomEvent<{ id: number }>
+    cardstop: CustomEvent<{ id: number }>
+    cardremove: CustomEvent<{ id: number }>
   }
 }

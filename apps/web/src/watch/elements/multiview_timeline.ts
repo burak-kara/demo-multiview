@@ -484,6 +484,11 @@ declare global {
   interface HTMLElementTagNameMap {
     'multiview-timeline': MultiviewTimeline
   }
+
+  /** The bubbling events of `<multiview-timeline>`, with their payloads. */
+  interface HTMLElementEventMap {
+    hoversource: CustomEvent<{ sourceId: string | undefined }>
+  }
 }
 
 if (!customElements.get('multiview-timeline')) customElements.define('multiview-timeline', MultiviewTimeline)

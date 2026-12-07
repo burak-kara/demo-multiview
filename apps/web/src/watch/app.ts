@@ -117,8 +117,6 @@ interface ViewRecord {
   tracks?: Map<string, { rank: number; tier: Tier }>
 }
 
-const detail = <T>(event: Event): T => (event as CustomEvent<T>).detail
-
 const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladder.find((r) => r.id === id)?.height ?? 0
 
 /**
@@ -342,15 +340,15 @@ export class MultiviewApp {
     player.addEventListener(
       'layoutrequest',
       (event) => {
-        const { sourceId, rect } = detail<{ sourceId: string; rect: Rect }>(event)
+        const { sourceId, rect } = event.detail
         this.request(sourceId, rect)
       },
       { signal },
     )
-    player.addEventListener('removerequest', (event) => this.remove(detail<{ sourceId: string }>(event).sourceId), {
+    player.addEventListener('removerequest', (event) => this.remove(event.detail.sourceId), {
       signal,
     })
-    player.addEventListener('addrequest', (event) => this.add(detail<{ sourceId: string }>(event).sourceId), {
+    player.addEventListener('addrequest', (event) => this.add(event.detail.sourceId), {
       signal,
     })
     player.addEventListener('resetrequest', () => this.reset(), { signal })

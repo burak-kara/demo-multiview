@@ -275,4 +275,10 @@ declare global {
   interface HTMLElementTagNameMap {
     'multiview-wire-log': MultiviewWireLog
   }
+
+  /** The bubbling events of `<multiview-wire-log>`, with their payloads. */
+  interface HTMLElementEventMap {
+    hoversource: CustomEvent<{ sourceId: string | undefined }>
+    pausechange: CustomEvent<{ paused: boolean }>
+  }
 }

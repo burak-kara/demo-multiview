@@ -22,7 +22,7 @@ import { Check, Copy, ExternalLink, icon, Plus } from '../shell/icons'
 import { listCameras } from './capture'
 import { MAX_STREAMS, type SourceKind } from './config'
 import './elements/multiview_stream_card'
-import type { CameraInfo, CardEdit, MultiviewStreamCard } from './elements/multiview_stream_card'
+import type { CameraInfo, MultiviewStreamCard } from './elements/multiview_stream_card'
 import { cardsHoldRelay, type PublishService, type StreamStats } from './service'
 import type { StreamCard } from './streams'
 
@@ -181,15 +181,15 @@ export class PublishPage implements Page {
     cards.addEventListener(
       'cardedit',
       (event) => {
-        const { id, patch } = detail<CardEdit>(event)
+        const { id, patch } = event.detail
         service.table.edit(id, patch)
       },
       { signal },
     )
     // Called within the click: a camera or screen capture needs its user activation
-    cards.addEventListener('cardstart', (event) => service.start(detail<{ id: number }>(event).id), { signal })
-    cards.addEventListener('cardstop', (event) => service.stop(detail<{ id: number }>(event).id), { signal })
-    cards.addEventListener('cardremove', (event) => service.table.remove(detail<{ id: number }>(event).id), {
+    cards.addEventListener('cardstart', (event) => service.start(event.detail.id), { signal })
+    cards.addEventListener('cardstop', (event) => service.stop(event.detail.id), { signal })
+    cards.addEventListener('cardremove', (event) => service.table.remove(event.detail.id), {
       signal,
     })
     if ('mediaDevices' in navigator)
@@ -303,8 +303,6 @@ export class PublishPage implements Page {
     this.#copied = setTimeout(() => show(false), COPIED_MS)
   }
 }
-
-const detail = <T>(event: Event): T => (event as CustomEvent<T>).detail
 
 /** The nodes of the page's own static markup. */
 function fragment(html: string): DocumentFragment {

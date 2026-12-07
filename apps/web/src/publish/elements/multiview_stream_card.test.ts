@@ -184,6 +184,18 @@ test('Tab in the empty channel field takes the hint as the channel', () => {
   expect(edits).toEqual([{ id: 1, patch: { channel: 'harbor' } }])
 })
 
+test('an unknown source kind from the select is ignored', () => {
+  const { element, source } = rig()
+  const listener = vi.fn()
+  element.addEventListener('cardedit', listener)
+  const option = document.createElement('option')
+  option.value = 'bogus'
+  source.append(option)
+  source.value = 'bogus'
+  source.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(listener).not.toHaveBeenCalled()
+})
+
 test('a camera without a device id (no permission yet) selects the kind only', () => {
   const { element, source, show } = rig()
   show({ cameras: [{ deviceId: '', label: '' }] })

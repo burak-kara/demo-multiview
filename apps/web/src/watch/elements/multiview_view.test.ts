@@ -66,6 +66,16 @@ test('the remove button dispatches removerequest on the view', () => {
   expect(requests).toBe(1)
 })
 
+test('an unknown state attribute is ignored', () => {
+  const view = connected()
+  view.state = 'playing'
+  view.setAttribute('state', 'bogus')
+
+  expect(view.state).toBe('loading')
+  view.removeAttribute('state')
+  expect(view.state).toBe('loading')
+})
+
 test('state, message, badge, selected and highlighted show on the element', () => {
   const view = connected()
   view.state = 'error'
