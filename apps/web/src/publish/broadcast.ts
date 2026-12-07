@@ -43,7 +43,10 @@ const LOG = 'publisher/broadcast'
 const CATALOG_TRACK = 'catalog'
 const CATALOG_PRIORITY = 0
 const MEDIA_PRIORITY = 128
-/** The catalog is sent once, as object 0 of group 0. */
+/**
+ * The catalog is sent once, as object 0 of group 0. Each broadcast's namespace is new (one session
+ * per page load, and a stopped name is burnt), so group 0 never meets an older cached catalog.
+ */
 const CATALOG_LOCATION = new Location(0n, 0n)
 
 /** The LOC properties of a frame's object: capture time, frame marking, and on key frames the decoder description. */
@@ -104,6 +107,8 @@ export class StreamBroadcast {
   /**
    * Announces the namespace, publishes the catalog and rendition tracks, and sends the catalog.
    * When `signal` aborts, the start withdraws what it has announced and rejects with `signal.reason`.
+   * A `stop()` during a start without a signal does not cancel it: callers pass a signal, or wait
+   * for the start to settle before they stop.
    */
   async start(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
@@ -147,7 +152,8 @@ export class StreamBroadcast {
 
   /**
    * Ends every publication and withdraws the namespace. Every step runs even when one fails; the
-   * first error is thrown at the end. A second call returns the first call's promise.
+   * first error is thrown at the end, and the others are logged. A second call returns the first
+   * call's promise. It does not cancel a `start` that has no signal (see `start`).
    */
   stop(): Promise<void> {
     return (this.#stopped ??= this.#stop())
@@ -168,18 +174,22 @@ export class StreamBroadcast {
       await attempt(() => t.controller.close())
       await attempt(() => this.#client.removeTrack(t.track))
     }
-    for (const t of tracks) {
-      if (t.requestId !== undefined) await attempt(() => this.#client.publishDone(t.requestId!))
+    for (const { requestId } of tracks) {
+      if (requestId !== undefined) await attempt(() => this.#client.publishDone(requestId))
     }
     if (this.#announceSent) await attempt(() => this.#client.unpublishNamespace(this.#namespace))
-    if (errors.length > 0) throw errors[0]
+    if (errors.length === 0) return
+    const [first, ...others] = errors
+    for (const e of others) logger.warn(LOG, 'stop: a further step failed', e)
+    throw first
   }
 
   /**
-   * Stops sending without a message to the relay: the session is gone, and the relay ends the
-   * namespace. It does not call `removeTrack`, which throws on an inactive session.
+   * Stops sending without a message to the relay, because the session is gone. It does not call
+   * `removeTrack`, which throws on an inactive session. It is final: a later `stop()` sends nothing.
    */
   abandon(): void {
+    this.#stopped ??= Promise.resolve()
     for (const t of this.#tracks.values()) {
       try {
         t.controller.close()

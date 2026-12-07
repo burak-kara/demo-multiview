@@ -34,7 +34,7 @@ export type WorkerPort = Pick<Worker, 'postMessage' | 'addEventListener' | 'remo
 
 export interface PublishServiceDeps {
   session: string
-  /** Makes the publish worker; called again after a worker failed. */
+  /** Makes the publish worker: once at construction, and again by the first start after a worker failed. */
   createWorker: () => WorkerPort
   capture: { camera: typeof captureCamera; screen: typeof captureScreen; frames: typeof videoFrames }
 }
@@ -59,7 +59,8 @@ export class PublishService extends Emitter<{
   readonly session: string
   readonly table = new StreamTable()
   readonly #createWorker: PublishServiceDeps['createWorker']
-  #worker: WorkerPort
+  /** The publish worker; undefined after it failed, until the next `start` makes a new one. */
+  #worker: WorkerPort | undefined
   readonly #capture: PublishServiceDeps['capture']
   /** The captures of starting and live camera and screen cards, by card id. */
   readonly #captures = new Map<number, Capture>()
@@ -83,7 +84,8 @@ export class PublishService extends Emitter<{
     const worker = this.#createWorker()
     const onMessage = (event: Event) => this.#onMessage((event as MessageEvent<FromWorker>).data)
     // The worker's messages for these streams may never come, and its state differs from the
-    // page's: the streams end as on a lost connection, and a new worker replaces it
+    // page's: the streams end as on a lost connection. The next start makes a new worker, not
+    // this handler: a worker whose script fails to load fails again, and would loop
     const failed = (event: Event) => {
       logger.error(LOG, 'publish worker', event.type, event)
       worker.removeEventListener('message', onMessage)
@@ -91,7 +93,7 @@ export class PublishService extends Emitter<{
       worker.removeEventListener('messageerror', failed)
       worker.terminate()
       this.#endAll('The publish worker failed.')
-      this.#worker = this.#spawn()
+      this.#worker = undefined
     }
     worker.addEventListener('message', onMessage)
     worker.addEventListener('error', failed)
@@ -154,6 +156,15 @@ export class PublishService extends Emitter<{
   start(id: number): void {
     const card = this.#card(id)
     if (card === undefined || !this.table.beginStart(id)) return
+    // Before the capture request: no camera or screen is asked for a stream that cannot start
+    let worker: WorkerPort
+    try {
+      worker = this.#worker ??= this.#spawn()
+    } catch (e) {
+      logger.error(LOG, 'publish worker could not start:', e)
+      this.table.markFailed(id, 'The publish worker could not start.', false)
+      return
+    }
     const message = {
       type: 'start',
       id,
@@ -164,7 +175,7 @@ export class PublishService extends Emitter<{
       kind: card.kind,
     } as const satisfies ToWorker
     if (card.kind === 'test') {
-      this.#worker.postMessage(message)
+      worker.postMessage(message)
       return
     }
     const pending: Capture = {}
@@ -173,7 +184,7 @@ export class PublishService extends Emitter<{
     const capturing = new Promise<MediaStream>((resolve) =>
       resolve(card.kind === 'camera' ? this.#capture.camera(card.deviceId) : this.#capture.screen()),
     )
-    void this.#publishCapture(pending, capturing, message)
+    void this.#publishCapture(worker, pending, capturing, message)
   }
 
   /** Stops a starting or live card and its capture. */
@@ -187,15 +198,20 @@ export class PublishService extends Emitter<{
       this.table.markFailed(id, 'Stopped before the capture started.', false)
       return
     }
-    this.#worker.postMessage({ type: 'stop', id } satisfies ToWorker)
+    // A starting or live card has a worker: when a worker fails, `#endAll` ends every card
+    const worker = this.#worker
+    if (worker === undefined) return
+    worker.postMessage({ type: 'stop', id } satisfies ToWorker)
     this.#release(id)
   }
 
   /**
    * Starts the stream once the capture is granted. A capture granted after its card stopped is
-   * stopped at once; a refused one returns the card to draft.
+   * stopped at once; a refused one returns the card to draft. `worker` is the worker of the start:
+   * when it fails, `#endAll` forgets `pending`, so the capture is stopped and never posted to it.
    */
   async #publishCapture(
+    worker: WorkerPort,
     pending: Capture,
     capturing: Promise<MediaStream>,
     message: Extract<ToWorker, { type: 'start' }>,
@@ -211,7 +227,7 @@ export class PublishService extends Emitter<{
       const [track] = stream.getVideoTracks()
       if (track === undefined) throw new Error('The capture has no video track.')
       const frames = this.#capture.frames(track)
-      this.#worker.postMessage({ ...message, frames } satisfies ToWorker, [frames])
+      worker.postMessage({ ...message, frames } satisfies ToWorker, [frames])
       const granted: Capture = { stream }
       this.#captures.set(id, granted)
       // The visitor ended the screen share, or the camera went away: the pipeline would keep

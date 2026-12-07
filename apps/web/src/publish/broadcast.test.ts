@@ -15,6 +15,7 @@
  */
 import type { MOQtailClient } from 'moqtail/client'
 import type { KeyValuePair } from 'moqtail/model'
+import { logger } from 'moqtail/util'
 import { expect, test, vi } from 'vitest'
 import { objectProperties, StreamBroadcast } from './broadcast'
 import { LADDERS } from './config'
@@ -145,6 +146,31 @@ test('abandon closes the controllers and sends nothing', async () => {
   await new Promise((r) => setTimeout(r, 0))
   const high = [...streams.entries()].find(([name]) => name.endsWith(HIGH_HEX))![1]
   expect((await high.getReader().read()).done).toBe(true)
+})
+
+test('stop throws the first error and logs the others', async () => {
+  const { client, spies } = spied()
+  const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined)
+  const first = new Error('PUBLISH_DONE failed')
+  const second = new Error('UNPUBLISH_NAMESPACE failed')
+  spies.publishDone.mockRejectedValueOnce(first)
+  spies.unpublishNamespace.mockRejectedValueOnce(second)
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await broadcast.start()
+  await expect(broadcast.stop()).rejects.toBe(first)
+  expect(warn.mock.calls.map((call) => call.at(-1))).toEqual([second])
+  warn.mockRestore()
+})
+
+test('abandon is final: a later stop sends nothing', async () => {
+  const { client, spies } = spied()
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', ladder)
+  await broadcast.start()
+  broadcast.abandon()
+  await broadcast.stop()
+  expect(spies.removeTrack).not.toHaveBeenCalled()
+  expect(spies.publishDone).not.toHaveBeenCalled()
+  expect(spies.unpublishNamespace).not.toHaveBeenCalled()
 })
 
 test('start that is aborted after PUBLISH_NAMESPACE withdraws the namespace and rejects', async () => {

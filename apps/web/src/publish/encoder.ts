@@ -31,7 +31,12 @@ export interface EncodedFrame {
 export class RenditionEncoder {
   readonly #encoder: VideoEncoder
   readonly #gopFrames: number
-  /** Frame index by timestamp (unique within one encoder); the encoder may drop a frame. */
+  /**
+   * Frame index by timestamp (unique within one encoder), in encode order. The encoder may drop a
+   * frame, so a chunk also forgets the frames encoded before its own. That holds only while chunks
+   * come out in input order: true for `CODEC` (H.264 Baseline, no B-frames) with
+   * `latencyMode: 'realtime'`.
+   */
   readonly #pending = new Map<number, number>()
   #description: Uint8Array | undefined
 
@@ -39,12 +44,11 @@ export class RenditionEncoder {
     this.#gopFrames = ladder.gopFrames
     this.#encoder = new VideoEncoder({
       output: (chunk, meta) => {
-        const frameIndex = this.#pending.get(chunk.timestamp)
+        const frameIndex = this.#take(chunk.timestamp)
         if (frameIndex === undefined) {
           onError(new Error(`encoder output for an unknown frame: ${chunk.timestamp}`))
           return
         }
-        this.#pending.delete(chunk.timestamp)
         const description = meta?.decoderConfig?.description
         if (description) this.#description = toBytes(description)
         const data = new Uint8Array(chunk.byteLength)
@@ -85,6 +89,18 @@ export class RenditionEncoder {
 
   close(): void {
     if (this.#encoder.state !== 'closed') this.#encoder.close()
+    this.#pending.clear()
+  }
+
+  /** The frame index of `timestamp`, and forgets it and every frame encoded before it. */
+  #take(timestamp: number): number | undefined {
+    const frameIndex = this.#pending.get(timestamp)
+    if (frameIndex === undefined) return undefined
+    for (const pending of this.#pending.keys()) {
+      this.#pending.delete(pending)
+      if (pending === timestamp) break
+    }
+    return frameIndex
   }
 }
 
