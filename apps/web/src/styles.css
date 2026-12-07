@@ -371,6 +371,10 @@ multiview-player[badges-hidden] multiview-view .badge {
   multiview-view .top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    /* The 0.1rem start inset of the pills moves to the row, so it is inside the label's track;
+       the label ends 0.5rem before ×. */
+    gap: var(--chrome-gap) 0.5rem;
+    padding-inline-start: 0.1rem;
   }
 
   multiview-view .label {
@@ -378,6 +382,7 @@ multiview-player[badges-hidden] multiview-view .badge {
     grid-column: 1;
     justify-self: start;
     max-inline-size: 100%;
+    margin-inline: 0;
   }
 
   multiview-view .remove {
@@ -390,7 +395,6 @@ multiview-player[badges-hidden] multiview-view .badge {
     grid-column: 1 / -1;
     justify-self: start;
     margin-block-start: 0;
-    margin-inline-start: 0.1rem;
     max-inline-size: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
