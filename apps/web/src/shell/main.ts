@@ -33,7 +33,7 @@ const header = renderFacts(facts)
 // default relay until the visitor edits the relay field, never to the URL's `?relay=`.
 const service = new PublishService({
   session: newSessionId(),
-  worker: new Worker(new URL('../publish/worker.ts', import.meta.url), { type: 'module' }),
+  createWorker: () => new Worker(new URL('../publish/worker.ts', import.meta.url), { type: 'module' }),
   capture: { camera: captureCamera, screen: captureScreen, frames: videoFrames },
 })
 

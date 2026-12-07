@@ -26,6 +26,7 @@ import { PublishService } from './service'
 /** A stand-in worker: it records what the page posts, and `reply` posts to the page. */
 class FakeWorker extends EventTarget {
   readonly posted: ToWorker[] = []
+  readonly terminate = vi.fn()
 
   postMessage(message: ToWorker): void {
     this.posted.push(message)
@@ -40,7 +41,7 @@ function rig() {
   const worker = new FakeWorker()
   const service = new PublishService({
     session: '3f9a1c02',
-    worker,
+    createWorker: () => worker,
     capture: {
       camera: () => Promise.reject(new Error('no camera in tests')),
       screen: () => Promise.reject(new Error('no screen in tests')),
