@@ -15,7 +15,7 @@
  */
 
 import type { IconNode } from 'lucide'
-import { Camera, icon, Monitor, Play, Square, Terminal, X } from '../../watch/elements/icons'
+import { Camera, icon, Monitor, Play, Square, Terminal, X } from '../../shell/icons'
 import { LADDERS, type SourceKind } from '../config'
 import { acceptHintOnTab } from '../../shell/channels'
 import { drawFrame } from '../pattern'

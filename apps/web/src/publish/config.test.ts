@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 import { expect, test } from 'vitest'
-import { CHANNEL_PATTERN, LADDERS, MAX_STREAMS } from './config'
+import { CHANNEL_PATTERN } from '../shell/channels'
+import { LADDERS, MAX_STREAMS } from './config'
 
 test('LADDERS: GoP is 2 s at the ladder frame rate', () => {
   expect(LADDERS.camera.gopFrames).toBe(60)

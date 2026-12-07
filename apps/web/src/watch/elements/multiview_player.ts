@@ -30,7 +30,7 @@ import {
   stackOrder,
 } from '../grid'
 import { revealMask } from '../reveal'
-import { FullscreenEnter, FullscreenExit, icon, Plus, RotateCcw, Tag } from './icons'
+import { FullscreenEnter, FullscreenExit, icon, Plus, RotateCcw, Tag } from '../../shell/icons'
 import type { MultiviewView } from './multiview_view'
 
 const LOG = 'MultiviewPlayer'

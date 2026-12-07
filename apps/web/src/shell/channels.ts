@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+/** A valid channel name: it becomes the last element of the namespace, so it holds no `/`. */
+export const CHANNEL_PATTERN = /^[a-z0-9-]{1,32}$/
+
 /** Example channel names that a channel field shows as its placeholder; each is a valid channel name. */
 export const CHANNEL_HINTS: readonly string[] = [
   'news',
