@@ -25,8 +25,8 @@ import type { MultiviewWireLog } from './elements/multiview_wire_log'
 import { freeSpot, isValid, type Layout, leastCoveredSpot, MAX_VIEWS, preset, type Rect } from './grid'
 import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from './ladder'
 import { layoutKey, restoreLayout, savedRect, saveLayout } from './layout_store'
-import type { SourceState, SourceViewEvents } from './source_view'
-import { type FeedClient, type TrackId, TimelineFeed } from './timeline_feed'
+import type { SourceState, SourceViewEvents, ViewClient } from './source_view'
+import { type TrackId, TimelineFeed } from './timeline_feed'
 import type { TimelineModel } from './timeline_model'
 import type { WireLog } from './wire_log'
 import { WireLogFeed, type WireLogClient } from './wire_log_feed'
@@ -48,22 +48,14 @@ export function offerText(count: number): string {
  */
 export type AppConfig = Pick<ViewerConfig, 'sources'> & { prefix: string; announced?: 'join' | 'offer' }
 
-/** What the app uses of a view's player: the shared client it emits on connect and reconnect. */
-export interface ClientSource {
-  /** The shared client while the player holds it. */
-  readonly client?: object | undefined
-  on(event: 'client', listener: (client: DirectoryClient & FeedClient & WireLogClient) => void): void
-  off(event: 'client', listener: (client: DirectoryClient & FeedClient & WireLogClient) => void): void
-}
-
 /** What the app uses of a {@link SourceView}; tests give a fake. */
 export interface ViewHandle {
   readonly sourceId: string
   readonly element: MultiviewView
   readonly state: SourceState
   readonly ladder: readonly RenditionInfo[]
-  /** Exists once `start` is called. */
-  readonly player: ClientSource
+  /** The client of the view's player; `undefined` until it connects. */
+  readonly client: ViewClient | undefined
   on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void
   off<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void
   start(): Promise<void>
@@ -415,14 +407,13 @@ export class MultiviewApp {
     view.on('rendition', onRendition)
     view.on('priorityupdate', onPriority)
     const run = view.start()
-    // The player exists once start is called; it emits `client` only after it connects
-    const { player } = view
-    player.on('client', this.#onClient)
+    // The view emits `client` only after its player connects
+    view.on('client', this.#onClient)
     this.#unbind.set(view, () => {
       view.off('state', onState)
       view.off('rendition', onRendition)
       view.off('priorityupdate', onPriority)
-      player.off('client', this.#onClient)
+      view.off('client', this.#onClient)
     })
     this.#showSessions()
     return run.then(
@@ -648,7 +639,7 @@ export class MultiviewApp {
   #showSessions(): void {
     const clients = new Set<object>()
     for (const view of this.#views.values()) {
-      const { client } = view.player
+      const { client } = view
       if (client) clients.add(client)
     }
     const discovery = this.#discovery?.client

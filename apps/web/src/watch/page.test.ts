@@ -14,13 +14,11 @@
  * limitations under the License.
  */
 
-import type { MOQtailPlayer } from 'moqtail/player'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { NO_SESSIONS, renderFacts, sessionsText } from '../shell/facts'
 import { EMPTY_TEXT, MultiviewApp, offerText } from './app'
 import { type WatchSettings, WatchPage } from './page'
-import { SourceView } from './source_view'
-import { FakeClient } from './testing'
+import { FakeClient, FakeView } from './testing'
 
 /** The page slot, and the header bar that the shell renders once into `facts`. */
 function rig() {
@@ -29,6 +27,17 @@ function rig() {
   document.body.append(facts, root)
   const header = renderFacts(facts)
   return { facts, root, header }
+}
+
+/** The views the page made, from the fake `createView` of `settings`. */
+let made: FakeView[] = []
+
+/** A view that never starts, and no player: the test connects it. */
+function fakeView(sourceId: string): FakeView {
+  const view = new FakeView(sourceId)
+  view.started = new Promise(() => {})
+  made.push(view)
+  return view
 }
 
 /**
@@ -51,6 +60,7 @@ function settings(overrides: Partial<WatchSettings> = {}) {
     },
     // No relay in tests: the discovery session never opens unless a test gives one
     openDiscovery: () => new Promise(() => {}),
+    createView: fakeView,
     ...overrides,
   }
   const fire = (channel: string) => listeners.forEach((listener) => listener(channel))
@@ -63,39 +73,26 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 /** The labels of the shown views. */
 const labels = (root: HTMLElement) => [...root.querySelectorAll('multiview-view')].map((view) => view.label)
 
-/** Views that never start, on players that hand the page `client` when the test connects them. */
+/** Connects every view made so far to one new client, as its player does; returns the client. */
 function connectable() {
-  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
-  const listeners: ((client: FakeClient) => void)[] = []
-  const player = { on: (_event: string, listener: (client: FakeClient) => void) => listeners.push(listener), off() {} }
-  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue(player as unknown as MOQtailPlayer)
   return async () => {
     const client = new FakeClient()
-    for (const listener of listeners) listener(client)
+    for (const view of made) view.connect(client)
     await settle()
     return client
   }
 }
 
 /**
- * Views that never start, on one player whose `client` the app counts. `connect` sets that client
- * (`undefined` closes it) and reports it as the player does.
+ * Connects every view made so far to `client`, as the shared player does; `undefined` closes it
+ * (the views hold none and report a client event, as the player does).
  */
 function clientPlayer() {
-  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
-  let client: FakeClient | undefined
-  const listeners: ((client: FakeClient) => void)[] = []
-  const player = {
-    get client() {
-      return client
-    },
-    on: (_event: string, listener: (client: FakeClient) => void) => listeners.push(listener),
-    off() {},
-  }
-  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue(player as unknown as MOQtailPlayer)
   return (next: FakeClient | undefined) => {
-    client = next
-    listeners.forEach((listener) => listener(next ?? new FakeClient()))
+    for (const view of made) {
+      view.client = next
+      view.emitClient(next ?? new FakeClient())
+    }
   }
 }
 
@@ -111,6 +108,7 @@ function expectNoSessions(sessions: Element) {
 }
 
 beforeEach(() => {
+  made = []
   localStorage.clear()
   document.body.replaceChildren()
 })
@@ -267,9 +265,7 @@ test('the own session with no live channel shows the empty text, and unmount sti
 })
 
 test('the own session without ?sources= starts with the live channels', async () => {
-  // Views that never connect: their start stays pending, and their player is a stand-in
-  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
-  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue({ on() {}, off() {} } as unknown as MOQtailPlayer)
+  // Views that never connect: their start stays pending
   const { root, header } = rig()
   const page = new WatchPage(settings({ liveChannels: () => ['news', 'quiz'] }).value)
   page.mount(root, header)
@@ -302,8 +298,6 @@ test('a shared session does not follow the own live channels', async () => {
 })
 
 test('own session with a view shown: a channel that goes live is left to discovery', async () => {
-  vi.spyOn(SourceView.prototype, 'start').mockReturnValue(new Promise(() => {}))
-  vi.spyOn(SourceView.prototype, 'player', 'get').mockReturnValue({ on() {}, off() {} } as unknown as MOQtailPlayer)
   const add = vi.spyOn(MultiviewApp.prototype, 'add')
   const { root, header } = rig()
   const { value, fire } = settings({ liveChannels: () => ['news'] })

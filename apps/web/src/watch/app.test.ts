@@ -15,18 +15,17 @@
  */
 
 import { Tuple } from 'moqtail/model'
-import { Emitter } from 'moqtail/util'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { EMPTY_TEXT, MultiviewApp, offerText, type AppConfig, type ViewHandle } from './app'
-import { type DirectoryClient, type DiscoveryClient, SourceDirectory } from './discovery'
+import { type DiscoveryClient, SourceDirectory } from './discovery'
 import type { MultiviewPlayer } from './elements/multiview_player'
 import './elements/multiview_player'
 import './elements/multiview_view'
 import { preset, type Rect } from './grid'
 import { layoutKey } from './layout_store'
 import type { Choice } from './ladder'
-import type { SourceState, SourceView, SourceViewEvents } from './source_view'
-import { cameraTuple, FakeClient } from './testing'
+import type { SourceView } from './source_view'
+import { cameraTuple, FakeClient, FakeView } from './testing'
 import { TimelineModel } from './timeline_model'
 import './elements/multiview_timeline'
 import './elements/multiview_wire_log'
@@ -46,98 +45,6 @@ function seed(entries: [string, Rect][]): string {
   const text = JSON.stringify(entries)
   localStorage.setItem(KEY, text)
   return text
-}
-
-/** The part of a player that the app reads: the `client` event and the client it holds. */
-type FakePlayerEvents = { client: (client: DirectoryClient) => void }
-
-class FakePlayer extends Emitter<FakePlayerEvents> {
-  client: DirectoryClient | undefined
-  /** How many listeners are on the player now. */
-  listeners = 0
-
-  override on<K extends keyof FakePlayerEvents>(event: K, listener: FakePlayerEvents[K]): void {
-    this.listeners += 1
-    super.on(event, listener)
-  }
-
-  override off<K extends keyof FakePlayerEvents>(event: K, listener: FakePlayerEvents[K]): void {
-    this.listeners -= 1
-    super.off(event, listener)
-  }
-
-  /** The player connects: it holds `client` and emits it. */
-  connect(client: DirectoryClient): void {
-    this.client = client
-    this.emit('client', client)
-  }
-}
-
-/** A source view with a fixed ladder that records what the app asks of it. */
-class FakeView implements ViewHandle {
-  readonly element = document.createElement('multiview-view')
-  readonly player = new FakePlayer()
-  readonly ladder = [
-    { id: 'high', height: 720 },
-    { id: 'low', height: 180 },
-  ]
-  readonly applied: Choice[] = []
-  readonly #events = new Emitter<SourceViewEvents>()
-  state: SourceState = 'loading'
-  left = false
-  destroyed = false
-
-  constructor(readonly sourceId: string) {
-    this.element.label = sourceId
-  }
-
-  /** How many listeners are on the view now. */
-  listeners = 0
-
-  on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
-    this.listeners += 1
-    this.#events.on(event, listener)
-  }
-
-  off<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
-    this.listeners -= 1
-    this.#events.off(event, listener)
-  }
-
-  /** What `start` returns; a test sets a pending promise for a view that is still starting. */
-  started: Promise<void> = Promise.resolve()
-
-  start(): Promise<void> {
-    return this.started
-  }
-
-  apply(choice: Choice): Promise<void> {
-    this.applied.push(choice)
-    return Promise.resolve()
-  }
-
-  markLeft(): void {
-    this.left = true
-    this.state = 'left'
-  }
-
-  destroy(): Promise<void> {
-    this.destroyed = true
-    return Promise.resolve()
-  }
-
-  fail(message: string): void {
-    this.state = 'error'
-    this.#events.emit('state', 'error', message)
-  }
-
-  priorityUpdated(requestId: bigint, priority: number): void {
-    this.#events.emit('priorityupdate', requestId, priority)
-  }
-
-  switched(renditionId: string): void {
-    this.#events.emit('rendition', renditionId)
-  }
 }
 
 /** An app on a real player and directory, with fake views and a settable clock. */
@@ -294,7 +201,7 @@ test('announced sources join until the user changes the layout, then are only li
   const { app, player, view } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   client.announce('multiview', 'cam-1')
   client.announce('multiview', 'cam-2')
@@ -322,7 +229,7 @@ test('a source that admit refuses does not join; recheck lets it join once admit
   const { app, player, view } = rig(['cam-1'], { admit: (id) => live.has(id) })
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   const setAvailable = vi.spyOn(player, 'setAvailable')
   client.announce('multiview', 'cam-1')
@@ -343,7 +250,7 @@ test('a source admitted before its NAMESPACE joins at once', async () => {
   const { app, player, view } = rig(['cam-1'], { admit: (id) => ['cam-1', 'cam-2'].includes(id) })
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   client.announce('multiview', 'cam-1')
   client.announce('multiview', 'cam-2')
@@ -356,7 +263,7 @@ test('once the layout is touched, "+" offers only admitted sources', async () =>
   const { app, player, view } = rig(['cam-1'], { admit: (id) => live.has(id) })
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   app.request('cam-1', { x: 0, y: 0, w: 6, h: 4 })
   const setAvailable = vi.spyOn(player, 'setAvailable')
@@ -375,7 +282,7 @@ test('a seventh source is not added and a shown source is not added twice', asyn
   const six = rig(SIX)
   await six.app.start()
   const client = new FakeClient()
-  six.view('cam-1').player.emit('client', client)
+  six.view('cam-1').connect(client)
   await settle()
   const setAvailable = vi.spyOn(six.player, 'setAvailable')
   for (const id of [...SIX, 'cam-7']) client.announce('multiview', id)
@@ -397,7 +304,7 @@ test('NAMESPACE_DONE for a shown source marks it left and keeps it', async () =>
   const { app, player, view } = rig(['cam-1', 'cam-2'])
   await app.start()
   const a = new FakeClient()
-  view('cam-1').player.emit('client', a)
+  view('cam-1').connect(a)
   await settle()
   a.announce('multiview', 'cam-1')
   a.announce('multiview', 'cam-2')
@@ -412,7 +319,7 @@ test('a reset does not mark shown views left', async () => {
   const { app, directory, view } = rig(['cam-1', 'cam-2'])
   await app.start()
   const a = new FakeClient()
-  view('cam-1').player.emit('client', a)
+  view('cam-1').connect(a)
   await settle()
   a.announce('multiview', 'cam-1')
   a.announce('multiview', 'cam-2')
@@ -449,13 +356,13 @@ test('the directory follows the shared client: once per instance', async () => {
   const a = new FakeClient()
   const b = new FakeClient()
   // Every player emits the one shared client, in the same tick
-  view('cam-1').player.emit('client', a)
-  view('cam-2').player.emit('client', a)
-  view('cam-1').player.emit('client', a)
+  view('cam-1').connect(a)
+  view('cam-2').connect(a)
+  view('cam-1').connect(a)
   await settle()
   expect(a.namespacePrefixes).toEqual(['/multiview'])
 
-  view('cam-2').player.emit('client', b)
+  view('cam-2').connect(b)
   await settle()
   expect(b.namespacePrefixes).toEqual(['/multiview'])
   expect(a.cancelCount).toBe(1)
@@ -546,7 +453,7 @@ test('a layout the user did not make is not saved; reset applies and saves the p
   const { app, player, view } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   client.announce('multiview', 'cam-2')
   await settle()
@@ -565,7 +472,7 @@ test('a restored layout counts as touched: announced sources without a saved pla
   expect(app.touched).toBe(true)
   const setAvailable = vi.spyOn(player, 'setAvailable')
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   client.announce('multiview', 'cam-2')
   await settle()
@@ -582,7 +489,7 @@ test('announced sources with a saved place come back at it', async () => {
   const { app, player, view } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   client.announce('multiview', 'cam-1')
   client.announce('multiview', 'cam-2')
@@ -603,7 +510,7 @@ test('an announced source takes its saved place even when a view covers it', asy
   await app.start()
   const setAvailable = vi.spyOn(player, 'setAvailable')
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   client.announce('multiview', 'cam-2')
   await settle()
@@ -627,7 +534,7 @@ test('the preset orders the linked sources first, then the others by id', async 
   const { app, view } = rig(['cam-4'])
   await app.start()
   const client = new FakeClient()
-  view('cam-4').player.emit('client', client)
+  view('cam-4').connect(client)
   await settle()
   client.announce('multiview', 'cam-3')
   client.announce('multiview', 'cam-1')
@@ -643,14 +550,14 @@ test('the timeline follows the shared client once, and a new client replaces it'
   const { app, model, view } = rig(['cam-1'])
   await app.start()
   const first = new FakeClient()
-  view('cam-1').player.emit('client', first)
-  view('cam-1').player.emit('client', first)
+  view('cam-1').connect(first)
+  view('cam-1').connect(first)
   first.header({ streamId: 1, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
   expect(lanes(model).map((lane) => lane.key)).toEqual(['cam-1/high'])
   expect(lanes(model)[0]?.bars).toHaveLength(1)
 
   const second = new FakeClient()
-  view('cam-1').player.emit('client', second)
+  view('cam-1').connect(second)
   first.header({ streamId: 2, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
   expect(lanes(model)[0]?.bars).toHaveLength(1)
   second.header({ streamId: 3, at: performance.now(), track: { namespace: cameraTuple(1), name: 'high' } })
@@ -664,7 +571,7 @@ test('a revived lane gets the rank and tier of its track', async () => {
   const { app, model, view } = rig(['cam-1', 'cam-2', 'cam-3'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   client.subscribe(1n, 'low', cameraTuple(3))
   client.subscribe(2n, 'high', cameraTuple(1))
   // Both lanes lapse; their next events make them again
@@ -680,7 +587,7 @@ test('every track of the ladder is described, not only the chosen one', async ()
   const { app, model, view } = rig(['cam-1', 'cam-2'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   // cam-1 shows `high`; its `low` track was never chosen
   client.subscribe(1n, 'low', cameraTuple(1))
   expect(lanes(model).find((lane) => lane.key === 'cam-1/low')).toMatchObject({ rank: 1, tier: 'low' })
@@ -690,7 +597,7 @@ test('an old track keeps its description after a switch', async () => {
   const { app, model, view } = rig(['cam-1', 'cam-2'])
   await app.start()
   const client = new FakeClient()
-  view('cam-2').player.emit('client', client)
+  view('cam-2').connect(client)
   app.request('cam-2', { x: 6, y: 0, w: 6, h: 2 })
   app.request('cam-2', { x: 6, y: 0, w: 6, h: 6 })
   client.subscribe(1n, 'low', cameraTuple(2))
@@ -703,7 +610,7 @@ test('a REQUEST_UPDATE of a view puts a marker on the lane of its SUBSCRIBE', as
   const { app, model, view } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   client.subscribe(7n, 'high', cameraTuple(1))
   view('cam-1').priorityUpdated(7n, 64)
   const lane = lanes(model).find((l) => l.key === 'cam-1/high')
@@ -768,10 +675,10 @@ test('the wire log follows the shared client once, and a new client replaces it'
   const { app, log, view } = rig(['cam-1'])
   await app.start()
   const first = new FakeClient()
-  view('cam-1').player.connect(first)
-  view('cam-1').player.connect(first)
+  view('cam-1').connect(first)
+  view('cam-1').connect(first)
   expect(log.rows().filter((row) => row.type === 'SESSION')).toHaveLength(1)
-  view('cam-1').player.connect(new FakeClient())
+  view('cam-1').connect(new FakeClient())
   expect(log.rows().filter((row) => row.type === 'SESSION')).toHaveLength(2)
 })
 
@@ -779,7 +686,7 @@ test('a REQUEST_UPDATE the view reports names its source in the wire log', async
   const { app, log, view } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.connect(client)
+  view('cam-1').connect(client)
   client.subscribe(7n, 'high', cameraTuple(1), 64)
   client.emit('messagesent', { kind: 'requestUpdate', requestId: 9n, parameters: { subscriberPriority: 64 } } as never)
   view('cam-1').priorityUpdated(7n, 64)
@@ -792,7 +699,7 @@ test('a subscription the wire log sees end also ends its lane in the timeline', 
     const { app, model, view, clock } = rig(['cam-1'])
     await app.start()
     const client = new FakeClient()
-    view('cam-1').player.connect(client)
+    view('cam-1').connect(client)
     clock.now = 4321
     client.subscribe(7n, 'high', cameraTuple(1))
     client.request(7n).resolve({ kind: 'subscribeOk', trackAlias: 107n, parameters: {}, trackProperties: [] })
@@ -815,7 +722,7 @@ test('a local session close adds no SUBSCRIPTION ENDED note and no lane end', as
     const { app, log, model, view } = rig(['cam-1'])
     await app.start()
     const client = new FakeClient()
-    view('cam-1').player.connect(client)
+    view('cam-1').connect(client)
     client.subscribe(7n, 'high', cameraTuple(1))
     client.request(7n).resolve({ kind: 'subscribeOk', trackAlias: 107n, parameters: {}, trackProperties: [] })
     client.accept(7n)
@@ -840,7 +747,7 @@ test('a subscription the publisher ended keeps its PUBLISH_DONE end, with no END
     const { app, log, model, view, clock } = rig(['cam-1'])
     await app.start()
     const client = new FakeClient()
-    view('cam-1').player.connect(client)
+    view('cam-1').connect(client)
     client.subscribe(7n, 'high', cameraTuple(1))
     client.request(7n).resolve({ kind: 'subscribeOk', trackAlias: 107n, parameters: {}, trackProperties: [] })
     client.accept(7n)
@@ -916,11 +823,11 @@ test('the header counts the distinct sessions of the shown views', async () => {
   await app.start()
   expect(sessions.at(-1)).toBe(0)
   const shared = new FakeClient()
-  view('cam-1').player.connect(shared)
+  view('cam-1').connect(shared)
   expect(sessions.at(-1)).toBe(1)
-  view('cam-2').player.connect(shared)
+  view('cam-2').connect(shared)
   expect(sessions.at(-1)).toBe(1)
-  view('cam-2').player.connect(new FakeClient())
+  view('cam-2').connect(new FakeClient())
   expect(sessions.at(-1)).toBe(2)
   app.remove('cam-2')
   expect(sessions.at(-1)).toBe(1)
@@ -945,7 +852,7 @@ test('after stop, a client or a player request does nothing', async () => {
   await app.start()
   await app.stop()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   player.dispatchEvent(new CustomEvent('addrequest', { detail: { sourceId: 'cam-2' } }))
   player.dispatchEvent(new CustomEvent('resetrequest'))
   app.add('cam-3')
@@ -961,7 +868,7 @@ test('stop detaches the directory and both feeds from the client', async () => {
   const { app, view, log } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   const rows = log.rows().length
   await app.stop()
@@ -974,7 +881,7 @@ test('stop in the tick of the first client leaves no namespace subscription', as
   const { app, view } = rig(['cam-1'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await app.stop()
   await settle()
   expect(client.cancelCount).toBe(client.namespacePrefixes.length)
@@ -999,19 +906,18 @@ test('after stop, no listener of the app is left on a view or its player, and em
   const { app, view, sessions, model } = rig(['cam-1', 'cam-2'])
   await app.start()
   const client = new FakeClient()
-  view('cam-1').player.emit('client', client)
+  view('cam-1').connect(client)
   await settle()
   await app.stop()
   for (const id of ['cam-1', 'cam-2']) {
     expect(view(id).listeners).toBe(0)
-    expect(view(id).player.listeners).toBe(0)
   }
   const describe = vi.spyOn(model, 'describe')
   const count = sessions.length
   view('cam-1').fail('late')
   view('cam-1').switched('low')
   view('cam-1').priorityUpdated(1n, 64)
-  view('cam-2').player.emit('client', new FakeClient())
+  view('cam-2').connect(new FakeClient())
   expect(sessions).toHaveLength(count)
   expect(describe).not.toHaveBeenCalled()
 })
@@ -1019,12 +925,27 @@ test('after stop, no listener of the app is left on a view or its player, and em
 test('a client event after stop attaches nothing', async () => {
   const { app, view, sessions } = rig(['cam-1'])
   await app.start()
-  const player = view('cam-1').player
+  const shown = view('cam-1')
   await app.stop()
   const count = sessions.length
   const client = new FakeClient()
   // The player still connects after the app stopped: nothing of the app follows it
-  player.connect(client)
+  shown.connect(client)
+  await settle()
+  expect(client.namespacePrefixes).toEqual([])
+  expect(sessions).toHaveLength(count)
+})
+
+test('a view removed before its client comes leaves no listener', async () => {
+  const { app, view, sessions } = rig(['cam-1'])
+  await app.start()
+  const shown = view('cam-1')
+  expect(shown.client).toBeUndefined()
+  app.remove('cam-1')
+  expect(shown.listeners).toBe(0)
+  const count = sessions.length
+  const client = new FakeClient()
+  shown.connect(client)
   await settle()
   expect(client.namespacePrefixes).toEqual([])
   expect(sessions).toHaveLength(count)
@@ -1036,9 +957,8 @@ test('a removed or retried view keeps no listener of the app', async () => {
   const removed = view('cam-2')
   app.remove('cam-2')
   expect(removed.listeners).toBe(0)
-  expect(removed.player.listeners).toBe(0)
   const client = new FakeClient()
-  removed.player.connect(client)
+  removed.connect(client)
   await settle()
   expect(client.namespacePrefixes).toEqual([])
 
@@ -1047,7 +967,6 @@ test('a removed or retried view keeps no listener of the app', async () => {
   player.dispatchEvent(new CustomEvent('retryrequest'))
   expect(created.at(-1)).not.toBe(failed)
   expect(failed.listeners).toBe(0)
-  expect(failed.player.listeners).toBe(0)
 })
 
 /** A discovery session that the test opens when it likes: `open` hands over a new client. */
@@ -1115,7 +1034,7 @@ test("a view's shared client replaces the discovery session, which closes once t
   expect(sessions.at(-1)).toBe(1)
 
   const shared = new FakeClient()
-  view('news').player.connect(shared)
+  view('news').connect(shared)
   expect(sessions.at(-1)).toBe(1)
   await settle()
   expect(shared.namespacePrefixes).toEqual(['/multiview'])
@@ -1152,7 +1071,7 @@ test('removing the last view opens a new discovery session', async () => {
   const { connect, open } = discoverySessions()
   const { app, view } = rig(['cam-1'], { connect })
   await app.start()
-  view('cam-1').player.connect(new FakeClient())
+  view('cam-1').connect(new FakeClient())
   await settle()
 
   app.remove('cam-1')
@@ -1166,7 +1085,7 @@ test("a discovery session that sets up after a view's client came is closed at o
   const { app, sessions, view } = rig([], { announced: 'offer', connect })
   await app.start()
   app.add('news')
-  view('news').player.connect(new FakeClient())
+  view('news').connect(new FakeClient())
   await settle()
 
   const late = await open()
