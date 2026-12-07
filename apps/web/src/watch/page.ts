@@ -20,7 +20,7 @@ import { logger } from 'moqtail/util'
 import { type HeaderFacts, NO_SESSIONS } from '../shell/facts'
 import type { Page } from '../shell/router'
 import { sessionPrefix, watchSession } from '../shell/session'
-import { EMPTY_TEXT, MultiviewApp } from './app'
+import { EMPTY_TEXT, MultiviewApp, type ViewHandle } from './app'
 import { parseViewerConfig } from './config'
 import { type DiscoveryClient, SourceDirectory } from './discovery'
 import './elements/multiview_player'
@@ -73,6 +73,8 @@ export interface WatchSettings {
   watchMine: () => void
   /** Opens a discovery session on the relay URL it is given (`openDiscovery`; tests give a fake). */
   openDiscovery: (url: string) => Promise<DiscoveryClient>
+  /** Makes the view of a source; a {@link SourceView} when absent (tests give a fake). */
+  createView?: (sourceId: string, catalogUrl: string, namespace: Tuple) => ViewHandle
 }
 
 /**
@@ -149,7 +151,11 @@ export class WatchPage implements Page {
         storage: pageStorage(),
         createView: (sourceId) => {
           const namespace = Tuple.fromUtf8Path(`${prefix}/${sourceId}`)
-          return new SourceView(sourceId, formatMsfUrl(relayUrl, namespace, 'catalog'), namespace)
+          const catalogUrl = formatMsfUrl(relayUrl, namespace, 'catalog')
+          return (
+            this.#settings.createView?.(sourceId, catalogUrl, namespace) ??
+            new SourceView(sourceId, catalogUrl, namespace)
+          )
         },
         now: () => performance.now(),
         ...(!session.own && { connect: () => this.#settings.openDiscovery(origin) }),

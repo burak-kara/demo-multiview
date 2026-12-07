@@ -15,12 +15,15 @@
  */
 
 import type { FullTrackName, Tuple } from 'moqtail/model'
-import { followData, liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
+import { eachClient, followData, liveBuffer, MOQtailPlayer, type MediaSourceElement } from 'moqtail/player'
 import { Emitter, logger } from 'moqtail/util'
 import type { MultiviewView, ViewState } from './elements/multiview_view'
 import './elements/multiview_view'
+import type { DirectoryClient } from './discovery'
 import type { Choice, RenditionInfo } from './ladder'
 import { SubscriberPriority } from './subscriber_priority'
+import type { FeedClient } from './timeline_feed'
+import type { WireLogClient } from './wire_log_feed'
 
 const LOG = 'viewer/source'
 /** SUBSCRIBER_PRIORITY until the first `apply`: the lowest of the ladder (see `ladder.ts`). */
@@ -37,9 +40,14 @@ export const FIRST_FRAME_WAIT_MS = 6_000
 /** A view's state: see {@link SourceView} for what sets each one. */
 export type SourceState = ViewState
 
+/** What the app follows on a view's client: the directory, the timeline feed and the wire log. */
+export type ViewClient = DirectoryClient & FeedClient & WireLogClient
+
 /** The events of a {@link SourceView}. */
 export interface SourceViewEvents {
   state: (state: SourceState, detail?: string) => void
+  /** The player's client: the first one, and each one after a reconnect. */
+  client: (client: ViewClient) => void
   /** The rendition the source switched to (the player's `renditionchange`). */
   rendition: (id: string) => void
   /** A REQUEST_UPDATE went out for a subscription: the SUBSCRIBE's request ID and the priority sent. */
@@ -97,6 +105,9 @@ export class SourceView {
   readonly #events = new Emitter<SourceViewEvents>()
   readonly #priority: SubscriberPriority
   #player: MOQtailPlayer | undefined
+  /** The promise of the first `start`. */
+  #started: Promise<void> | undefined
+  #client: ViewClient | undefined
   #phase: Phase = { state: 'loading' }
   #lastPriority: number | undefined
   /** Settles when the running `apply` and those queued before it are done; never rejects. */
@@ -110,6 +121,8 @@ export class SourceView {
   #mediaSeen = false
   /** Stops following the player's data events. */
   #stopData: (() => void) | undefined
+  /** Stops following the player's clients. */
+  #stopClients: (() => void) | undefined
 
   constructor(
     sourceId: string,
@@ -135,9 +148,9 @@ export class SourceView {
     return this.#phase.state
   }
 
-  get player(): MOQtailPlayer {
-    if (!this.#player) throw new Error(`view ${this.sourceId} is not started`)
-    return this.#player
+  /** The player's client; `undefined` until the player connects. */
+  get client(): ViewClient | undefined {
+    return this.#client
   }
 
   /** The rendition playing now, if the player has one. */
@@ -168,16 +181,26 @@ export class SourceView {
   /**
    * Starts the player on the source's catalog, with SWITCH_FROM, at priority 192 and with no
    * rendition pinned: the caller applies a choice once `ladder` is known. Rejects, in state
-   * `error`, when the player cannot start.
+   * `error`, when the player cannot start. A later call returns the first call's promise; a call
+   * after `destroy` resolves at once. A view never makes a second player.
    */
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    if (this.#started) return this.#started
+    if (this.#destroyed) return Promise.resolve()
+    this.#started = this.#run()
+    return this.#started
+  }
+
+  async #run(): Promise<void> {
     const player = this.#createPlayer()
     this.#player = player
     // Emitted before the player subscribes, and again after each reconnect
-    player.on('client', (client) => {
-      if (this.#destroyed) return
+    this.#stopClients = eachClient(player, (client) => {
+      this.#client = client
       this.#priority.attach(client)
       this.#waitForMedia()
+      this.#events.emit('client', client)
+      return () => undefined
     })
     this.#stopData = followData(player, (_event, _track, header) => {
       if (this.#destroyed || this.#mediaSeen || !this.#isMedia(player.client?.trackNameOf(header))) return
@@ -240,6 +263,8 @@ export class SourceView {
     this.#stopWaiting()
     this.#stopData?.()
     this.#stopData = undefined
+    this.#stopClients?.()
+    this.#stopClients = undefined
     this.#priority.detach()
     try {
       await this.#player?.destroy()

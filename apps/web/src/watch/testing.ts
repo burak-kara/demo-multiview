@@ -24,6 +24,10 @@ import {
 } from 'moqtail/client'
 import { FullTrackName, Tuple, type Setup } from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
+import type { ViewHandle } from './app'
+import type { Choice } from './ladder'
+import type { SourceState, SourceViewEvents, ViewClient } from './source_view'
+import './elements/multiview_view'
 
 /** A `MOQtailClient` stand-in for `SubscriberPriority`: the maps it reads and the events it follows. */
 export class FakeClient extends Emitter<ClientEvents> {
@@ -179,4 +183,82 @@ export class FakeClient extends Emitter<ClientEvents> {
 
 export function cameraTuple(index: number): Tuple {
   return Tuple.fromUtf8Path(`multiview/cam-${index}`)
+}
+
+/** A source view with a fixed ladder that records what the app asks of it. */
+export class FakeView implements ViewHandle {
+  readonly element = document.createElement('multiview-view')
+  readonly ladder = [
+    { id: 'high', height: 720 },
+    { id: 'low', height: 180 },
+  ]
+  readonly applied: Choice[] = []
+  readonly #events = new Emitter<SourceViewEvents>()
+  state: SourceState = 'loading'
+  client: ViewClient | undefined
+  left = false
+  destroyed = false
+
+  constructor(readonly sourceId: string) {
+    this.element.label = sourceId
+  }
+
+  /** How many listeners are on the view now. */
+  listeners = 0
+
+  on<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.listeners += 1
+    this.#events.on(event, listener)
+  }
+
+  off<K extends keyof SourceViewEvents>(event: K, listener: SourceViewEvents[K]): void {
+    this.listeners -= 1
+    this.#events.off(event, listener)
+  }
+
+  /** What `start` returns; a test sets a pending promise for a view that is still starting. */
+  started: Promise<void> = Promise.resolve()
+
+  start(): Promise<void> {
+    return this.started
+  }
+
+  apply(choice: Choice): Promise<void> {
+    this.applied.push(choice)
+    return Promise.resolve()
+  }
+
+  markLeft(): void {
+    this.left = true
+    this.state = 'left'
+  }
+
+  destroy(): Promise<void> {
+    this.destroyed = true
+    return Promise.resolve()
+  }
+
+  /** The view's player connects: it holds `client` and emits it. */
+  connect(client: ViewClient): void {
+    this.client = client
+    this.emitClient(client)
+  }
+
+  /** Emits `client` without holding it. */
+  emitClient(client: ViewClient): void {
+    this.#events.emit('client', client)
+  }
+
+  fail(message: string): void {
+    this.state = 'error'
+    this.#events.emit('state', 'error', message)
+  }
+
+  priorityUpdated(requestId: bigint, priority: number): void {
+    this.#events.emit('priorityupdate', requestId, priority)
+  }
+
+  switched(renditionId: string): void {
+    this.#events.emit('rendition', renditionId)
+  }
 }

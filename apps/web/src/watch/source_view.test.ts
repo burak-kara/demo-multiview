@@ -280,6 +280,40 @@ test('destroy during apply', async () => {
   expect(source.switches).toEqual([['high']])
 })
 
+test('emits client on each client of its player and stops after destroy', async () => {
+  const { client, player, view } = await started()
+  const seen: unknown[] = []
+  view.on('client', (c) => seen.push(c))
+  expect(view.client).toBe(client)
+
+  const next = new FakeClient()
+  player.connect(next)
+  expect(seen).toEqual([next])
+  expect(view.client).toBe(next)
+
+  await view.destroy()
+  player.connect(new FakeClient())
+  expect(seen).toEqual([next])
+  expect(player.listeners.get('client')).toEqual([])
+})
+
+test('start twice makes one player', async () => {
+  const client = new FakeClient()
+  const player = new FakePlayer(new FakeSource(client), client)
+  const createPlayer = vi.fn(() => player as unknown as MOQtailPlayer)
+  const view = new SourceView('cam-1', CATALOG_URL, NAMESPACE, createPlayer)
+  const first = view.start()
+  expect(view.start()).toBe(first)
+  await first
+  expect(view.start()).toBe(first)
+  expect(createPlayer).toHaveBeenCalledTimes(1)
+
+  const destroyed = new SourceView('cam-2', CATALOG_URL, NAMESPACE, createPlayer)
+  await destroyed.destroy()
+  await destroyed.start()
+  expect(createPlayer).toHaveBeenCalledTimes(1)
+})
+
 test('ladder lists renditions with a height', async () => {
   const { view } = await started()
 
@@ -567,8 +601,8 @@ test('destroy stops following data', async () => {
   data(client, 'video')
   vi.advanceTimersByTime(FIRST_FRAME_WAIT_MS)
 
-  // The data follower's `client` listener is gone; the view's own is kept and checks `destroyed`
-  expect(player.listeners.get('client')).toHaveLength(following - 1)
+  // The `client` listeners of the data follower and of the view are gone
+  expect(player.listeners.get('client')).toHaveLength(following - 2)
   expect(view.state).toBe('loading')
   expect(states).toEqual([])
 })
