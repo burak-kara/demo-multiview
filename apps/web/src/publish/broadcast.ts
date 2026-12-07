@@ -14,7 +14,14 @@
  * limitations under the License.
  */
 
-import { LiveTrackSource, type MOQtailClient, type Track } from 'moqtail/client'
+import {
+  HybridTrackSource,
+  LiveTrackSource,
+  type MOQtailClient,
+  type ObjectCache,
+  RingBufferObjectCache,
+  type Track,
+} from 'moqtail/client'
 import {
   DefaultPublisherPriorityProperty,
   FullTrackName,
@@ -36,13 +43,8 @@ const LOG = 'publisher/broadcast'
 const CATALOG_TRACK = 'catalog'
 const CATALOG_PRIORITY = 0
 const MEDIA_PRIORITY = 128
-/**
- * The catalog is re-sent this often (MSF-01 §5: again before it can fall out of a cache). The
- * relay keeps a cached group for its cache TTL only (30 min by default), and this live-only
- * publisher refuses the FETCH that would refill an evicted group, so a catalog sent once would
- * reach no viewer that joins after the TTL.
- */
-const CATALOG_INTERVAL_MS = 2000
+/** The catalog is sent once, as object 0 of group 0. */
+const CATALOG_LOCATION = new Location(0n, 0n)
 
 /** The LOC properties of a frame's object: capture time, frame marking, and on key frames the decoder description. */
 export function objectProperties(frame: EncodedFrame): KeyValuePair[] {
@@ -77,11 +79,17 @@ export class StreamBroadcast {
   readonly #client: BroadcastClient
   readonly #ladder: Ladder
   readonly #namespace: Tuple
-  /** The catalog JSON, encoded once: every catalog object carries these bytes. */
+  /**
+   * The catalog JSON, encoded once at construction. The catalog is sent once, so its
+   * `generatedAt` (MSF-01 §5.1.2) is the time this broadcast built it.
+   */
   readonly #catalogBytes: Uint8Array
+  /**
+   * The catalog object, kept for FETCH: when the relay's cache drops the catalog group, the
+   * relay fetches it from this publisher to fill a new subscriber's join.
+   */
+  readonly #catalogCache = new RingBufferObjectCache(1)
   readonly #tracks = new Map<string, Publication>()
-  #catalogGroup = 0n
-  #catalogTimer: ReturnType<typeof setInterval> | undefined
   #announceSent = false
   #stopped: Promise<void> | undefined
 
@@ -94,7 +102,7 @@ export class StreamBroadcast {
   }
 
   /**
-   * Announces the namespace, publishes the catalog and rendition tracks, and starts the catalog timer.
+   * Announces the namespace, publishes the catalog and rendition tracks, and sends the catalog.
    * When `signal` aborts, the start withdraws what it has announced and rejects with `signal.reason`.
    */
   async start(signal?: AbortSignal): Promise<void> {
@@ -108,11 +116,10 @@ export class StreamBroadcast {
     }
     await this.#unlessAborted(signal)
 
-    await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY, signal)
+    await this.#publish(CATALOG_TRACK, CATALOG_PRIORITY, signal, this.#catalogCache)
     for (const r of this.#ladder.renditions) await this.#publish(r.name, MEDIA_PRIORITY, signal)
 
     this.#sendCatalog()
-    this.#catalogTimer = setInterval(() => this.#sendCatalog(), CATALOG_INTERVAL_MS)
   }
 
   /** PUBLISH_NAMESPACE has been sent: the relay may have accepted it, and viewers may have seen the stream. */
@@ -147,7 +154,6 @@ export class StreamBroadcast {
   }
 
   async #stop(): Promise<void> {
-    clearInterval(this.#catalogTimer)
     const tracks = [...this.#tracks.values()]
     this.#tracks.clear()
     const errors: unknown[] = []
@@ -174,7 +180,6 @@ export class StreamBroadcast {
    * namespace. It does not call `removeTrack`, which throws on an inactive session.
    */
   abandon(): void {
-    clearInterval(this.#catalogTimer)
     for (const t of this.#tracks.values()) {
       try {
         t.controller.close()
@@ -196,13 +201,14 @@ export class StreamBroadcast {
     throw signal.reason
   }
 
-  async #publish(name: string, priority: number, signal?: AbortSignal): Promise<void> {
+  /** `past`: a cache the track also answers FETCH from; without one the track is live only. */
+  async #publish(name: string, priority: number, signal?: AbortSignal, past?: ObjectCache): Promise<void> {
     const fullTrackName = FullTrackName.tryNew(this.#namespace, name)
     let controller!: ReadableStreamDefaultController<MoqtObject>
     const stream = new ReadableStream<MoqtObject>({ start: (c) => (controller = c) })
     const track: Track = {
       fullTrackName,
-      trackSource: { live: new LiveTrackSource(stream) },
+      trackSource: past ? new HybridTrackSource(past, stream) : { live: new LiveTrackSource(stream) },
       publisherPriority: priority,
     }
     this.#client.addOrUpdateTrack(track)
@@ -225,16 +231,16 @@ export class StreamBroadcast {
   #sendCatalog(): void {
     const track = this.#tracks.get(CATALOG_TRACK)
     if (!track) return
-    track.controller.enqueue(
-      MoqtObject.newWithPayload(
-        track.fullTrackName,
-        new Location(this.#catalogGroup++, 0n),
-        track.priority,
-        ObjectForwardingPreference.Subgroup,
-        0n,
-        null,
-        this.#catalogBytes,
-      ),
+    const object = MoqtObject.newWithPayload(
+      track.fullTrackName,
+      CATALOG_LOCATION,
+      track.priority,
+      ObjectForwardingPreference.Subgroup,
+      0n,
+      null,
+      this.#catalogBytes,
     )
+    this.#catalogCache.add(object)
+    track.controller.enqueue(object)
   }
 }
