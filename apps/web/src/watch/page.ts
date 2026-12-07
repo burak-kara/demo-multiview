@@ -95,8 +95,8 @@ export interface WatchSettings {
  * its live channels. A shared session without `?sources=` (a share link) shows no view at first:
  * "+" offers each announced channel. On the own session without `?sources=` it starts with the live
  * channels, and while it shows no view it adds each channel that goes live. On the own session it
- * admits only the live channels: the relay can still announce a channel that stopped (MOQtail
- * finding #34), and a channel that goes live after its NAMESPACE came is admitted then. `unmount`
+ * admits only the live channels: the relay can still announce a channel that stopped, and a
+ * channel that goes live after its NAMESPACE came is admitted then. `unmount`
  * stops writing to the bar, stops the app (its views' players leave the shared client, which then
  * closes the session; the discovery session closes too) and empties the page slot.
  */

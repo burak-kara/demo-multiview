@@ -145,7 +145,7 @@ export class SourceDirectory extends Emitter<SourceDirectoryEvents> {
 
 /**
  * A session on `url` for discovery only, set up: the viewer's SUBSCRIBE_NAMESPACE before a view's
- * player holds the shared client (MOQtail finding #31). The options are those the players' client
+ * player holds the shared client. The options are those the players' client
  * gets, since the viewer passes none.
  */
 export async function openDiscovery(url: string): Promise<DiscoveryClient> {

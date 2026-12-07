@@ -30,7 +30,7 @@ const LOG = 'viewer/source'
 /**
  * How long a view waits for media data from each new client of its player (the first one, and
  * each one after a reconnect). The relay can announce a namespace whose publisher has left and
- * answer its SUBSCRIBEs with SUBSCRIBE_OK and no media (MOQtail finding #34), even after it
+ * answer its SUBSCRIBEs with SUBSCRIBE_OK and no media, even after it
  * delivered a catalog: such a view then says "Publisher left", not "Loading…" or a frozen frame.
  */
 export const FIRST_FRAME_WAIT_MS = 6_000
