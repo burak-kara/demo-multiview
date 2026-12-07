@@ -44,10 +44,10 @@ export function saveLayout(storage: Storage, key: string, layout: Layout): void 
  *
  * Returns `undefined` (the caller uses the preset) unless every id has a saved rect and the rects
  * are valid. Rects may overlap. Saved ids that are not in `ids` are ignored. Malformed or
- * wrong-shaped data also gives `undefined`.
+ * wrong-shaped data also gives `undefined`, and so does a storage that refuses the read (logged).
  */
 export function restoreLayout(storage: Storage, key: string, ids: readonly string[]): Map<string, Rect> | undefined {
-  const saved = parse(storage.getItem(key))
+  const saved = read(storage, key)
   if (!saved) return undefined
   const layout = new Map<string, Rect>()
   for (const id of ids) {
@@ -58,10 +58,23 @@ export function restoreLayout(storage: Storage, key: string, ids: readonly strin
   return layout
 }
 
-/** The rect saved under `key` for `id`, or `undefined` when there is none or it is not valid. */
+/**
+ * The rect saved under `key` for `id`, or `undefined` when there is none, it is not valid, or the
+ * storage refuses the read (logged).
+ */
 export function savedRect(storage: Storage, key: string, id: string): Rect | undefined {
-  const rect = parse(storage.getItem(key))?.get(id)
+  const rect = read(storage, key)?.get(id)
   return rect && isValid(rect) ? rect : undefined
+}
+
+/** The saved `[id, rect][]` under `key`; `undefined` when there is none or the storage refuses the read. */
+function read(storage: Storage, key: string): Map<string, Rect> | undefined {
+  try {
+    return parse(storage.getItem(key))
+  } catch (error) {
+    logger.warn(LOG, 'the saved layout could not be read', error)
+    return undefined
+  }
 }
 
 function isRect(value: unknown): value is Rect {
