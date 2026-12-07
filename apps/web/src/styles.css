@@ -24,6 +24,9 @@
   --delay-high: var(--color-red-500);
   --highlight: var(--color-orange-400);
   --focus: var(--color-blue-500);
+  /* Motion: the view glide, and the reveal in multiview_player.ts, read these. */
+  --glide: 0.18s;
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
   --danger: var(--color-red-400);
   /* Video.js --media-live-color */
   --live: oklch(65% 0.22 27);
@@ -262,8 +265,8 @@ multiview-view {
   height: calc(var(--h) * 100% / var(--rows));
   @media (prefers-reduced-motion: no-preference) {
     transition-property: left, top, width, height;
-    transition-duration: 0.18s;
-    transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+    transition-duration: var(--glide);
+    transition-timing-function: var(--ease-out);
   }
   min-inline-size: 0;
   min-block-size: 0;
@@ -481,8 +484,8 @@ multiview-view .resize-handle {
   touch-action: none;
   cursor: nwse-resize;
   transition:
-    opacity 0.18s cubic-bezier(0, 0, 0.2, 1),
-    background-color 0.15s cubic-bezier(0, 0, 0.2, 1);
+    opacity var(--glide) var(--ease-out),
+    background-color 0.15s var(--ease-out);
   @apply rounded-full bg-neutral-950/75 text-neutral-100 hover:bg-neutral-800;
 }
 
@@ -514,8 +517,8 @@ multiview-player .outline {
   height: calc(var(--h) * 100% / var(--rows));
   @media (prefers-reduced-motion: no-preference) {
     transition-property: left, top, width, height;
-    transition-duration: 0.18s;
-    transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+    transition-duration: var(--glide);
+    transition-timing-function: var(--ease-out);
   }
   border: 2px dashed var(--highlight);
   pointer-events: none;
@@ -542,7 +545,7 @@ multiview-player .views::after {
     transparent
   );
   pointer-events: none;
-  transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
+  transition: opacity var(--glide) var(--ease-out);
 }
 
 multiview-player:has(> multiview-controls[controls-idle]) .views::after {
@@ -621,20 +624,20 @@ multiview-player .controls {
     0 1px 2px -1px color-mix(in oklab, var(--color-black) 15%, transparent);
   font-size: 0.8125rem;
   pointer-events: none;
-  transition: opacity 0.18s cubic-bezier(0, 0, 0.2, 1);
+  transition: opacity var(--glide) var(--ease-out);
   @apply rounded-full bg-white/10 text-white;
 }
 
 /* Idle: the bar (and its open menu) fades out as in the Video.js skin, then turns `visibility:
    hidden` so its buttons leave the tab order. The resize handles hide the same way. The bar
-   sets `controls-idle` (3 s without activity); the transition is off under
-   `prefers-reduced-motion` (block at the end). */
+   sets `controls-idle` (3 s without activity). The fade is not spatial: it runs under
+   `prefers-reduced-motion` too. */
 multiview-player .controls[controls-idle] {
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity 0.18s cubic-bezier(0, 0, 0.2, 1),
-    visibility 0s linear 0.18s;
+    opacity var(--glide) var(--ease-out),
+    visibility 0s linear var(--glide);
 }
 
 multiview-player .controls[controls-idle] > * {
@@ -646,8 +649,8 @@ multiview-player:has(> multiview-controls[controls-idle]) multiview-view .resize
   visibility: hidden;
   opacity: 0;
   transition:
-    opacity 0.18s cubic-bezier(0, 0, 0.2, 1),
-    visibility 0s linear 0.18s;
+    opacity var(--glide) var(--ease-out),
+    visibility 0s linear var(--glide);
 }
 
 /* Fullscreen and idle: no cursor over the frame, as Video.js does. */
@@ -713,8 +716,8 @@ multiview-player .controls > button {
   color: inherit;
   cursor: pointer;
   transition:
-    background-color 0.15s cubic-bezier(0, 0, 0.2, 1),
-    color 0.15s cubic-bezier(0, 0, 0.2, 1);
+    background-color 0.15s var(--ease-out),
+    color 0.15s var(--ease-out);
   @apply rounded-full hover:bg-white/10;
 }
 
@@ -778,7 +781,7 @@ multiview-player .add-option {
   background: transparent;
   cursor: pointer;
   text-align: start;
-  transition: background-color 0.15s cubic-bezier(0, 0, 0.2, 1);
+  transition: background-color 0.15s var(--ease-out);
   @apply px-3 py-2.5 font-mono text-xs text-neutral-100 hover:bg-neutral-800;
 }
 
@@ -1275,14 +1278,5 @@ multiview-stream-card[state='live'] .state::before {
 
   .side {
     grid-template-rows: 20rem 20rem;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    transition: none !important;
-    animation: none !important;
   }
 }
