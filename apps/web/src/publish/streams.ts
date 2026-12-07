@@ -15,8 +15,7 @@
  */
 
 import { Emitter } from 'moqtail/util'
-import { pickChannelHint } from '../shell/channels'
-import { CHANNEL_PATTERN } from '../shell/channels'
+import { CHANNEL_PATTERN, pickChannelHint } from '../shell/channels'
 import { MAX_STREAMS, type SourceKind } from './config'
 
 export type StreamState = 'draft' | 'starting' | 'live' | 'stopped'

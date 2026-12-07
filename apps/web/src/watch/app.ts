@@ -381,9 +381,9 @@ export class MultiviewApp {
     view.on('state', onState)
     view.on('rendition', onRendition)
     view.on('priorityupdate', onPriority)
-    const run = view.start()
-    // The view emits `client` only after its player connects
+    // Bound before `start`, so no client is missed
     view.on('client', this.#onClient)
+    const run = view.start()
     this.#unbind.set(view, () => {
       view.off('state', onState)
       view.off('rendition', onRendition)

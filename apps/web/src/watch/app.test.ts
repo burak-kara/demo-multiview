@@ -1052,6 +1052,17 @@ test('a discovery session that ends by itself no longer counts', async () => {
   expect(sessions.at(-1)).toBe(0)
 })
 
+test('the wire log pause button pauses the log and the timeline, and resumes both', async () => {
+  const { app, wireLog, log, timeline } = rig([])
+  await app.start()
+  wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: true } }))
+  expect(log.paused).toBe(true)
+  expect(timeline.paused).toBe(true)
+  wireLog.dispatchEvent(new CustomEvent('pausechange', { detail: { paused: false } }))
+  expect(log.paused).toBe(false)
+  expect(timeline.paused).toBe(false)
+})
+
 test('stop closes the discovery session', async () => {
   const { connect, open } = discoverySessions()
   const { app } = rig([], { connect })

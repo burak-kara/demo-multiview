@@ -17,7 +17,7 @@
 import { logger } from 'moqtail/util'
 import type { DiscoveryClient } from './discovery'
 
-const LOG = 'viewer/discovery_session'
+const LOG = 'viewer/discovery-session'
 
 /** One opening of the session, from `open` to its end: `client` once it is set up. */
 interface Attempt {
