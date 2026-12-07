@@ -15,7 +15,7 @@
  */
 
 import { MOQtailClient } from 'moqtail/client'
-import { Tuple } from 'moqtail/model'
+import { requestOk, Tuple } from 'moqtail/model'
 import { expect, test } from 'vitest'
 import { SourceDirectory, type DirectoryClient } from './discovery'
 import { FakeClient } from './testing'
@@ -116,7 +116,7 @@ test('detach stops listening and cancels the subscription', async () => {
 test('a failing cancel does not throw', async () => {
   const a = new FakeClient()
   a.subscribeNamespace = () =>
-    Promise.resolve({ response: { kind: 'requestOk' }, cancel: () => Promise.reject(new Error('closed')) })
+    Promise.resolve({ response: requestOk(), cancel: () => Promise.reject(new Error('closed')) })
   const directory = newDirectory()
   await directory.attach(a)
   await expect(directory.attach(new FakeClient())).resolves.toBeUndefined()

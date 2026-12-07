@@ -61,9 +61,9 @@ const TYPES: Record<Exclude<MessageKind, 'setup'>, string> = {
 }
 
 /** The message type as draft-22 names it: `subscribeOk` is `SUBSCRIBE_OK`; setup depends on who sends it. */
-export function messageType(kind: string, direction: 'out' | 'in'): string {
+export function messageType(kind: Message['kind'], direction: 'out' | 'in'): string {
   if (kind === 'setup') return direction === 'out' ? 'CLIENT_SETUP' : 'SERVER_SETUP'
-  return (TYPES as Record<string, string>)[kind] ?? kind.toUpperCase()
+  return TYPES[kind]
 }
 
 /** A namespace path without its leading slash and without `prefix` (a path such as `multiview`). */

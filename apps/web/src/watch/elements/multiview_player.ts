@@ -258,7 +258,7 @@ export class MultiviewPlayer extends HTMLElement {
 
     const retry = element('button', 'retry', 'Retry')
     retry.type = 'button'
-    retry.addEventListener('click', () => this.#dispatch('retryrequest'))
+    retry.addEventListener('click', () => this.dispatchEvent(new Event('retryrequest', { bubbles: true })))
     this.#error.hidden = true
     this.#error.setAttribute('role', 'alert')
     this.#error.append(this.#errorText, retry)
@@ -293,7 +293,10 @@ export class MultiviewPlayer extends HTMLElement {
     view.toggleAttribute('bottom-row', rect !== undefined && rect.y + rect.h === ROWS)
   }
 
-  #dispatch(type: string, detail?: object): void {
+  #dispatch<K extends 'layoutrequest' | 'removerequest' | 'addrequest' | 'viewselect'>(
+    type: K,
+    detail: HTMLElementEventMap[K]['detail'],
+  ): void {
     this.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }))
   }
 
@@ -374,6 +377,16 @@ export class MultiviewPlayer extends HTMLElement {
 declare global {
   interface HTMLElementTagNameMap {
     'multiview-player': MultiviewPlayer
+  }
+
+  /** The bubbling events of `<multiview-player>`, with their payloads. */
+  interface HTMLElementEventMap {
+    layoutrequest: CustomEvent<{ sourceId: string; rect: Rect }>
+    removerequest: CustomEvent<{ sourceId: string }>
+    addrequest: CustomEvent<{ sourceId: string }>
+    viewselect: CustomEvent<{ sourceId: string | undefined }>
+    resetrequest: Event
+    retryrequest: Event
   }
 }
 

@@ -22,9 +22,10 @@ import {
   type MOQtailRequest,
   type SubscribeUpdateOptions,
 } from 'moqtail/client'
-import { FullTrackName, Tuple, type Setup } from 'moqtail/model'
+import { FullTrackName, RequestErrorCode, requestError, requestOk, Tuple, type Setup } from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
 import type { ViewHandle } from './app'
+import type { DirectoryClient } from './discovery'
 import type { Choice } from './ladder'
 import type { SourceState, SourceViewEvents, ViewClient } from './source_view'
 import './elements/multiview_view'
@@ -72,13 +73,15 @@ export class FakeClient extends Emitter<ClientEvents> {
     this.emit('sessionterminated', 'closed by the relay')
   }
 
-  subscribeNamespace(prefix: Tuple): Promise<{ response: { kind: string }; cancel(): Promise<void> }> {
+  subscribeNamespace(prefix: Tuple): ReturnType<DirectoryClient['subscribeNamespace']> {
     this.namespacePrefixes.push(prefix.toUtf8Path())
     const cancel = () => {
       this.cancelCount += 1
       return Promise.resolve()
     }
-    return Promise.resolve({ response: { kind: this.namespaceReply ?? 'requestOk' }, cancel })
+    const response =
+      this.namespaceReply === 'requestError' ? requestError(RequestErrorCode.NotSupported, 'refused') : requestOk()
+    return Promise.resolve({ response, cancel })
   }
 
   /** A NAMESPACE arrives for `prefix`/`suffix`. */

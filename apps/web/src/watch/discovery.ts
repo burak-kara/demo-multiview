@@ -15,7 +15,7 @@
  */
 
 import { type ClientEvents, MOQtailClient } from 'moqtail/client'
-import type { Tuple } from 'moqtail/model'
+import { isRequestError, type Tuple } from 'moqtail/model'
 import { Emitter, logger } from 'moqtail/util'
 import type { WireLogClient } from './wire_log_feed'
 
@@ -25,7 +25,7 @@ const LOG = 'viewer/discovery'
 export interface DirectoryClient {
   on<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
   off<K extends keyof ClientEvents & string>(event: K, listener: ClientEvents[K]): void
-  subscribeNamespace(prefix: Tuple): Promise<{ response: { kind: string }; cancel(): Promise<void> }>
+  subscribeNamespace: Pick<MOQtailClient, 'subscribeNamespace'>['subscribeNamespace']
 }
 
 /** A session of the viewer's own for discovery: what the directory and the feeds use, and its end. */
@@ -93,7 +93,7 @@ export class SourceDirectory extends Emitter<SourceDirectoryEvents> {
       await this.#cancel(subscription)
       return
     }
-    if (subscription.response.kind === 'requestError') {
+    if (isRequestError(subscription.response)) {
       logger.warn(LOG, `SUBSCRIBE_NAMESPACE ${this.#path} was refused`)
       return
     }

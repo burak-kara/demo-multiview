@@ -165,7 +165,7 @@ export class MultiviewControls extends HTMLElement {
     })
 
     const reset = iconButton('reset', 'Reset layout', RotateCcw)
-    reset.addEventListener('click', () => this.#dispatch('resetrequest'))
+    reset.addEventListener('click', () => this.dispatchEvent(new Event('resetrequest', { bubbles: true })))
 
     this.#buildMenu()
 
@@ -227,7 +227,7 @@ export class MultiviewControls extends HTMLElement {
         option.title = sourceId
         option.addEventListener('click', () => {
           this.#hideMenu()
-          this.#dispatch('addrequest', { sourceId })
+          this.#addRequest(sourceId)
         })
         return option
       }),
@@ -348,14 +348,20 @@ export class MultiviewControls extends HTMLElement {
     this.toggleAttribute('controls-idle', !(this.#awake || this.#focusInBar || this.#menuOpen))
   }
 
-  #dispatch(type: string, detail?: object): void {
-    this.dispatchEvent(new CustomEvent(type, { bubbles: true, detail }))
+  #addRequest(sourceId: string): void {
+    this.dispatchEvent(new CustomEvent('addrequest', { bubbles: true, detail: { sourceId } }))
   }
 }
 
 declare global {
   interface HTMLElementTagNameMap {
     'multiview-controls': MultiviewControls
+  }
+
+  /** The bubbling events of `<multiview-controls>`, with their payloads. */
+  interface HTMLElementEventMap {
+    addrequest: CustomEvent<{ sourceId: string }>
+    resetrequest: Event
   }
 }
 

@@ -16,8 +16,14 @@
 
 import { icon, MoveDiagonal2, X } from '../../shell/icons'
 
+const VIEW_STATES = ['loading', 'playing', 'left', 'error'] as const
+
 /** What a view shows: loading, playing, its publisher left, or an error. */
-export type ViewState = 'loading' | 'playing' | 'left' | 'error'
+export type ViewState = (typeof VIEW_STATES)[number]
+
+export function isViewState(value: string | null): value is ViewState {
+  return VIEW_STATES.some((state) => state === value)
+}
 
 /**
  * `<multiview-view>`: one source's view inside the player frame, in light DOM and unstyled. Children,
@@ -104,7 +110,8 @@ export class MultiviewView extends HTMLElement {
   }
 
   get state(): ViewState {
-    return (this.getAttribute('state') as ViewState | null) ?? 'loading'
+    const state = this.getAttribute('state')
+    return isViewState(state) ? state : 'loading'
   }
 
   set state(state: ViewState) {
