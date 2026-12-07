@@ -47,7 +47,7 @@ const CAMERA_PREFIX = 'camera:'
 const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r) => r.height).join('·')
 
 /**
- * `<mv-stream-card>`: one stream of the Publish page, in light DOM. It shows the preview (a muted
+ * `<multiview-stream-card>`: one stream of the Publish page, in light DOM. It shows the preview (a muted
  * `<video>` of the capture for a camera or a screen share, the drawn pattern for a test pattern),
  * the source select, the channel input with its namespace and error, the ladder, the health while
  * live, the state and one action button: Go Live (a draft without an error), Stop (live), disabled
@@ -59,7 +59,7 @@ const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r
  * `cardstop {id}` and `cardremove {id}`, from within the click, so the owner keeps its user
  * activation.
  */
-export class MvStreamCard extends HTMLElement {
+export class MultiviewStreamCard extends HTMLElement {
   readonly #previewBox = document.createElement('div')
   readonly #video = document.createElement('video')
   readonly #canvas = document.createElement('canvas')
@@ -397,10 +397,10 @@ function stateText(card: StreamCard): string {
   }
 }
 
-if (!customElements.get('mv-stream-card')) customElements.define('mv-stream-card', MvStreamCard)
+if (!customElements.get('multiview-stream-card')) customElements.define('multiview-stream-card', MultiviewStreamCard)
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mv-stream-card': MvStreamCard
+    'multiview-stream-card': MultiviewStreamCard
   }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "demo-multi-view",
+  "name": "demo-multiview",
   "private": true,
   "type": "module",
   "workspaces": [

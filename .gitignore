@@ -408,7 +408,7 @@ Cargo.lock
 # Other
 *.svg
 
-# demo-multi-view
+# demo-multiview
 # Cargo.lock is committed: the workspace builds binaries.
 !Cargo.lock
 
@@ -439,7 +439,7 @@ CLAUDE.local.md
 .superpowers/
 .remember/
 
-# demo-multi-view
+# demo-multiview
 relay/cert/
 relay/relay.pid
 relay/relay.log

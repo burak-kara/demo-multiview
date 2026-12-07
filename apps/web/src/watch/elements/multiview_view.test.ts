@@ -15,17 +15,17 @@
  */
 
 import { expect, test } from 'vitest'
-import { MvView } from './mv_view'
+import { MultiviewView } from './multiview_view'
 
-function connected(): MvView {
-  const view = document.createElement('mv-view')
+function connected(): MultiviewView {
+  const view = document.createElement('multiview-view')
   document.body.append(view)
   return view
 }
 
-test('mv-view is defined once and holds a canvas before it is connected', () => {
-  const view = document.createElement('mv-view')
-  expect(view).toBeInstanceOf(MvView)
+test('multiview-view is defined once and holds a canvas before it is connected', () => {
+  const view = document.createElement('multiview-view')
+  expect(view).toBeInstanceOf(MultiviewView)
   const canvas = view.canvas
 
   document.body.append(view)

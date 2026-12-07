@@ -17,7 +17,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { drawFrame } from '../pattern'
 import type { StreamCard } from '../streams'
-import { MvStreamCard } from './mv_stream_card'
+import { MultiviewStreamCard } from './multiview_stream_card'
 
 vi.mock('../pattern', () => ({ drawFrame: vi.fn() }))
 
@@ -40,7 +40,7 @@ function card(overrides: Partial<StreamCard> = {}): StreamCard {
 }
 
 function rig(overrides: Partial<StreamCard> = {}) {
-  const element = document.createElement('mv-stream-card')
+  const element = document.createElement('multiview-stream-card')
   element.cameras = [{ deviceId: 'cam-a', label: 'FaceTime HD' }]
   element.namespace = NAMESPACE
   element.card = card(overrides)
@@ -57,7 +57,7 @@ beforeEach(() => document.body.replaceChildren())
 test('a draft card with a channel error has a disabled Go Live and shows the message', () => {
   const { element, action } = rig({ channel: 'news' })
   element.channelError = 'This name was used in this session.'
-  expect(element).toBeInstanceOf(MvStreamCard)
+  expect(element).toBeInstanceOf(MultiviewStreamCard)
   expect(action.textContent).toBe('Go Live')
   expect(action.disabled).toBe(true)
   expect(element.querySelector('.error')?.textContent).toBe('This name was used in this session.')

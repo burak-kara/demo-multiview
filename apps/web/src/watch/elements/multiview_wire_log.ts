@@ -44,7 +44,7 @@ interface Shown {
 }
 
 /**
- * `<mv-wire-log>`: the control messages of a {@link WireLog} as rows (time with tabular figures,
+ * `<multiview-wire-log>`: the control messages of a {@link WireLog} as rows (time with tabular figures,
  * direction, type, detail), in light DOM. Rows are drawn at most once per animation frame; the
  * list stays at the bottom unless the user scrolled up. The feed changes rows after adding them
  * (a reply's round-trip time, a REQUEST_UPDATE's source), so each frame also redraws changed rows.
@@ -57,7 +57,7 @@ interface Shown {
  * rows or is over a row of no source. The owner sets `log`, `selected`, and `highlight(sourceId)`
  * marks one source's rows.
  */
-export class MvWireLog extends HTMLElement {
+export class MultiviewWireLog extends HTMLElement {
   readonly #list = document.createElement('ol')
   readonly #only = document.createElement('button')
   readonly #pause = document.createElement('button')
@@ -247,10 +247,10 @@ export class MvWireLog extends HTMLElement {
   }
 }
 
-if (!customElements.get('mv-wire-log')) customElements.define('mv-wire-log', MvWireLog)
+if (!customElements.get('multiview-wire-log')) customElements.define('multiview-wire-log', MultiviewWireLog)
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mv-wire-log': MvWireLog
+    'multiview-wire-log': MultiviewWireLog
   }
 }

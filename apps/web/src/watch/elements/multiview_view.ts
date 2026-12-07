@@ -20,7 +20,7 @@ import { icon, MoveDiagonal2, X } from './icons'
 export type ViewState = 'loading' | 'playing' | 'left' | 'error'
 
 /**
- * `<mv-view>`: one source's view inside the player frame, in light DOM and unstyled. Children,
+ * `<multiview-view>`: one source's view inside the player frame, in light DOM and unstyled. Children,
  * by class: `canvas` (the video), `label`, `badge`, `status` (text over the video), `remove` (a
  * button, `aria-label="Remove <label>"`) and `resize-handle`. Host attributes for the CSS:
  * `state`, `selected`, `highlighted`.
@@ -32,7 +32,7 @@ export type ViewState = 'loading' | 'playing' | 'left' | 'error'
  * on the page; they are added on the first connection (a custom element constructor must not add
  * children). Moving the view does not re-create them.
  */
-export class MvView extends HTMLElement {
+export class MultiviewView extends HTMLElement {
   readonly #canvas = document.createElement('canvas')
   readonly #label = document.createElement('span')
   readonly #badge = document.createElement('span')
@@ -134,8 +134,8 @@ export class MvView extends HTMLElement {
 
 declare global {
   interface HTMLElementTagNameMap {
-    'mv-view': MvView
+    'multiview-view': MultiviewView
   }
 }
 
-if (!customElements.get('mv-view')) customElements.define('mv-view', MvView)
+if (!customElements.get('multiview-view')) customElements.define('multiview-view', MultiviewView)

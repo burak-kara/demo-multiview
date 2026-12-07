@@ -19,17 +19,17 @@ import { Emitter } from 'moqtail/util'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { EMPTY_TEXT, MultiviewApp, offerText, type AppConfig, type ViewHandle } from './app'
 import { type DirectoryClient, type DiscoveryClient, SourceDirectory } from './discovery'
-import type { MvPlayer } from './elements/mv_player'
-import './elements/mv_player'
-import './elements/mv_view'
+import type { MultiviewPlayer } from './elements/multiview_player'
+import './elements/multiview_player'
+import './elements/multiview_view'
 import { preset, type Rect } from './grid'
 import { layoutKey } from './layout_store'
 import type { Choice } from './ladder'
 import type { SourceState, SourceView, SourceViewEvents } from './source_view'
 import { cameraTuple, FakeClient } from './testing'
 import { TimelineModel } from './timeline_model'
-import './elements/mv_timeline'
-import './elements/mv_wire_log'
+import './elements/multiview_timeline'
+import './elements/multiview_wire_log'
 import { WireLog } from './wire_log'
 
 /** Typecheck: the real view satisfies what the app uses. */
@@ -75,7 +75,7 @@ class FakePlayer extends Emitter<FakePlayerEvents> {
 
 /** A source view with a fixed ladder that records what the app asks of it. */
 class FakeView implements ViewHandle {
-  readonly element = document.createElement('mv-view')
+  readonly element = document.createElement('multiview-view')
   readonly player = new FakePlayer()
   readonly ladder = [
     { id: 'high', height: 720 },
@@ -150,7 +150,7 @@ function rig(
     connect?: () => Promise<DiscoveryClient>
   } = {},
 ) {
-  const player = document.createElement('mv-player')
+  const player = document.createElement('multiview-player')
   document.body.append(player)
   const directory = new SourceDirectory(Tuple.fromUtf8Path('multiview'))
   const created: FakeView[] = []
@@ -160,10 +160,10 @@ function rig(
     created.push(view)
     return view
   })
-  const timeline = document.createElement('mv-timeline')
+  const timeline = document.createElement('multiview-timeline')
   document.body.append(timeline)
   const model = new TimelineModel({ timeOrigin: 0 })
-  const wireLog = document.createElement('mv-wire-log')
+  const wireLog = document.createElement('multiview-wire-log')
   document.body.append(wireLog)
   const log = new WireLog()
   wireLog.log = log
@@ -200,7 +200,7 @@ function rig(
 /** Lets pending promises and the directory's subscription settle. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 
-const ids = (player: MvPlayer) => [...player.querySelectorAll('mv-view')].map((v) => v.label)
+const ids = (player: MultiviewPlayer) => [...player.querySelectorAll('multiview-view')].map((v) => v.label)
 
 beforeEach(() => {
   localStorage.clear()
@@ -688,7 +688,7 @@ test('a REQUEST_UPDATE of a view puts a marker on the lane of its SUBSCRIBE', as
 test('hovering a view highlights its source in the timeline; leaving clears it', async () => {
   const { app, player, timeline } = rig(['cam-1', 'cam-2'])
   await app.start()
-  const second = [...player.querySelectorAll('mv-view')][1]!
+  const second = [...player.querySelectorAll('multiview-view')][1]!
   second.dispatchEvent(new Event('pointerover', { bubbles: true }))
   expect(timeline.highlighted).toBe('cam-2')
   player.dispatchEvent(new Event('pointerleave'))
@@ -700,7 +700,7 @@ test('selecting a view highlights its source in the timeline; hovering wins whil
   await app.start()
   player.select('cam-1')
   expect(timeline.highlighted).toBe('cam-1')
-  const second = [...player.querySelectorAll('mv-view')][1]!
+  const second = [...player.querySelectorAll('multiview-view')][1]!
   second.dispatchEvent(new Event('pointerover', { bubbles: true }))
   expect(timeline.highlighted).toBe('cam-2')
   player.dispatchEvent(new Event('pointerleave'))
@@ -712,7 +712,7 @@ test('selecting a view highlights its source in the timeline; hovering wins whil
 test('hovering a lane highlights its view', async () => {
   const { app, player, timeline } = rig(['cam-1', 'cam-2'])
   await app.start()
-  const views = [...player.querySelectorAll('mv-view')]
+  const views = [...player.querySelectorAll('multiview-view')]
   timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
   expect(views.map((v) => v.highlighted)).toEqual([false, true])
   timeline.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: undefined } }))
@@ -722,7 +722,7 @@ test('hovering a lane highlights its view', async () => {
 test('removing the hovered view clears the timeline highlight', async () => {
   const { app, player, timeline } = rig(['cam-1', 'cam-2'])
   await app.start()
-  const first = player.querySelector('mv-view')!
+  const first = player.querySelector('multiview-view')!
   first.dispatchEvent(new Event('pointerover', { bubbles: true }))
   expect(timeline.highlighted).toBe('cam-1')
   app.remove('cam-1')
@@ -816,7 +816,7 @@ test('hovering a view or selecting one highlights its rows in the wire log', asy
   player.select('cam-1')
   expect(wireLog.selected).toBe('cam-1')
   const spy = vi.spyOn(wireLog, 'highlight')
-  const second = [...player.querySelectorAll('mv-view')][1]!
+  const second = [...player.querySelectorAll('multiview-view')][1]!
   second.dispatchEvent(new Event('pointerover', { bubbles: true }))
   expect(spy).toHaveBeenLastCalledWith('cam-2')
   player.dispatchEvent(new Event('pointerleave'))
@@ -828,7 +828,7 @@ test('hovering a view or selecting one highlights its rows in the wire log', asy
 test('hovering a log row highlights its view and its lanes, leaving clears them', async () => {
   const { app, player, timeline, wireLog } = rig(['cam-1', 'cam-2'])
   await app.start()
-  const views = [...player.querySelectorAll('mv-view')]
+  const views = [...player.querySelectorAll('multiview-view')]
   wireLog.dispatchEvent(new CustomEvent('hoversource', { detail: { sourceId: 'cam-2' } }))
   expect(views.map((v) => v.highlighted)).toEqual([false, true])
   expect(timeline.highlighted).toBe('cam-2')

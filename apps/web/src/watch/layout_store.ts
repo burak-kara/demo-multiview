@@ -21,7 +21,7 @@ const LOG = 'viewer/layout_store'
 
 /** The storage key of the layout for a namespace prefix. */
 export function layoutKey(prefix: string): string {
-  return `mv-layout:${prefix}`
+  return `multiview-layout:${prefix}`
 }
 
 /**

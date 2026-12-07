@@ -18,10 +18,10 @@ import { Tuple } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 import type { ViewerConfig } from './config'
 import type { DirectoryClient, DiscoveryClient, SourceDirectory } from './discovery'
-import type { MvPlayer } from './elements/mv_player'
-import type { MvTimeline } from './elements/mv_timeline'
-import type { MvView } from './elements/mv_view'
-import type { MvWireLog } from './elements/mv_wire_log'
+import type { MultiviewPlayer } from './elements/multiview_player'
+import type { MultiviewTimeline } from './elements/multiview_timeline'
+import type { MultiviewView } from './elements/multiview_view'
+import type { MultiviewWireLog } from './elements/multiview_wire_log'
 import { freeSpot, isValid, type Layout, leastCoveredSpot, MAX_VIEWS, preset, type Rect } from './grid'
 import { type Choice, choose, rankLadder, type RenditionInfo, type Tier } from './ladder'
 import { layoutKey, restoreLayout, savedRect, saveLayout } from './layout_store'
@@ -59,7 +59,7 @@ export interface ClientSource {
 /** What the app uses of a {@link SourceView}; tests give a fake. */
 export interface ViewHandle {
   readonly sourceId: string
-  readonly element: MvView
+  readonly element: MultiviewView
   readonly state: SourceState
   readonly ladder: readonly RenditionInfo[]
   /** Exists once `start` is called. */
@@ -74,14 +74,14 @@ export interface ViewHandle {
 
 /** What {@link MultiviewApp} works with. */
 export interface AppDeps {
-  player: MvPlayer
+  player: MultiviewPlayer
   directory: SourceDirectory
   /** The data timeline's model and its element; the app feeds the model from the shared client. */
   model: TimelineModel
-  timeline: MvTimeline
+  timeline: MultiviewTimeline
   /** The wire log's rows and its element; the app feeds the log from the shared client. */
   log: WireLog
-  wireLog: MvWireLog
+  wireLog: MultiviewWireLog
   /** Shows the number of distinct sessions the shown views use, and the number of shown views (the header). */
   showSessions(clients: number, views: number): void
   /** Where the layout is kept between visits; `undefined` when the page has no usable storage. */
@@ -115,7 +115,7 @@ const detail = <T>(event: Event): T => (event as CustomEvent<T>).detail
 const heightOf = (ladder: readonly RenditionInfo[], id: string): number => ladder.find((r) => r.id === id)?.height ?? 0
 
 /**
- * The viewer: one to six source views in one `<mv-player>`, all on the players' one shared
+ * The viewer: one to six source views in one `<multiview-player>`, all on the players' one shared
  * client.
  *
  * - The sources of `?sources=` start in the saved layout of those sources, else the preset. A
@@ -600,7 +600,7 @@ export class MultiviewApp {
 
   /** The source id of the view that holds `target`, if any. */
   #viewAt(target: EventTarget | null): string | undefined {
-    const element = target instanceof Element ? target.closest('mv-view') : null
+    const element = target instanceof Element ? target.closest('multiview-view') : null
     return element ? element.label : undefined
   }
 
