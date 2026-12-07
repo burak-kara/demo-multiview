@@ -12,9 +12,9 @@ player on the left, and on the right the data timeline with the wire log under i
 selecting a view, a timeline lane or a log row highlights the same source in all three.
 
 - **One session for all views.** One to six views, each its own `MOQtailPlayer`, share one MOQT
-  session to the relay. While no view is shown, the viewer holds a discovery session of its own
-  instead. The header counts the distinct sessions (one expected), and shows the ALPN, the relay
-  and the switching mode.
+  session to the relay. On a shared session, while no view is shown, the viewer holds a discovery
+  session of its own instead. The header counts the distinct sessions (one expected), and shows
+  the ALPN, the relay and the switching mode.
 - **Views on a grid.** The player is a 16:9 frame of 12 x 6 cells. Drag a view to move it, drag
   its bottom-right handle to resize it (the handle shows while the control bar shows, and on the
   bottom row it sits just above the bar); edges snap to cells, and a view glides to its new place.
@@ -35,9 +35,9 @@ selecting a view, a timeline lane or a log row highlights the same source in all
   the priority, then a SUBSCRIBE with SWITCH_FROM for the new rendition; the relay hands over at
   the next group (every 2 s).
 - **Discovery.** The viewer sends SUBSCRIBE_NAMESPACE on the session's prefix,
-  `multiview/<session>`. While no view is shown, it does so on a discovery session of its own;
-  when the first view's player connects, discovery moves to the shared session and the discovery
-  session closes. A share link (`?session=` without `?sources=`) opens on an empty player that
+  `multiview/<session>`. On a shared session while no view is shown, it does so on a discovery
+  session of its own; when the first view's player connects, discovery moves to the shared
+  session and the discovery session closes. A share link (`?session=` without `?sources=`) opens on an empty player that
   counts the session's channels: each one is in the "Add view" (+) list, and none joins by itself.
   Otherwise, sources that publish later (NAMESPACE) join the layout by themselves until you first
   add, remove, move or resize a view; after that they go to the "Add view" (+) list. They leave

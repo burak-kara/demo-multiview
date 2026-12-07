@@ -159,6 +159,17 @@ test('a share link (session only) discovers on the relay and offers each channel
   expect(discovery.disconnectCount).toBe(1)
 })
 
+test('the own session opens no discovery session: with nothing live, the bar stays at 0', async () => {
+  const { root, facts, header } = rig()
+  const openDiscovery = vi.fn(() => Promise.resolve(new FakeClient()))
+  const page = new WatchPage(settings({ openDiscovery }).value)
+  page.mount(root, header)
+  await settle()
+  expect(openDiscovery).not.toHaveBeenCalled()
+  expectNoSessions(facts.querySelector('.sessions')!)
+  await page.unmount()
+})
+
 test('before any count, the bar shows 0 WebTransport sessions, not marked', async () => {
   const { root, facts, header } = rig()
   // A count left by the page shown before
