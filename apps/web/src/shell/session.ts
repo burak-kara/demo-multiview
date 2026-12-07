@@ -20,6 +20,9 @@ export const DEFAULT_RELAY: string = import.meta.env.VITE_RELAY_URL ?? 'moqt://1
 /** A session id: 8 lowercase hex digits. One publisher page start makes one session. */
 export const SESSION_PATTERN = /^[0-9a-f]{8}$/
 
+/** The parameters of a share link: a tab keeps them when it changes the page. */
+export const SHARE_PARAMS = ['session', 'sources', 'relay'] as const
+
 /** The root of every namespace of the demo. */
 const ROOT = 'multiview'
 

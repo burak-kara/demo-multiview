@@ -34,7 +34,7 @@ export interface Choice {
 const EPSILON = 1e-6
 /** Subscriber priority of rank 0 (most important) and of the last rank. */
 const PRIORITY_HIGH = 64
-const PRIORITY_LOW = 192
+export const PRIORITY_LOW = 192
 
 /** The grid frame is 16:9, so one cell is 16/COLUMNS wide and 9/ROWS high. */
 const CELL_WIDTH = 16 / COLUMNS

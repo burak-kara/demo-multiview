@@ -33,6 +33,14 @@ import { WireLog } from './wire_log'
 
 const LOG = 'watch/page'
 
+/**
+ * The URL the players' shared client dials (the origin of a catalog URL under `prefix`), so that
+ * discovery uses the same relay.
+ */
+export function playerOrigin(relayUrl: string, prefix: string): string {
+  return parseMsfUrl(formatMsfUrl(relayUrl, Tuple.fromUtf8Path(prefix), 'catalog')).url
+}
+
 /** The Watch page: the player on the left, the data timeline and the wire log on the right. */
 const STAGE = `
   <div class="watch">
@@ -136,8 +144,7 @@ export class WatchPage implements Page {
     const prefix = sessionPrefix(session.id)
     const linked = parseViewerConfig(search).sources
     const sources = session.own && linked.length === 0 ? [...this.#settings.liveChannels()] : linked
-    // The URL the players' shared client dials, so discovery uses the same relay
-    const origin = parseMsfUrl(formatMsfUrl(relayUrl, Tuple.fromUtf8Path(prefix), 'catalog')).url
+    const origin = playerOrigin(relayUrl, prefix)
     const app = new MultiviewApp(
       { sources, prefix, announced: session.own || linked.length > 0 ? 'join' : 'offer' },
       {
