@@ -25,7 +25,7 @@ export type ConnectionClient = Pick<MOQtailClient, 'init' | 'disconnect' | 'on'>
 
 /**
  * One connect attempt to `url`; `up` once `init()` resolved and the attempt was still current.
- * `holders` are the ids of the streams that use it; `fail` rejects `ready`.
+ * `holders` are the hold tokens of the starts that use it; `fail` rejects `ready`.
  */
 interface Attempt {
   url: string
@@ -54,7 +54,7 @@ export class PublishConnection {
   }
 
   /**
-   * The connected client to `url`, held by stream `holder` until it calls `release(holder)`.
+   * The connected client to `url`, held by the hold token `holder` until `release(holder)`.
    * Concurrent calls share one connect. Rejects when the connect fails, or when a client to
    * another URL is still held: one page publishes to one relay at a time.
    */
@@ -68,7 +68,7 @@ export class PublishConnection {
   }
 
   /**
-   * Stream `holder` no longer uses the client; the last holder closes it. A release after a loss
+   * The hold token `holder` no longer uses the client; the last holder closes it. A release after a loss
    * or a close, or a second release, does nothing.
    */
   release(holder: number): void {
