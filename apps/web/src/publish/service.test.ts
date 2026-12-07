@@ -275,6 +275,16 @@ describe('PublishService', () => {
     expect(service.stream(card.id)).toBeUndefined()
   })
 
+  test('cancelled from the worker returns the starting card to draft and keeps its name', () => {
+    const { service, worker } = setup()
+    const card = draft(service, 'news')
+    service.start(card.id)
+    worker.reply({ type: 'cancelled', id: card.id })
+    expect(card).toMatchObject({ state: 'draft', message: undefined })
+    expect(service.table.burnt.has('news')).toBe(false)
+    expect(service.holdsRelay).toBe(false)
+  })
+
   test('the service starts with one draft card', () => {
     const { service } = setup()
     expect(service.table.cards).toMatchObject([{ state: 'draft', kind: 'test', channel: '' }])
