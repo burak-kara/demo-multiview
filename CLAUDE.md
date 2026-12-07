@@ -55,7 +55,8 @@ switching.
 
 ## Claude Code setup
 
-- `.claude/hooks/guard.sh` blocks edits under `vendor/` and the forbidden git commands above. It
+- `.claude/hooks/guard.sh` blocks edits under `vendor/` and the forbidden git commands above, also behind
+  `git -C <dir>`; `git -c`, `--git-dir` and `--work-tree` are blocked. It
   matches the whole Bash command text: put a command that only mentions them in a script.
 - `.claude/hooks/after-edit.sh` runs prettier on each edited file (once `node_modules` exists) and
   fails when a file that needs the license header lacks it.

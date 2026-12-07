@@ -32,9 +32,12 @@ forbidden_git() {
       [[ "${w[i]}" == git || "${w[i]}" == */git ]] && break
     done
     ((i < n)) || continue
-    # Options before the subcommand can redirect git (-C, -c, --git-dir): refuse them.
+    # Skip the options before the subcommand. -C <dir> only changes the directory, so it may
+    # repeat and the subcommand behind it is checked as usual. Options that can redirect git or
+    # inject configuration (-c, --git-dir, --work-tree) are refused.
     for ((i++; i < n; i++)); do
       case "${w[i]}" in
+        -C) ((i++)) ;;
         -C* | -c* | --git-dir* | --work-tree* | --namespace* | --config-env*) return 0 ;;
         -*) ;;
         *) break ;;
@@ -49,7 +52,7 @@ forbidden_git() {
       t=${w[j]}
       case "$sub" in
         add)
-          [[ "$t" == . || "$t" == --all || "$t" == --force || "$t" =~ ^-[a-zA-Z]*[Af] ]] && return 0
+          [[ "$t" == . || "$t" == ./ || "$t" == --all || "$t" == --force || "$t" =~ ^-[a-zA-Z]*[Af] ]] && return 0
           ;;
         reset)
           [[ "$t" == --hard ]] && return 0
@@ -76,7 +79,7 @@ case "$(jq -r .tool_name <<<"$input")" in
   Bash)
     cmd=$(jq -r '.tool_input.command // empty' <<<"$input")
     if forbidden_git "$cmd" || grep -q -- '--no-verify' <<<"$cmd"; then
-      echo "Forbidden by CLAUDE.md: stage by explicit path; no git -C/-c, add -A/--all/./-f, commit -a/--all, stash, reset --hard or --no-verify" >&2
+      echo "Forbidden by CLAUDE.md: stage by explicit path; no git -c/--git-dir/--work-tree, add -A/--all/./-f, commit -a/--all, stash, reset --hard or --no-verify" >&2
       exit 2
     fi
     ;;
