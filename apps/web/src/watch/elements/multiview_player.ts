@@ -58,8 +58,9 @@ const clearMask = (element: HTMLElement): void => {
 
 /**
  * `<multiview-player>`: the player frame, in light DOM and unstyled. It holds one to six `<multiview-view>`
- * elements in a 12×6 grid (the player sets `--columns` and `--rows` on itself, from `grid.ts`, and the box (`--x --y --w --h`, in cells),
- * `z-index` and the `bottom-row` attribute on the views), the control bar, and the empty and error
+ * elements in a 12×6 grid (the player sets `--columns` and `--rows` on itself, from `grid.ts`; on the
+ * views it sets the box (`--x --y --w --h`, in cells), `z-index` and the `bottom-row` attribute), the
+ * control bar, and the empty and error
  * overlays. Views may overlap: the one raised last is on top (a press, a click or a key 1–6 raises it).
  * A view with a new or changed rect in `setLayout` is raised too; of those, the larger lies below the
  * smaller. `z-index` is the rank in that order, 1 to `MAX_VIEWS`.

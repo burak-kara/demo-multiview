@@ -224,6 +224,7 @@ multiview-player {
   --bar-button: 2.25rem;
   --bar-clearance: calc(var(--bar-inset) + 2 * var(--bar-padding) + var(--bar-button));
   position: relative;
+  display: block;
   inline-size: min(100cqi, 100cqb * 16 / 9);
   aspect-ratio: 16 / 9;
   overflow: hidden;
