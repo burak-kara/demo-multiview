@@ -21,9 +21,9 @@ export type ViewState = 'loading' | 'playing' | 'left' | 'error'
 
 /**
  * `<multiview-view>`: one source's view inside the player frame, in light DOM and unstyled. Children,
- * by class: `canvas` (the video), `top` (a row that holds `label`, `badge` and `remove`, a
- * button, `aria-label="Remove <label>"`), `status` (text over the video) and `resize-handle`. Host attributes for the CSS:
- * `state`, `selected`, `highlighted`.
+ * by class: `canvas` (the video), `top` (a row that holds `label`, `badge` and `remove`),
+ * `status` (text over the video) and `resize-handle`. `remove` is a button,
+ * `aria-label="Remove <label>"`. Host attributes for the CSS: `state`, `selected`, `highlighted`.
  *
  * The remove button dispatches `removerequest` on the view. It does not bubble: the player that
  * holds the view knows its source id and reports the request itself.
