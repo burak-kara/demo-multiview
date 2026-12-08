@@ -93,7 +93,7 @@ test('the first attach adds one SESSION note from serverSetup', () => {
 
 test('messages are logged with their direction, request id and track', () => {
   const { log, client } = setup()
-  client.subscribe(4n, 'high', cameraTuple(2), 64)
+  client.sendSubscribe(4n, 'high', cameraTuple(2), 64)
   expect(log.rows().at(-1)).toMatchObject({
     direction: 'out',
     type: 'SUBSCRIBE',
@@ -105,7 +105,7 @@ test('messages are logged with their direction, request id and track', () => {
 
 test('pairs SUBSCRIBE_OK with its SUBSCRIBE through the reply object', async () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   answer(client, 5n, okReply())
   await settle()
   expect(log.rows().at(-1)).toMatchObject({ type: 'SUBSCRIBE_OK', requestId: 5n, sourceId: 'cam-1' })
@@ -114,7 +114,7 @@ test('pairs SUBSCRIBE_OK with its SUBSCRIBE through the reply object', async () 
 
 test('a SUBSCRIBE_OK whose request never settles stays unpaired', async () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   client.emit('messagereceived', okReply())
   await settle()
   expect(log.rows().at(-1)?.requestId).toBeUndefined()
@@ -138,11 +138,11 @@ test('REQUEST_OK pairs only when one request waits', () => {
 
 test('REQUEST_ERROR counts an unmatched SUBSCRIBE as waiting', () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   client.emit('messagereceived', errorMessage)
   expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_ERROR', requestId: 5n, sourceId: 'cam-1' })
 
-  client.subscribe(6n, 'high', cameraTuple(1))
+  client.sendSubscribe(6n, 'high', cameraTuple(1))
   update(client, 11n, 64)
   client.emit('messagereceived', errorMessage)
   expect(log.rows().at(-1)?.requestId).toBeUndefined()
@@ -150,7 +150,7 @@ test('REQUEST_ERROR counts an unmatched SUBSCRIBE as waiting', () => {
 
 test('requestUpdated names the source of a REQUEST_UPDATE row only when certain', () => {
   const { log, feed, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   update(client, 11n, 64)
   feed.requestUpdated(5n, 64)
   expect(log.rows().at(-1)).toMatchObject({ type: 'REQUEST_UPDATE', requestId: 11n, sourceId: 'cam-1' })
@@ -169,7 +169,7 @@ test('requestUpdated names the source of a REQUEST_UPDATE row only when certain'
 
 test('a settled ambiguous group does not block later updates', () => {
   const { log, feed, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   update(client, 12n, 128)
   update(client, 13n, 128)
   feed.requestUpdated(5n, 128)
@@ -188,13 +188,13 @@ test('a settled ambiguous group does not block later updates', () => {
 
 test('an update whose SUBSCRIBE is gone is dropped and does not block later ones', () => {
   const { log, feed, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   update(client, 12n, 64)
   client.end(5n)
   feed.requestUpdated(5n, 64)
   expect(log.rows().at(-1)?.sourceId).toBeUndefined()
 
-  client.subscribe(6n, 'high', cameraTuple(2))
+  client.sendSubscribe(6n, 'high', cameraTuple(2))
   update(client, 13n, 64)
   feed.requestUpdated(6n, 64)
   expect(log.rows().at(-1)).toMatchObject({ requestId: 13n, sourceId: 'cam-2' })
@@ -202,8 +202,8 @@ test('an update whose SUBSCRIBE is gone is dropped and does not block later ones
 
 test('interleaved PUBLISH_DONE rows each get their own subscription', () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
-  client.subscribe(15n, 'high', cameraTuple(3))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(15n, 'high', cameraTuple(3))
   const first = {
     kind: 'publishDone',
     statusCode: PublishDoneStatusCode.TrackEnded,
@@ -231,19 +231,19 @@ test('attach replaces the earlier client', () => {
   const { log, feed, client } = setup()
   const next = new FakeClient()
   feed.attach(next)
-  client.subscribe(1n, 'high', cameraTuple(1))
+  client.sendSubscribe(1n, 'high', cameraTuple(1))
   expect(types(log)).toEqual(['SESSION', 'SESSION'])
-  next.subscribe(2n, 'high', cameraTuple(1))
+  next.sendSubscribe(2n, 'high', cameraTuple(1))
   expect(types(log)).toEqual(['SESSION', 'SESSION', 'SUBSCRIBE'])
   feed.detach()
-  next.subscribe(3n, 'high', cameraTuple(1))
+  next.sendSubscribe(3n, 'high', cameraTuple(1))
   expect(log.rows()).toHaveLength(3)
 })
 
 test("notes SUBSCRIPTION ENDED when the request's done resolves", async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   client.request(14n).unsubscribe()
@@ -263,7 +263,7 @@ test("notes SUBSCRIPTION ENDED when the request's done resolves", async () => {
 
 test('a done with PUBLISH_DONE says publisher', async () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   const request = client.request(14n)
@@ -275,7 +275,7 @@ test('a done with PUBLISH_DONE says publisher', async () => {
 
 test('a SUBSCRIBE whose PUBLISH_DONE arrived and whose request then ended names the publisher', async () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   const done = {
@@ -294,7 +294,7 @@ test('a SUBSCRIBE whose PUBLISH_DONE arrived and whose request then ended names 
 test('a switched-away SUBSCRIBE ends with its own done, the new one stays', async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   const switchTo = {
     kind: 'subscribe',
@@ -320,7 +320,7 @@ test('a switched-away SUBSCRIBE ends with its own done, the new one stays', asyn
 
 test('an unsubscribe says STOP_SENDING', async () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   client.request(14n).unsubscribe()
@@ -332,7 +332,7 @@ test('an unsubscribe says STOP_SENDING', async () => {
 test('a request stream that closes says request stream closed', async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   client.request(14n).finish()
@@ -344,7 +344,7 @@ test('a request stream that closes says request stream closed', async () => {
 test('a local session close adds no SUBSCRIPTION ENDED note', async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   // closeSession finishes every request, then emits sessionterminated, in the same task
@@ -357,7 +357,7 @@ test('a local session close adds no SUBSCRIPTION ENDED note', async () => {
 
 test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', async () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, okReply())
   await settle()
   client.request(14n).finish()
@@ -371,7 +371,7 @@ test('a SUBSCRIPTION ENDED note shows its request id once, in requestId', async 
 
 test('a PUBLISH_DONE row gets the source and track of its subscription', () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   const done = {
     kind: 'publishDone',
     statusCode: PublishDoneStatusCode.TrackEnded,
@@ -392,11 +392,11 @@ test('a PUBLISH_DONE row gets the source and track of its subscription', () => {
 test('a SUBSCRIBE refused or cancelled before its reply adds no note', async () => {
   const onEnded = vi.fn()
   const { log, client } = setup(onEnded)
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(client, 14n, errorMessage)
   await settle()
   client.request(14n).finish()
-  client.subscribe(15n, 'low', cameraTuple(3))
+  client.sendSubscribe(15n, 'low', cameraTuple(3))
   client.request(15n).finish()
   await settle()
   expect(log.rows().find((row) => row.type === 'REQUEST_ERROR')?.requestId).toBe(14n)
@@ -406,7 +406,7 @@ test('a SUBSCRIBE refused or cancelled before its reply adds no note', async () 
 
 test('a SUBSCRIBE accepted without a logged reply still gets its note', async () => {
   const { log, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   // The reply settles the request, but no SUBSCRIBE_OK row was logged for it
   client.request(14n).resolve(okReply())
   await settle()
@@ -417,7 +417,7 @@ test('a SUBSCRIBE accepted without a logged reply still gets its note', async ()
 
 test('a REQUEST_ERROR for a SUBSCRIBE is not paired with a waiting REQUEST_UPDATE', async () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   update(client, 11n, 64)
   answer(client, 5n, errorMessage)
   await settle()
@@ -426,7 +426,7 @@ test('a REQUEST_ERROR for a SUBSCRIBE is not paired with a waiting REQUEST_UPDAT
 
 test('an ambiguous REQUEST_OK keeps a SUBSCRIBE waiting', async () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   update(client, 11n, 64)
   update(client, 12n, 64)
   client.emit('messagereceived', okMessage)
@@ -438,7 +438,7 @@ test('an ambiguous REQUEST_OK keeps a SUBSCRIBE waiting', async () => {
 
 test('an ended request no longer makes a later REQUEST_ERROR ambiguous', async () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   client.request(5n).finish()
   await settle()
   update(client, 11n, 64)
@@ -479,7 +479,7 @@ test('a FETCH never makes a later REQUEST_ERROR ambiguous', () => {
 
 test('SUBSCRIBE_OK still pairs after an ambiguous reply cleared the waiting set', async () => {
   const { log, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   const reply = okReply()
   client.emit('messagereceived', reply)
   const ok = log.rows().at(-1)
@@ -494,12 +494,12 @@ test('SUBSCRIBE_OK still pairs after an ambiguous reply cleared the waiting set'
 
 test('settlements of a replaced client are ignored', async () => {
   const { log, feed, client } = setup()
-  client.subscribe(14n, 'low', cameraTuple(2))
+  client.sendSubscribe(14n, 'low', cameraTuple(2))
   // The next session numbers its requests from the start too, so it reuses the id
   const next = new FakeClient()
   feed.attach(next)
   expect(log.rows().at(-1)?.type).toBe('SESSION')
-  next.subscribe(14n, 'low', cameraTuple(2))
+  next.sendSubscribe(14n, 'low', cameraTuple(2))
   answer(next, 14n, okReply())
   await settle()
   const count = log.rows().length

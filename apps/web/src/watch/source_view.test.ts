@@ -154,7 +154,7 @@ async function started() {
   const view = new SourceView('cam-1', CATALOG_URL, NAMESPACE, () => player as unknown as MOQtailPlayer)
   document.body.append(view.element)
   await view.start()
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
   await flush()
   client.updates.length = 0
@@ -169,7 +169,7 @@ test('start plays the catalog at priority 192 and pins no rendition', async () =
   expect(view.state).toBe('loading')
 
   await view.start()
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
   await flush()
 
@@ -273,7 +273,7 @@ test('destroy during apply', async () => {
 
   // A late `client` event (a reconnect) does not follow the client again
   player.emit('client', client)
-  client.subscribe(6n, 'high', NAMESPACE)
+  client.sendSubscribe(6n, 'high', NAMESPACE)
   client.accept(6n)
   await flush()
   expect(client.updates).toHaveLength(sent)

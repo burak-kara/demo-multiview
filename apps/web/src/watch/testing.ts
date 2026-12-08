@@ -99,13 +99,19 @@ export class FakeClient extends Emitter<ClientEvents> {
     return Promise.resolve()
   }
 
-  /** The player sends a SUBSCRIBE: the request is in flight, its alias not yet known. */
-  subscribe(requestId: bigint, name: string, namespace: Tuple, priority?: number): void {
+  /**
+   * The viewer sends a SUBSCRIBE: the request is in flight, its alias not yet known. `forward`
+   * sets the FORWARD parameter when given.
+   */
+  sendSubscribe(requestId: bigint, name: string, namespace: Tuple, priority?: number, forward?: boolean): void {
     const message = {
       kind: 'subscribe',
       requestId,
       fullTrackName: FullTrackName.tryNew(namespace, name),
-      parameters: priority === undefined ? {} : { subscriberPriority: priority },
+      parameters: {
+        ...(priority !== undefined && { subscriberPriority: priority }),
+        ...(forward !== undefined && { forward }),
+      },
     } as const
     this.requests.set(requestId, new SubscribeRequest(message))
     this.emit('messagesent', message)
