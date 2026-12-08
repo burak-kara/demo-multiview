@@ -15,7 +15,7 @@ with draft-22, say so; do not guess.
 
 MOQtail is a git submodule at `vendor/moqtail`, pinned to a `moqtail/moqtail` main commit
 (draft-22, ALPN `moqt-22`, as of `af2bc0d`). Never edit files under `vendor/`: what the pinned
-library lacks is handled in this repo and listed under "Known limitations" in `README.md`.
+library lacks is handled in this repo and listed in `docs/known-limitations.md`.
 
 Use `vendor/moqtail/libs/moqtail-ts` first. Since moqtail `b5f87e8`, moqtail-ts gained a player,
 the `<moqtail-video>` element, MSF/CMSF catalog parsing, ABR, buffer controllers and fast
