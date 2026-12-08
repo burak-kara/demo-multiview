@@ -21,35 +21,51 @@ Use `vendor/moqtail/libs/moqtail-ts` first. Since moqtail `b5f87e8`, moqtail-ts 
 the `<moqtail-video>` element, MSF/CMSF catalog parsing, ABR, buffer controllers and fast
 switching.
 
+## Layout
+
+- `apps/web/src/shell/`: router, header bar, session and shared helpers for both pages.
+- `apps/web/src/watch/`: the viewer (grid, discovery, timeline). `watch/testing.ts` holds the
+  test fakes (`FakeClient`, `FakeView`, `settle()`, `installPopoverShim()`).
+- `apps/web/src/publish/`: the publisher. Encoding runs in `worker.ts`; `protocol.ts` is the
+  worker message contract.
+- `*/elements/`: custom elements (`<multiview-*>`). Styles: Tailwind v4 + `styles.css`.
+- `relay/`: relay config, certs, log and PID. Public docs: `docs/viewer.md`, `publisher.md`,
+  `measurements.md`, `known-limitations.md`.
+
 ## Conventions
 
-- Every `.ts`, `.tsx`, `.rs`, `.sql`, `.mjs`, `.yaml` and `.yml` file starts with the Apache-2.0
+- Every `.ts`, `.tsx`, `.mjs`, `.yaml` and `.yml` file starts with the Apache-2.0
   header (`Copyright 2026 The MOQtail Authors`); copy it from a neighbouring file, and keep it
   when rewriting a file.
 - Name the demo `multiview`, one word, in code and docs: `Multiview*` classes, `multiview_*.ts`
   files, `<multiview-*>` elements. Use `mv` only as a prefix for CSS class names and IDs.
 - Conventional commits (`type(scope): subject`), signed off (`git commit -s`), hooks on, never
   `--no-verify`.
-- Branches are `<type>/<topic>` with a conventional commit type. No git worktrees: branch in this
-  checkout (ask before switching its branch).
+- Branches are `<type>/<topic>` with a conventional commit type. Branch in this checkout (ask before
+  switching its branch). To run independent plans in parallel, use git worktrees in
+  `../demo-multi-view.wt/<topic>` (`.worktrees/` is not ignored). In each one, run
+  `git submodule update --init --reference <main checkout>/vendor/moqtail`, then
+  `npm run build:moqtail`, `npm install` and the tests. Remove it after its PR merges.
 - Stage by explicit path. Never `git add -A`, `git add .`, `git add -f`, `git commit -a`, `git stash` or
   `git reset --hard`: they can take or destroy work that is not yours (uncommitted edits, other
   sessions' staged paths, ignored local files).
   Before committing, check that `git diff --cached --name-only` lists only your paths.
 - Log through moqtail's `logger`.
-- Rust uses 2-space indentation; clippy runs with `-D warnings`.
 
 ## Commands
 
 - `npm run build:moqtail`: build moqtail-ts into `vendor/moqtail/libs/moqtail-ts/dist` (run it
   first, and again after a submodule bump), then `npm install`.
 - `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
+  Vitest runs one project per app with happy-dom; tests sit next to the source as `*.test.ts`.
 - `npm run certs`: mkcert certificate in `relay/cert/` (once).
 - `npm run relay` / `npm run relay -- stop`: build and start the relay (`relay/relay.yaml`,
   `127.0.0.1:4433`, log in `relay/relay.log`, PID in `relay/relay.pid`), or stop it by that PID.
 - `npm run dev`: the one Vite app (`apps/web`, port 5173). Watch is at `/`; Publish is at
   `/publish`.
-- Chrome needs `chrome://flags/#webtransport-developer-mode`. Dial `127.0.0.1`, not `localhost`.
+- Chrome needs `chrome://flags/#webtransport-developer-mode`. Dial the relay at `127.0.0.1`, not
+  `localhost` (`localhost` resolves to `::1` first). Open the app at `http://localhost:5173`:
+  Vite listens on `[::1]` only.
 - Stop test servers by the PID recorded at start (`$!`), never by port. Run the port check as its
   own command; if anything already listens on the test ports, report it and stop.
 
@@ -64,7 +80,7 @@ switching.
 ## Rules
 
 - Target long-term maintainability: no hacks, no workarounds, no shortcuts. If a task is hard, ask for help or a design review.
-- Follow the best practices of each language: idiomatic Rust, idiomatic TypeScript. Avoid mixing paradigms.
+- Follow the best practices of each language: idiomatic TypeScript, idiomatic Bash. Avoid mixing paradigms.
 - No MOQtail code changes in this work, in `vendor/` or any moqtail repository or fork: handle
   the problem in this repo.
 - Confirm before outward-facing actions (pushes, PRs, merges, closing PRs, repo creation).
