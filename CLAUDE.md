@@ -45,8 +45,8 @@ switching.
   `--no-verify`.
 - Branches are `<type>/<topic>` with a conventional commit type. Branch in this checkout (ask before
   switching its branch). To run independent plans in parallel, use git worktrees in
-  `../demo-multi-view.wt/<topic>` (`.worktrees/` is not ignored). In each one, run
-  `git submodule update --init --reference <main checkout>/vendor/moqtail`, then
+  `../<checkout>.wt/<topic>`, next to the main checkout (`.worktrees/` is not ignored). In each
+  one, run `git submodule update --init --reference <main checkout>/vendor/moqtail`, then
   `npm run build:moqtail`, `npm install` and the tests. Remove it after its PR merges.
 - Stage by explicit path. Never `git add -A`, `git add .`, `git add -f`, `git commit -a`, `git stash` or
   `git reset --hard`: they can take or destroy work that is not yours (uncommitted edits, other
