@@ -15,7 +15,6 @@
  */
 
 import { logger } from 'moqtail/util'
-import { acceptHintOnTab, pickChannelHint } from '../../shell/channels'
 import { cssTime } from '../../shell/css_time'
 import {
   type ArrowKey,
@@ -87,7 +86,7 @@ const clearMask = (element: HTMLElement): void => {
  *
  * The player has no MOQT logic and decides nothing: pointer and key input become requests (bubbling
  * `CustomEvent`s) and the app answers with `setLayout`. Events: `layoutrequest {sourceId, rect}`,
- * `removerequest {sourceId}`, `addrequest {sourceId}`, `viewselect {sourceId}`, `resetrequest`, `retryrequest`.
+ * `removerequest {sourceId}`, `addrequest {sourceId}` (from the bar), `viewselect {sourceId}`, `resetrequest`, `retryrequest`.
  *
  * Moving or resizing a view only changes its box; its element and canvas stay. Keys 1–6 select the
  * views in the order of the layout given to `setLayout`. A `ViewDragController` turns pointer drags
@@ -120,7 +119,6 @@ export class MultiviewPlayer extends HTMLElement {
   readonly #backdrop = element('div', 'backdrop')
   readonly #empty = element('div', 'empty')
   readonly #emptyText = element('p', 'empty-text')
-  readonly #emptyField = element('input', 'source-name')
   readonly #error = element('div', 'error')
   readonly #errorText = element('p', 'error-text')
   readonly #drag = new ViewDragController(
@@ -215,7 +213,7 @@ export class MultiviewPlayer extends HTMLElement {
     this.#controls.setSwitchDelay(ms, height)
   }
 
-  /** Shows the empty state with `message` and a source-name field; `undefined` hides it. */
+  /** Shows the empty state with `message`; `undefined` hides it. */
   setEmpty(message: string | undefined): void {
     this.#emptyText.textContent = message ?? ''
     this.#empty.hidden = message === undefined
@@ -238,23 +236,8 @@ export class MultiviewPlayer extends HTMLElement {
   }
 
   #build(): void {
-    const form = element('form', 'source-form')
-    this.#emptyField.type = 'text'
-    this.#emptyField.placeholder = pickChannelHint(new Set())
-    acceptHintOnTab(this.#emptyField)
-    // The label names the field, as the Publish card's Channel field.
-    const label = element('label', 'source-label')
-    label.append(element('span', 'source-label-text', 'Channel'), this.#emptyField)
-    const open = element('button', 'source-open', 'Open')
-    open.type = 'submit'
-    form.append(label, open)
-    form.addEventListener('submit', (event) => {
-      event.preventDefault()
-      const sourceId = this.#emptyField.value.trim()
-      if (sourceId) this.#dispatch('addrequest', { sourceId })
-    })
     this.#empty.hidden = true
-    this.#empty.append(this.#emptyText, form)
+    this.#empty.append(this.#emptyText)
 
     const retry = element('button', 'retry', 'Retry')
     retry.type = 'button'
@@ -293,7 +276,7 @@ export class MultiviewPlayer extends HTMLElement {
     view.toggleAttribute('bottom-row', rect !== undefined && rect.y + rect.h === ROWS)
   }
 
-  #dispatch<K extends 'layoutrequest' | 'removerequest' | 'addrequest' | 'viewselect'>(
+  #dispatch<K extends 'layoutrequest' | 'removerequest' | 'viewselect'>(
     type: K,
     detail: HTMLElementEventMap[K]['detail'],
   ): void {

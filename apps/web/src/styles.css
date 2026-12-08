@@ -580,29 +580,6 @@ multiview-player .error-text {
   color: var(--danger);
 }
 
-multiview-player .source-form {
-  display: flex;
-  gap: 0.5rem;
-}
-
-/* The field's label and the field on one row. */
-multiview-player .source-label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* The Publish card's `.label`: the uppercase field label. It is a span, so the field does not
-   inherit its tracking. */
-multiview-player .source-label-text {
-  @apply text-[11px] font-semibold tracking-widest text-neutral-500 uppercase;
-}
-
-/* MOQtail apps/client-js Sidebar.tsx: `inputCls`. Its focus ring replaces the outline. */
-multiview-player .source-name {
-  @apply rounded-lg border border-neutral-700/80 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 transition-all placeholder:text-neutral-600 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none;
-}
-
 /* The control bar is a pill over the frame's bottom, as in the MOQtail player: the Video.js
    10.3.0 default video skin (Apache-2.0): white 10 %, blurred, a dark ring and shadow, white
    13 px text. Only its controls take the pointer, so the views under it can still be dragged. */
@@ -730,7 +707,6 @@ multiview-player .badges[aria-pressed='false'] {
 }
 
 /* MOQtail apps/client-js Sidebar.tsx: the Connect button. */
-multiview-player .source-open,
 multiview-player .retry {
   @apply cursor-pointer rounded-lg border-0 bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 active:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40;
 }
