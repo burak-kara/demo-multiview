@@ -160,7 +160,7 @@ test('stats reach the card of their stream', () => {
   const { service, worker, root } = rig()
   goLive(service, worker)
   worker.reply({ type: 'stats', id: service.table.cards[0]!.id, fps: 10, dropped: 0, queue: 0 })
-  expect(root.querySelector('multiview-stream-card .health')?.textContent).toBe('10 fps · 0 dropped · queue 0')
+  expect(root.querySelector('multiview-stream-card .health')?.textContent).toBe('10 fps · 0 dropped · queue 0')
 })
 
 test('unmount leaves the streams running and stops following the service', async () => {

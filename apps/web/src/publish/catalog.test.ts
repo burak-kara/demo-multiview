@@ -37,7 +37,7 @@ test('buildCatalog: MSF-01 LOC catalog, one renderGroup, renditions in one altGr
   expect(c.tracks[1]).toMatchObject({ width: 320, height: 180, bitrate: 250_000 })
   expect(c.initDataList).toEqual([{ id: 'vcfg', type: 'object-property', data: '0d' }])
 })
-test('buildCatalog: the test ladder has three tracks at 10 fps', () => {
+test('buildCatalog: the test ladder has three tracks at 10 fps', () => {
   const c = buildCatalog('quiz', LADDERS.test)
   expect(c.tracks.map((t) => t.name)).toEqual(['high', 'mid', 'low'])
   for (const t of c.tracks) expect(t).toMatchObject({ framerate: 10, label: 'quiz' })
