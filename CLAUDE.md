@@ -61,6 +61,8 @@ switching.
 - `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
   Vitest runs one project per app with happy-dom; tests sit next to the source as `*.test.ts`.
 - `npm run certs`: mkcert certificate in `relay/cert/` (once).
+- `npm run brand-assets`: remake the icons and the Open Graph image in `apps/web/public/` from
+  MOQtail's artwork and `scripts/og-card.html` (needs `rsvg-convert` and Chrome); commit them.
 - `git config core.hooksPath scripts/git-hooks`: turn on the git hooks (once per clone; worktrees
   share it).
 - `npm run relay` / `npm run relay -- stop`: build and start the relay (`relay/relay.yaml`,

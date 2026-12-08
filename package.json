@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "build:moqtail": "./scripts/build-moqtail.sh",
+    "brand-assets": "./scripts/brand-assets.sh",
     "certs": "./scripts/certs.sh",
     "relay": "./scripts/relay.sh",
     "dev": "npm --workspace apps/web run dev",

@@ -9,7 +9,7 @@ TLS and proxies the host name to it. The stack runs no relay: the app dials
 | ------------------------------------ | ------------------------------------------------------- |
 | `deploy/web/Dockerfile`              | Builds moqtail-ts and the app; Caddy serves `dist`.     |
 | `deploy/web/Dockerfile.dockerignore` | Limits the build context to the build inputs.           |
-| `deploy/web/Caddyfile`               | Caddy in the container: assets, page fallback, caching. |
+| `deploy/web/Caddyfile`               | Caddy in the container: assets, page fallback, page URLs, caching. |
 | `deploy/compose.prod.yaml`           | The `web` service on network `edge`, with no host port. |
 | `deploy/caddy/demo-multiview.caddy`  | Site file for the edge Caddy.                           |
 

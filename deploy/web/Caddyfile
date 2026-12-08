@@ -34,6 +34,10 @@
 	handle {
 		header Cache-Control "no-cache"
 		try_files {path} /index.html
+		# index.html names its own absolute URLs (canonical, Open Graph): fill in the request's
+		# host and path. The host is not escaped: only the edge, which accepts its own host name,
+		# reaches this server.
+		templates /index.html
 		file_server
 	}
 }
