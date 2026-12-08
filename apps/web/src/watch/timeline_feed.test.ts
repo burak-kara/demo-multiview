@@ -153,6 +153,22 @@ test('PUBLISH_DONE puts a marker and ends the lane', () => {
   expect(lane?.endedAt).toBeDefined()
 })
 
+test('a SUBSCRIBE sent with FORWARD 0 makes no lane', () => {
+  const { model, client } = setup()
+  client.sendSubscribe(1n, 'catalog', cameraTuple(1), undefined, false)
+  expect(keys(model)).toEqual([])
+})
+
+test('PUBLISH_DONE of a subscription sent with FORWARD 0 leaves the lane of the track', () => {
+  const { model, client } = setup()
+  client.sendSubscribe(1n, 'catalog', cameraTuple(1))
+  client.sendSubscribe(2n, 'catalog', cameraTuple(1), undefined, false)
+  client.emit('peerpublishdone', { kind: 'publishDone', statusCode: 0, streamCount: 0n, errorReason: '' } as never, 2n)
+  const lane = model.lanes(now())[0]
+  expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE'])
+  expect(lane?.endedAt).toBeUndefined()
+})
+
 test('endLane marks a lane once', () => {
   const { model, feed, client } = setup()
   client.sendSubscribe(1n, 'high', cameraTuple(1))

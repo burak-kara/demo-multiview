@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-import type { ClientEvents, DataEvent, MOQtailRequest } from 'moqtail/client'
+import { type ClientEvents, type DataEvent, type MOQtailRequest, SubscribeRequest } from 'moqtail/client'
 import type { Message, PublishDone, Tuple } from 'moqtail/model'
 import type { TimelineModel } from './timeline_model'
-import { requestTrack, trackOf, type TrackRef } from './track_ref'
+import { paused, requestTrack, trackOf, type TrackRef } from './track_ref'
 
 /** What {@link TimelineFeed} uses of a `MOQtailClient` (the `PriorityClient` subset). */
 export interface FeedClient {
@@ -29,7 +29,7 @@ export interface FeedClient {
 
 /**
  * Feeds a {@link TimelineModel} from one client: data events become bars and delays; SUBSCRIBE
- * and PUBLISH_DONE become markers, and `requestUpdated` adds REQUEST_UPDATE markers. Tracks outside the namespace prefix are ignored.
+ * and PUBLISH_DONE become markers, and `requestUpdated` adds REQUEST_UPDATE markers. Tracks outside the namespace prefix are ignored, and so are SUBSCRIBEs sent paused (see `paused`).
  */
 export class TimelineFeed {
   readonly #model: TimelineModel
@@ -110,7 +110,7 @@ export class TimelineFeed {
 
   readonly #onMessageSent = (message: Message): void => {
     const at = performance.now()
-    if (message.kind === 'subscribe') {
+    if (message.kind === 'subscribe' && !paused(message.parameters)) {
       const track = trackOf(this.#prefix, message.fullTrackName)
       if (track)
         this.#mark(
@@ -175,9 +175,12 @@ export class TimelineFeed {
     return requestId === undefined ? undefined : this.#track(requestId)
   }
 
-  /** The track of a SUBSCRIBE request. */
+  /** The track of a SUBSCRIBE request; none for a paused one, which has no lane. */
   #track(requestId: bigint): TrackRef | undefined {
-    return this.#client && requestTrack(this.#client.requests, this.#prefix, requestId)
+    const requests = this.#client?.requests
+    const request = requests?.get(requestId)
+    if (!requests || (request instanceof SubscribeRequest && paused(request.subscribeParameters))) return undefined
+    return requestTrack(requests, this.#prefix, requestId)
   }
 }
 
