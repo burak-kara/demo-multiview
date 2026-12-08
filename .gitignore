@@ -433,7 +433,6 @@ cert/*.pem
 
 # Claude Code and local notes (never committed)
 CLAUDE.local.md
-/docs/
 .claude/**.local.**
 .playwright*/
 .superpowers/
