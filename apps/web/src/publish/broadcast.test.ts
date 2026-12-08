@@ -85,6 +85,26 @@ test('StreamBroadcast.push: a test-ladder frame 20 lands in group 1, object 0', 
   await broadcast.stop()
 })
 
+test('StreamBroadcast.push: a frame not sent leaves no gap in the object IDs', async () => {
+  const { client, live } = fakeClient()
+  const broadcast = new StreamBroadcast(client, 'multiview/abcd1234/quiz', 'quiz', LADDERS.test)
+  await broadcast.start()
+  const frame = (frameIndex: number): EncodedFrame => ({
+    rendition: 'high',
+    frameIndex,
+    key: frameIndex === 21,
+    timestampUs: frameIndex,
+    data: new Uint8Array(1),
+  })
+  // Frame 20 starts group 1 but was dropped: frame 21, a key frame, is object 0, and 23 is object 1
+  broadcast.push(frame(21))
+  broadcast.push(frame(23))
+  await new Promise((r) => setTimeout(r, 0))
+  const source = [...live.entries()].find(([name]) => name.endsWith(HIGH_HEX))?.[1]
+  expect(source?.largestLocation).toMatchObject({ group: 1n, object: 1n })
+  await broadcast.stop()
+})
+
 const ladder = LADDERS.test
 /** Catalog plus each rendition. */
 const TRACK_COUNT = 1 + ladder.renditions.length

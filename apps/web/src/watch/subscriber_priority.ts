@@ -47,7 +47,7 @@ type Readiness = 'ready' | 'waiting' | 'ended'
 
 /**
  * Keeps the SUBSCRIBER_PRIORITY of one namespace's media subscriptions (every track but
- * `catalog`) at a target value, with REQUEST_UPDATE (moqt-22 §10.11). The player sends its
+ * `catalog`) at a target value, with REQUEST_UPDATE (moqt-22 §9.5). The player sends its
  * SUBSCRIBEs at a fixed priority and has no option to change it, so this follows them on the
  * client's events.
  *

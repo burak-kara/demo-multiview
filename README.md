@@ -60,5 +60,7 @@ Publish, and Watch on the page's own session, ignore `?relay=`: they use the REL
 - [Watch page](docs/viewer.md): layout, keys, rendition and priority, discovery, timeline and
   wire log.
 - [Publish page](docs/publisher.md): streams, namespaces and tracks, share link.
+- [Design choices](docs/design-choices.md): why LOC, SWITCH_FROM, one session, the priority
+  range, the namespaces and the discovery check.
 - [Measurements](docs/measurements.md): codec choice, a 6-stream load test, switch delay.
 - [Known limitations](docs/known-limitations.md).
