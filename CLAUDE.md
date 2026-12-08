@@ -86,6 +86,8 @@ switching.
   sign-off, and refuses AI attribution lines. `scripts/git-hooks/pre-commit` refuses staged paths
   and lines that name a local doc: the names come from the "Local docs" block of the local
   exclude file (`git rev-parse --git-path info/exclude`), never from a tracked file.
+- Skills in `.claude/skills/`, started only by the user: `/stacked-prs` (merge a PR stack by
+  fast-forward) and `/release` (draft release notes; stops before the tag).
 
 ## Rules
 
