@@ -1,0 +1,41 @@
+# Copyright 2026 The MOQtail Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Production stack: the static web app only. It publishes no host port; the host's edge proxy
+# reaches it on the external network `edge` (docs/deployment.md).
+name: demo-multiview-prod
+
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web/Dockerfile
+      args:
+        RELAY_URL: ${MULTIVIEW_RELAY_URL:-moqt://relay.moqtail.dev}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    # The caddy binary carries this file capability; without it in the bounding set, the
+    # kernel refuses to exec it ("operation not permitted").
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    # Caddy writes its state here, even with automatic HTTPS off.
+    tmpfs: [/config, /data]
+    networks:
+      edge:
+        aliases: [demo-multiview-web]
+
+networks:
+  edge:
+    external: true

@@ -51,9 +51,11 @@ Watch URL parameters:
 | ------------------------- | -------------------------------------------------------------- |
 | `?session=<id>`           | Session to follow. Default: this page's own session.           |
 | `?sources=cam,slides`     | One to six channels of that session to show at once. Optional. |
-| `?relay=moqt://host:port` | Relay of a shared session. Default: `moqt://127.0.0.1:4433`.   |
+| `?relay=moqt://host:port` | Relay of a shared session. Default: the relay of the build.    |
 
 Publish, and Watch on the page's own session, ignore `?relay=`: they use the RELAY URL field.
+The relay of the build is `moqt://127.0.0.1:4433` in `npm run dev`, and `VITE_RELAY_URL` when it
+is set (the production image sets `moqt://relay.moqtail.dev`).
 
 ## Documentation
 
@@ -64,3 +66,4 @@ Publish, and Watch on the page's own session, ignore `?relay=`: they use the REL
   range, the namespaces and the discovery check.
 - [Measurements](docs/measurements.md): codec choice, a 6-stream load test, switch delay.
 - [Known limitations](docs/known-limitations.md).
+- [Deployment](docs/deployment.md): the production image and how to run it behind a host Caddy.

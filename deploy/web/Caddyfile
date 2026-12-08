@@ -1,0 +1,39 @@
+# Copyright 2026 The MOQtail Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Serves the built app inside the container. TLS, compression and the host name belong to the
+# edge proxy (deploy/caddy/demo-multiview.caddy).
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	root * /srv
+	header X-Content-Type-Options nosniff
+
+	# Vite's hashed files. A missing one is a 404, never index.html: a tab with an old
+	# index.html must not get HTML for a script.
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# Every other path is a page of the app (`/publish` is Publish, the rest is Watch).
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

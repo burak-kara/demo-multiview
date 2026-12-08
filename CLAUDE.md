@@ -30,7 +30,9 @@ switching.
   worker message contract.
 - `*/elements/`: custom elements (`<multiview-*>`). Styles: Tailwind v4 + `styles.css`.
 - `relay/`: relay config, certs, log and PID. Public docs: `docs/viewer.md`, `publisher.md`,
-  `measurements.md`, `known-limitations.md`.
+  `measurements.md`, `known-limitations.md`, `deployment.md`.
+- `deploy/`: production image (`web/`), compose file and the edge's site file (`caddy/`);
+  `docs/deployment.md` says how to run them.
 
 ## Conventions
 
