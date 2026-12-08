@@ -39,7 +39,7 @@ beforeEach(() => {
 })
 
 test('sends REQUEST_UPDATE with the priority once the subscription is accepted, not before', async () => {
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.dataHeader()
   expect(client.updates).toEqual([])
 
@@ -54,23 +54,23 @@ test('sends REQUEST_UPDATE with the priority once the subscription is accepted, 
 })
 
 test('ignores other namespaces', () => {
-  client.subscribe(6n, 'low', Tuple.fromUtf8Path('multiview/cam-2'))
+  client.sendSubscribe(6n, 'low', Tuple.fromUtf8Path('multiview/cam-2'))
   client.accept(6n)
   expect(client.updates).toEqual([])
 })
 
 test('a non-catalog track of the namespace is followed; the catalog is not', () => {
-  client.subscribe(2n, 'catalog', NAMESPACE)
-  client.subscribe(4n, 'mid', NAMESPACE)
+  client.sendSubscribe(2n, 'catalog', NAMESPACE)
+  client.sendSubscribe(4n, 'mid', NAMESPACE)
   client.accept(2n)
   client.accept(4n)
   expect(client.updates).toEqual([{ subscriptionRequestId: 4n, priority: 192 }])
 })
 
 test('setPriority updates live subscriptions and skips ended ones', () => {
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
-  client.subscribe(8n, 'high', NAMESPACE)
+  client.sendSubscribe(8n, 'high', NAMESPACE)
   client.accept(8n)
   client.end(4n)
   client.updates.length = 0
@@ -80,7 +80,7 @@ test('setPriority updates live subscriptions and skips ended ones', () => {
 })
 
 test('a subscription accepted after setPriority gets the new priority', () => {
-  client.subscribe(4n, 'high', NAMESPACE)
+  client.sendSubscribe(4n, 'high', NAMESPACE)
   priority.setPriority(64)
   expect(client.updates).toEqual([])
 
@@ -90,7 +90,7 @@ test('a subscription accepted after setPriority gets the new priority', () => {
 
 test('detach stops tracking the client', () => {
   priority.detach()
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
   expect(client.updates).toEqual([])
 })
@@ -98,7 +98,7 @@ test('detach stops tracking the client', () => {
 test('SUBSCRIBE_OK alone sends no update; the first data header does', () => {
   vi.useFakeTimers()
   try {
-    client.subscribe(4n, 'high', NAMESPACE)
+    client.sendSubscribe(4n, 'high', NAMESPACE)
 
     client.emit('messagereceived', {
       kind: 'subscribeOk',
@@ -119,9 +119,9 @@ test('SUBSCRIBE_OK alone sends no update; the first data header does', () => {
 })
 
 test('skips subscriptions that are ending: cancelled, or done at the publisher', () => {
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.accept(4n)
-  client.subscribe(8n, 'high', NAMESPACE)
+  client.sendSubscribe(8n, 'high', NAMESPACE)
   client.accept(8n)
   client.updates.length = 0
 
@@ -133,7 +133,7 @@ test('skips subscriptions that are ending: cancelled, or done at the publisher',
 })
 
 test('drops a waiting subscription that the publisher ended', () => {
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.request(4n).publishDone = PUBLISH_DONE
 
   client.accept(4n)
@@ -142,7 +142,7 @@ test('drops a waiting subscription that the publisher ended', () => {
 })
 
 test('does not update a request whose alias a newer request now holds', () => {
-  client.subscribe(4n, 'low', NAMESPACE)
+  client.sendSubscribe(4n, 'low', NAMESPACE)
   client.subscriptionAliasMap.set(4n, 104n)
   client.subscriptions.set(104n, { requestId: 6n })
 

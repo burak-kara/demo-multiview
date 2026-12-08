@@ -42,7 +42,7 @@ test('a header that names its track makes a lane', () => {
 
 test('a header without a track name is resolved through its alias', () => {
   const { model, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   client.recordAlias(5n, 77n)
   client.header({ streamId: 1, at: now(), alias: 77n })
   client.object({ streamId: 1, at: now(), payloadLength: 10 })
@@ -53,7 +53,7 @@ test('a header without a track name is resolved through its alias', () => {
 
 test('a stream that opens before its alias keeps its bar', () => {
   const { model, client } = setup()
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   client.header({ streamId: 1, at: 100, alias: 77n })
   client.object({ streamId: 1, at: 110, payloadLength: 10 })
   expect(model.lanes(now()).flatMap((lane) => lane.bars)).toEqual([])
@@ -70,7 +70,7 @@ test('a stream that never resolves is dropped at its end', () => {
   client.header({ streamId: 1, at: 100, alias: 99n })
   client.streamEnd(1, 110)
   client.recordAlias(5n, 99n)
-  client.subscribe(5n, 'high', cameraTuple(1))
+  client.sendSubscribe(5n, 'high', cameraTuple(1))
   client.object({ streamId: 1, at: 120, payloadLength: 10 })
   expect(model.lanes(now()).flatMap((lane) => lane.bars)).toEqual([])
 })
@@ -78,13 +78,13 @@ test('a stream that never resolves is dropped at its end', () => {
 test('a track outside the prefix is ignored', () => {
   const { model, client } = setup()
   client.header({ streamId: 1, at: now(), track: { namespace: Tuple.fromUtf8Path('other/cam-1'), name: 'high' } })
-  client.subscribe(1n, 'high', Tuple.fromUtf8Path('other/cam-1'))
+  client.sendSubscribe(1n, 'high', Tuple.fromUtf8Path('other/cam-1'))
   expect(model.lanes(now())).toEqual([])
 })
 
 test('SUBSCRIBE puts a marker, SWITCH_FROM names it', () => {
   const { model, client } = setup()
-  client.subscribe(1n, 'high', cameraTuple(1))
+  client.sendSubscribe(1n, 'high', cameraTuple(1))
   client.emit('messagesent', {
     kind: 'subscribe',
     requestId: 2n,
@@ -97,7 +97,7 @@ test('SUBSCRIBE puts a marker, SWITCH_FROM names it', () => {
 
 test('requestUpdated puts a REQUEST_UPDATE marker on the track of the SUBSCRIBE', () => {
   const { model, feed, client } = setup()
-  client.subscribe(1n, 'low', cameraTuple(2))
+  client.sendSubscribe(1n, 'low', cameraTuple(2))
   feed.requestUpdated(1n, 64)
   const lane = model.lanes(now())[0]
   expect(lane?.key).toBe('cam-2/low')
@@ -106,7 +106,7 @@ test('requestUpdated puts a REQUEST_UPDATE marker on the track of the SUBSCRIBE'
 
 test('the SUBSCRIBE priority and each REQUEST_UPDATE set the current priority of the lane', () => {
   const { model, feed, client } = setup()
-  client.subscribe(1n, 'low', cameraTuple(2), 192)
+  client.sendSubscribe(1n, 'low', cameraTuple(2), 192)
   expect(model.lanes(now())[0]?.priority).toBe(192)
   feed.requestUpdated(1n, 64)
   expect(model.lanes(now())[0]?.priority).toBe(64)
@@ -117,7 +117,7 @@ test('the priority comes back when a pruned lane is revived', () => {
   const feed = new TimelineFeed(model, Tuple.fromUtf8Path('multiview'))
   const client = new FakeClient()
   feed.attach(client)
-  client.subscribe(1n, 'low', cameraTuple(2), 192)
+  client.sendSubscribe(1n, 'low', cameraTuple(2), 192)
   const at = now()
   client.header({ streamId: 1, at, track: { namespace: cameraTuple(2), name: 'low' } })
   expect(model.lanes(at + 10)).toEqual([])
@@ -139,14 +139,14 @@ test('onTrack is called for each header and marker with the track', () => {
   )
   const client = new FakeClient()
   feed.attach(client)
-  client.subscribe(1n, 'low', cameraTuple(2))
+  client.sendSubscribe(1n, 'low', cameraTuple(2))
   client.header({ streamId: 1, at: now(), track: { namespace: cameraTuple(2), name: 'low' } })
   expect(seen).toEqual(['cam-2/low', 'cam-2/low'])
 })
 
 test('PUBLISH_DONE puts a marker and ends the lane', () => {
   const { model, client } = setup()
-  client.subscribe(1n, 'high', cameraTuple(1))
+  client.sendSubscribe(1n, 'high', cameraTuple(1))
   client.emit('peerpublishdone', { kind: 'publishDone', statusCode: 0, streamCount: 0n, errorReason: '' } as never, 1n)
   const lane = model.lanes(now())[0]
   expect(lane?.markers.map((marker) => marker.label)).toEqual(['SUBSCRIBE', 'PUBLISH_DONE'])
@@ -155,7 +155,7 @@ test('PUBLISH_DONE puts a marker and ends the lane', () => {
 
 test('endLane marks a lane once', () => {
   const { model, feed, client } = setup()
-  client.subscribe(1n, 'high', cameraTuple(1))
+  client.sendSubscribe(1n, 'high', cameraTuple(1))
   const at = now()
   feed.endLane('cam-1', 'high', at)
   feed.endLane('cam-1', 'high', at + 5)
@@ -166,7 +166,7 @@ test('endLane marks a lane once', () => {
 
 test('endLane leaves a lane that PUBLISH_DONE ended, and a lane that does not exist', () => {
   const { model, feed, client } = setup()
-  client.subscribe(1n, 'high', cameraTuple(1))
+  client.sendSubscribe(1n, 'high', cameraTuple(1))
   client.emit('peerpublishdone', { kind: 'publishDone', statusCode: 0, streamCount: 0n, errorReason: '' } as never, 1n)
   const done = model.lanes(now())[0]?.endedAt
   feed.endLane('cam-1', 'high', now() + 5)
