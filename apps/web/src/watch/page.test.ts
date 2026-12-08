@@ -146,7 +146,7 @@ test('a share link (session only) discovers on the relay and offers each channel
   expect(openDiscovery).toHaveBeenCalledWith('moqt://127.0.0.1:4433')
   expect(discovery.namespacePrefixes).toEqual(['/multiview/7b20e4d1'])
 
-  discovery.announce('multiview/7b20e4d1', 'news')
+  await discovery.announce('multiview/7b20e4d1', 'news')
   expect(labels(root)).toEqual([])
   expect(root.querySelector('.empty-text')?.textContent).toBe(offerText(1))
   expect(root.querySelector('.add-option')?.textContent).toBe('news')
@@ -319,10 +319,10 @@ test('own session: a discovered channel that is not live is not shown; one that 
   page.mount(root, header)
   const client = await connect()
   // `old` stopped earlier: the relay still announces it
-  client.announce('multiview/3f9a1c02', 'news')
-  client.announce('multiview/3f9a1c02', 'old')
+  await client.announce('multiview/3f9a1c02', 'news')
+  await client.announce('multiview/3f9a1c02', 'old')
   // `quiz` is announced before the page learns that it is live
-  client.announce('multiview/3f9a1c02', 'quiz')
+  await client.announce('multiview/3f9a1c02', 'quiz')
   await settle()
   expect(labels(root)).toEqual(['news'])
 
@@ -338,8 +338,8 @@ test('a shared session shows every discovered channel', async () => {
   const page = new WatchPage(settings({ search: '?session=7b20e4d1&sources=news', liveChannels: () => [] }).value)
   page.mount(root, header)
   const client = await connect()
-  client.announce('multiview/7b20e4d1', 'news')
-  client.announce('multiview/7b20e4d1', 'old')
+  await client.announce('multiview/7b20e4d1', 'news')
+  await client.announce('multiview/7b20e4d1', 'old')
   await settle()
   expect(labels(root)).toEqual(['news', 'old'])
   await page.unmount()

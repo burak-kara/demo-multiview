@@ -29,6 +29,12 @@ What the demo, the pinned MOQtail library and the relay do not do yet. See the
   links name streams that have stopped. A stopped channel name cannot be used again in the same
   session (the page keeps the name burnt, because the relay can still announce the old
   namespace); give the new stream another name.
+- **The relay lists stopped streams to new viewers.** The pinned relay keeps a stopped stream's
+  tracks in its cache (`cache_expiration`, 30 min in `relay/relay.yaml`). Until they expire, a new
+  SUBSCRIBE_NAMESPACE also gets NAMESPACE for that stream, and no NAMESPACE_DONE follows. Before
+  "+" offers a source, the viewer sends a paused SUBSCRIBE (FORWARD 0) to its catalog track and
+  ends it at once: the relay accepts it for a live stream and answers DOES_NOT_EXIST for a stopped
+  one. Each check shows in the wire log.
 - **The relay has 10 s to answer a start.** moqtail sets no time limit on connect,
   PUBLISH_NAMESPACE or PUBLISH. The Publish page fails a start after 10 s. A reply that arrives
   later is withdrawn while another stream keeps the session up; otherwise the page closes the

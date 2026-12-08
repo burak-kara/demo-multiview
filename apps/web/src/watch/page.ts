@@ -20,7 +20,7 @@ import { logger } from 'moqtail/util'
 import { background } from '../shell/background'
 import { type HeaderFacts, NO_SESSIONS } from '../shell/facts'
 import type { Page } from '../shell/router'
-import { sessionPrefix, watchSession } from '../shell/session'
+import { CATALOG_TRACK, sessionPrefix, watchSession } from '../shell/session'
 import { MultiviewApp, type ViewHandle } from './app'
 import { parseViewerConfig } from './config'
 import { type DiscoveryClient, SourceDirectory } from './discovery'
@@ -39,7 +39,7 @@ const LOG = 'watch/page'
  * discovery uses the same relay.
  */
 export function playerOrigin(relayUrl: string, prefix: string): string {
-  return parseMsfUrl(formatMsfUrl(relayUrl, Tuple.fromUtf8Path(prefix), 'catalog')).url
+  return parseMsfUrl(formatMsfUrl(relayUrl, Tuple.fromUtf8Path(prefix), CATALOG_TRACK)).url
 }
 
 /** The Watch page: the player on the left, the data timeline and the wire log on the right. */
@@ -148,7 +148,7 @@ export class WatchPage implements Page {
       { sources, prefix, announced: session.own || linked.length > 0 ? 'join' : 'offer' },
       {
         player,
-        directory: new SourceDirectory(Tuple.fromUtf8Path(prefix)),
+        directory: new SourceDirectory(Tuple.fromUtf8Path(prefix), CATALOG_TRACK),
         model,
         timeline,
         log,
@@ -157,7 +157,7 @@ export class WatchPage implements Page {
         storage: pageStorage(),
         createView: (sourceId) => {
           const namespace = Tuple.fromUtf8Path(`${prefix}/${sourceId}`)
-          const catalogUrl = formatMsfUrl(relayUrl, namespace, 'catalog')
+          const catalogUrl = formatMsfUrl(relayUrl, namespace, CATALOG_TRACK)
           return (
             this.#settings.createView?.(sourceId, catalogUrl, namespace) ??
             new SourceView(sourceId, catalogUrl, namespace)

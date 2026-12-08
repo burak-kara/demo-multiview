@@ -15,17 +15,22 @@
  */
 
 import { type ClientEvents, MOQtailClient } from 'moqtail/client'
-import { isRequestError, type Tuple } from 'moqtail/model'
+import { FullTrackName, GroupOrder, isRequestError, Tuple } from 'moqtail/model'
 import { Emitter, logger } from 'moqtail/util'
+import { background } from '../shell/background'
 import type { WireLogClient } from './wire_log_feed'
 
 const LOG = 'viewer/discovery'
+/** The lowest subscriber priority: the check carries no Objects, so it competes with nothing. */
+const CHECK_PRIORITY = 255
 
 /** What {@link SourceDirectory} uses of a `MOQtailClient`. */
 export interface DirectoryClient {
   on<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
   off<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void
   subscribeNamespace: Pick<MOQtailClient, 'subscribeNamespace'>['subscribeNamespace']
+  subscribe: Pick<MOQtailClient, 'subscribe'>['subscribe']
+  unsubscribe: Pick<MOQtailClient, 'unsubscribe'>['unsubscribe']
 }
 
 /** A session of the viewer's own for discovery: what the directory and the feeds use, and its end. */
@@ -37,8 +42,8 @@ type NamespaceSubscription = Awaited<ReturnType<DirectoryClient['subscribeNamesp
 export interface SourceDirectoryEvents {
   /**
    * The sorted list, after each change. `reset`: the list was cleared for a new client, which sends
-   * NAMESPACE again for every known namespace; no source ended. `update`: NAMESPACE or
-   * NAMESPACE_DONE.
+   * NAMESPACE again for every known namespace; no source ended. `update`: a NAMESPACE whose
+   * check was accepted, or NAMESPACE_DONE.
    */
   change: (sources: readonly string[], cause: 'reset' | 'update') => void
 }
@@ -49,21 +54,31 @@ function sourceId(suffix: Tuple): string {
 }
 
 /**
- * The sources the relay knows under one namespace prefix, learned with SUBSCRIBE_NAMESPACE
- * (moqt-22 §9.15): NAMESPACE adds a source, NAMESPACE_DONE removes it. Emits `change` with the
- * sorted list and its cause.
+ * The sources the relay serves under one namespace prefix, learned with SUBSCRIBE_NAMESPACE
+ * (moqt-22 §9.15): NAMESPACE adds a source once its check is accepted, NAMESPACE_DONE removes it.
+ * Emits `change` with the sorted list and its cause.
+ *
+ * The check is a SUBSCRIBE to the source's `checkTrack`, sent paused (FORWARD 0, so no Objects
+ * come) and ended as soon as it is accepted. It is needed because the pinned relay's catch-up
+ * also sends NAMESPACE for namespaces withdrawn from it, as long as it caches their tracks, and
+ * never sends NAMESPACE_DONE for them; a SUBSCRIBE there gets DOES_NOT_EXIST.
  */
 export class SourceDirectory extends Emitter<SourceDirectoryEvents> {
   readonly #prefix: Tuple
   readonly #path: string
+  readonly #checkTrack: string
   readonly #found = new Set<string>()
+  /** The running check of each source ID; a newer NAMESPACE or a NAMESPACE_DONE replaces or drops it. */
+  readonly #checks = new Map<string, object>()
   #client: DirectoryClient | undefined
   #subscription: NamespaceSubscription | undefined
 
-  constructor(prefix: Tuple) {
+  /** `checkTrack`: the track of each source that a check subscribes to. */
+  constructor(prefix: Tuple, checkTrack: string) {
     super()
     this.#prefix = prefix
     this.#path = prefix.toUtf8Path()
+    this.#checkTrack = checkTrack
   }
 
   /** The source IDs now known, sorted. */
@@ -112,6 +127,7 @@ export class SourceDirectory extends Emitter<SourceDirectoryEvents> {
     const subscription = this.#subscription
     this.#client = undefined
     this.#subscription = undefined
+    this.#checks.clear()
     client?.off('peernamespace', this.#onNamespace)
     client?.off('peernamespacedone', this.#onNamespaceDone)
     return subscription
@@ -126,16 +142,53 @@ export class SourceDirectory extends Emitter<SourceDirectoryEvents> {
   }
 
   readonly #onNamespace = (prefix: Tuple, suffix: Tuple): void => {
-    if (prefix.toUtf8Path() !== this.#path) return
+    const client = this.#client
+    if (!client || prefix.toUtf8Path() !== this.#path) return
     const id = sourceId(suffix)
-    if (this.#found.has(id)) return
-    this.#found.add(id)
-    this.#emitChange('update')
+    if (this.#found.has(id) || this.#checks.has(id)) return
+
+    const check = {}
+    this.#checks.set(id, check)
+    background(LOG, this.#check(client, id, check))
   }
 
   readonly #onNamespaceDone = (prefix: Tuple, suffix: Tuple): void => {
     if (prefix.toUtf8Path() !== this.#path) return
-    if (this.#found.delete(sourceId(suffix))) this.#emitChange('update')
+    const id = sourceId(suffix)
+    this.#checks.delete(id)
+    if (this.#found.delete(id)) this.#emitChange('update')
+  }
+
+  /**
+   * Lists `id` when its check is accepted, and ends an accepted check at once. The answer counts
+   * only while `client` is attached and `check` is still the running check of `id`.
+   */
+  async #check(client: DirectoryClient, id: string, check: object): Promise<void> {
+    const fullTrackName = FullTrackName.tryNew(Tuple.fromUtf8Path(`${this.#path}/${id}`), this.#checkTrack)
+    let reply: Awaited<ReturnType<DirectoryClient['subscribe']>>
+    try {
+      reply = await client.subscribe({
+        fullTrackName,
+        forward: false,
+        priority: CHECK_PRIORITY,
+        groupOrder: GroupOrder.Original,
+      })
+    } catch (error) {
+      logger.warn(LOG, `the check of ${id} failed`, error)
+      if (this.#checks.get(id) === check) this.#checks.delete(id)
+      return
+    }
+
+    if (!isRequestError(reply)) background(LOG, client.unsubscribe(reply.requestId))
+    if (client !== this.#client || this.#checks.get(id) !== check) return
+    this.#checks.delete(id)
+    if (isRequestError(reply)) {
+      logger.log(LOG, `${id} is announced but not served: ${reply.reasonPhrase}`)
+      return
+    }
+
+    this.#found.add(id)
+    this.#emitChange('update')
   }
 
   #emitChange(cause: 'reset' | 'update'): void {
