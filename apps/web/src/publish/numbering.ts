@@ -15,9 +15,29 @@
  */
 
 /**
- * The MOQT location of a frame: one group per GoP, the object ID restarting at 0 in each group.
- * Every rendition numbers its frames the same way, so alternate tracks share group IDs.
+ * Numbers the objects of one rendition track. The group is the frame's GoP, from its frame index,
+ * so alternate tracks share group IDs. In a group, the object ID counts the frames sent: it starts
+ * at 0 and increases by one (MSF-01 §6.2), so a frame that is not sent (a dropped tick, or a frame
+ * the encoder dropped) leaves no gap. Frames come in frame index order.
  */
-export function locationOf(frameIndex: number, gopFrames: number): { group: bigint; object: bigint } {
-  return { group: BigInt(Math.floor(frameIndex / gopFrames)), object: BigInt(frameIndex % gopFrames) }
+export class TrackNumbering {
+  readonly #gopFrames: number
+  #group: bigint | undefined
+  #nextObject = 0n
+
+  constructor(gopFrames: number) {
+    this.#gopFrames = gopFrames
+  }
+
+  /** The MOQT location of the next frame sent, whose frame index is `frameIndex`. */
+  locationOf(frameIndex: number): { group: bigint; object: bigint } {
+    const group = BigInt(Math.floor(frameIndex / this.#gopFrames))
+    if (group !== this.#group) {
+      this.#group = group
+      this.#nextObject = 0n
+    }
+    const object = this.#nextObject
+    this.#nextObject++
+    return { group, object }
+  }
 }

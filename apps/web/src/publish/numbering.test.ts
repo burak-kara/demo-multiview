@@ -15,10 +15,34 @@
  */
 
 import { expect, test } from 'vitest'
-import { locationOf } from './numbering'
+import { TrackNumbering } from './numbering'
 
-test('locationOf: one group per GoP, object restarts at 0', () => {
-  expect(locationOf(0, 60)).toEqual({ group: 0n, object: 0n })
-  expect(locationOf(59, 60)).toEqual({ group: 0n, object: 59n })
-  expect(locationOf(60, 60)).toEqual({ group: 1n, object: 0n })
+/** The locations `TrackNumbering` gives the frames `frameIndexes`, in order. */
+function locations(gopFrames: number, frameIndexes: number[]): string[] {
+  const numbering = new TrackNumbering(gopFrames)
+  return frameIndexes.map((i) => {
+    const { group, object } = numbering.locationOf(i)
+    return `${group}/${object}`
+  })
+}
+
+test('TrackNumbering: one group per GoP, object restarts at 0', () => {
+  const all = locations(
+    60,
+    Array.from({ length: 62 }, (_, i) => i),
+  )
+  expect(all.slice(0, 2)).toEqual(['0/0', '0/1'])
+  expect(all.slice(59)).toEqual(['0/59', '1/0', '1/1'])
+})
+
+test('TrackNumbering: a frame not sent leaves no gap in the object IDs (MSF-01 §6.2)', () => {
+  expect(locations(20, [0, 2, 3, 7])).toEqual(['0/0', '0/1', '0/2', '0/3'])
+})
+
+test('TrackNumbering: a group whose first frame was not sent still starts at object 0', () => {
+  expect(locations(20, [18, 19, 21, 22])).toEqual(['0/0', '0/1', '1/0', '1/1'])
+})
+
+test('TrackNumbering: the group comes from the frame index, also across a group with no frame', () => {
+  expect(locations(20, [5, 45])).toEqual(['0/0', '2/0'])
 })

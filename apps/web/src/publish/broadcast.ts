@@ -38,7 +38,7 @@ import { CATALOG_TRACK } from '../shell/session'
 import { buildCatalog } from './catalog'
 import type { Ladder } from './config'
 import type { EncodedFrame } from './encoder'
-import { locationOf } from './numbering'
+import { TrackNumbering } from './numbering'
 
 const LOG = 'publisher/broadcast'
 const CATALOG_PRIORITY = 0
@@ -93,6 +93,8 @@ export class StreamBroadcast {
    */
   readonly #catalogCache = new RingBufferObjectCache(1)
   readonly #tracks = new Map<string, Publication>()
+  /** The object numbering of each rendition track, by rendition name. */
+  readonly #numbering = new Map<string, TrackNumbering>()
   #announceSent = false
   #stopped: Promise<void> | undefined
 
@@ -102,6 +104,7 @@ export class StreamBroadcast {
     this.#ladder = ladder
     this.#namespace = Tuple.fromUtf8Path(namespace)
     this.#catalogBytes = new TextEncoder().encode(JSON.stringify(buildCatalog(label, ladder)))
+    for (const r of ladder.renditions) this.#numbering.set(r.name, new TrackNumbering(ladder.gopFrames))
   }
 
   /**
@@ -135,8 +138,9 @@ export class StreamBroadcast {
   /** Queues one encoded frame as a MOQT object on its rendition's track. */
   push(frame: EncodedFrame): void {
     const track = this.#tracks.get(frame.rendition)
-    if (!track) return
-    const { group, object } = locationOf(frame.frameIndex, this.#ladder.gopFrames)
+    const numbering = this.#numbering.get(frame.rendition)
+    if (!track || !numbering) return
+    const { group, object } = numbering.locationOf(frame.frameIndex)
     track.controller.enqueue(
       MoqtObject.newWithPayload(
         track.fullTrackName,
