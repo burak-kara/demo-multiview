@@ -15,9 +15,9 @@
  */
 
 import type { IconNode } from 'lucide'
+import { acceptHintOnTab } from '../../shell/channels'
 import { Camera, icon, Monitor, Play, Square, Terminal, X } from '../../shell/icons'
 import { LADDERS, type SourceKind } from '../config'
-import { acceptHintOnTab } from '../../shell/channels'
 import { drawFrame } from '../pattern'
 import type { StreamStats } from '../service'
 import type { StreamCard, StreamPatch } from '../streams'
@@ -57,8 +57,12 @@ const CAMERA_PREFIX = 'camera:'
 /** A source kind with no device to choose: its option value is the kind itself. */
 const isPatternKind = (value: string): value is Exclude<SourceKind, 'camera'> => value === 'screen' || value === 'test'
 
-/** The heights of a kind's renditions: `720·180`, `720·360·180`. */
-const ladderText = (kind: SourceKind): string => LADDERS[kind].renditions.map((r) => r.height).join('·')
+/** U+2002 EN SPACE: it joins a number to its unit and spaces the ladder's dots. */
+const EN_SPACE = '\u2002'
+
+/** The heights of a kind's renditions, joined by an en-spaced dot: `720 · 180`, `720 · 360 · 180`. */
+const ladderText = (kind: SourceKind): string =>
+  LADDERS[kind].renditions.map((r) => r.height).join(`${EN_SPACE}·${EN_SPACE}`)
 
 /**
  * `<multiview-stream-card>`: one stream of the Publish page, in light DOM. It shows the preview (a muted
@@ -233,7 +237,7 @@ export class MultiviewStreamCard extends HTMLElement {
     this.#error.hidden = error === undefined
 
     this.#ladder.textContent = ladderText(card.kind)
-    this.#fps.textContent = `${LADDERS.test.framerate} fps`
+    this.#fps.textContent = `${LADDERS.test.framerate}${EN_SPACE}fps`
     this.#fps.hidden = card.kind !== 'test'
 
     this.#renderHealth(card)
@@ -246,7 +250,9 @@ export class MultiviewStreamCard extends HTMLElement {
   #renderHealth(card: Readonly<StreamCard>): void {
     const stats = card.state === 'live' ? this.#stats : undefined
     this.#health.textContent =
-      stats === undefined ? '' : `${stats.fps} fps · ${stats.dropped} dropped · queue ${stats.queue}`
+      stats === undefined
+        ? ''
+        : `${stats.fps}${EN_SPACE}fps · ${stats.dropped}${EN_SPACE}dropped · queue${EN_SPACE}${stats.queue}`
     this.#health.hidden = stats === undefined
   }
 

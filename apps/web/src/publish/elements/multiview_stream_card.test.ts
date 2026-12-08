@@ -110,13 +110,13 @@ test('a stopped card shows its message, has no action and can be removed', () =>
   expect(element.querySelector('.state')?.textContent).toBe('stopped · connection lost')
 })
 
-test('a test card shows 720·360·180 and 10 fps; a camera card shows 720·180', () => {
+test('a test card shows 720 · 360 · 180 and 10 fps; a camera card shows 720 · 180', () => {
   const { element, show } = rig({ kind: 'test' })
-  expect(element.querySelector('.ladder')?.textContent).toBe('720·360·180')
+  expect(element.querySelector('.ladder')?.textContent).toBe('720 · 360 · 180')
   expect(element.querySelector<HTMLElement>('.fps')?.hidden).toBe(false)
-  expect(element.querySelector('.fps')?.textContent).toBe('10 fps')
+  expect(element.querySelector('.fps')?.textContent).toBe('10 fps')
   show({ card: card({ kind: 'camera', deviceId: 'cam-a' }) })
-  expect(element.querySelector('.ladder')?.textContent).toBe('720·180')
+  expect(element.querySelector('.ladder')?.textContent).toBe('720 · 180')
   expect(element.querySelector<HTMLElement>('.fps')?.hidden).toBe(true)
 })
 
@@ -143,7 +143,7 @@ test('the namespace shows under the channel, and health once live with stats', (
   expect(element.querySelector('.namespace')?.textContent).toBe(NAMESPACE)
   expect(element.querySelector<HTMLElement>('.health')?.hidden).toBe(true)
   element.stats = { fps: 10, dropped: 0, queue: 1 }
-  expect(element.querySelector('.health')?.textContent).toBe('10 fps · 0 dropped · queue 1')
+  expect(element.querySelector('.health')?.textContent).toBe('10 fps · 0 dropped · queue 1')
   expect(element.querySelector<HTMLElement>('.health')?.hidden).toBe(false)
 })
 
@@ -247,5 +247,5 @@ test('a stats update leaves the source select untouched', () => {
   expect(element.querySelector('select.source')).toBe(source)
   expect(source.options).toHaveLength(options)
   expect(source.selectedIndex).toBe(selected)
-  expect(element.querySelector('.health')?.textContent).toBe('10 fps · 0 dropped · queue 1')
+  expect(element.querySelector('.health')?.textContent).toBe('10 fps · 0 dropped · queue 1')
 })
