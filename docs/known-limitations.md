@@ -37,7 +37,10 @@ What the demo, the pinned MOQtail library and the relay do not do yet. See the
   one. Each check shows in the wire log. For about 2 s after Stop the relay still holds the
   stopped tracks (`publish_done_stream_timeout`; the PUBLISH_DONE carries a stream count of 0) and
   accepts the check: a viewer that subscribes in that window (a new tab, or the first view added)
-  offers the stopped stream until it subscribes again.
+  offers the stopped stream until all its views are closed or the page is reloaded (at most until
+  the cache expires). The other way round, a check can reach the publisher before it has set up
+  its catalog track (on a slow or lossy link): the publisher answers DOES_NOT_EXIST, and that
+  viewer does not offer the live stream until all its views are closed or the page is reloaded.
 - **The relay has 10 s to answer a start.** moqtail sets no time limit on connect,
   PUBLISH_NAMESPACE or PUBLISH. The Publish page fails a start after 10 s. A reply that arrives
   later is withdrawn while another stream keeps the session up; otherwise the page closes the
