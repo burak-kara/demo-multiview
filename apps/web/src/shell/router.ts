@@ -17,7 +17,7 @@
 import { logger } from 'moqtail/util'
 import { background } from './background'
 import type { HeaderFacts } from './facts'
-import { hrefFor, isRoute, type Route, routeOf } from './routes'
+import { hrefFor, isRoute, type Route, routeOf, titleOf } from './routes'
 
 const LOG = 'shell/router'
 
@@ -127,10 +127,11 @@ export class Router {
     this.#mount(route)
   }
 
-  /** Makes `route` the shown one: its tab is marked at once, before the old page has left. */
+  /** Makes `route` the shown one: its tab and the document title change at once, before the old page has left. */
   #select(route: Route): void {
     this.#route = route
     this.#markTabs()
+    this.#root.ownerDocument.title = titleOf(route)
   }
 
   #mount(route: Route): void {

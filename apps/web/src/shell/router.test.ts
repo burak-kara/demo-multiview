@@ -140,6 +140,18 @@ test('aria-current and the tab URLs follow the page', async () => {
   expect(tab('watch').getAttribute('href')).toBe('/?session=3f9a1c02&sources=a&relay=moqt%3A%2F%2Fr')
 })
 
+test('the document title names the shown page', async () => {
+  const { win, router } = rig('/publish')
+  router.start()
+  expect(win.document.title).toBe('Publish · MOQtail multiview')
+  await router.go('watch')
+  expect(win.document.title).toBe('Watch · MOQtail multiview')
+  win.history.replaceState(null, '', '/publish')
+  win.dispatchEvent(new win.PopStateEvent('popstate'))
+  await settle()
+  expect(win.document.title).toBe('Publish · MOQtail multiview')
+})
+
 test('a plain left click on a tab changes the page; a click with a modifier key does not', async () => {
   const { win, router, calls, tab } = rig('/')
   router.start()

@@ -21,6 +21,8 @@ export type Route = 'watch' | 'publish'
 
 const PATHS: Record<Route, string> = { watch: '/', publish: '/publish' }
 
+const NAMES: Record<Route, string> = { watch: 'Watch', publish: 'Publish' }
+
 export function isRoute(value: string | undefined): value is Route {
   return value === 'watch' || value === 'publish'
 }
@@ -28,6 +30,11 @@ export function isRoute(value: string | undefined): value is Route {
 /** `/publish` and `/publish/` are Publish; any other path is Watch. */
 export function routeOf(pathname: string): Route {
   return pathname === '/publish' || pathname === '/publish/' ? 'publish' : 'watch'
+}
+
+/** The document title of `route`: the page first, so a narrow browser tab still shows it. */
+export function titleOf(route: Route): string {
+  return `${NAMES[route]} · MOQtail multiview`
 }
 
 /** The URL of `route` with only the `session`, `sources` and `relay` parameters of `search`. */
