@@ -59,6 +59,8 @@ switching.
 - `npm test`, `npm run lint`, `npm run typecheck`, `npm run format`.
   Vitest runs one project per app with happy-dom; tests sit next to the source as `*.test.ts`.
 - `npm run certs`: mkcert certificate in `relay/cert/` (once).
+- `git config core.hooksPath scripts/git-hooks`: turn on the git hooks (once per clone; worktrees
+  share it).
 - `npm run relay` / `npm run relay -- stop`: build and start the relay (`relay/relay.yaml`,
   `127.0.0.1:4433`, log in `relay/relay.log`, PID in `relay/relay.pid`), or stop it by that PID.
 - `npm run dev`: the one Vite app (`apps/web`, port 5173). Watch is at `/`; Publish is at
@@ -74,8 +76,16 @@ switching.
 - `.claude/hooks/guard.sh` blocks edits under `vendor/` and the forbidden git commands above, also behind
   `git -C <dir>`; `git -c`, `--git-dir` and `--work-tree` are blocked. It
   matches the whole Bash command text: put a command that only mentions them in a script.
+  It also blocks a forced push other than `--force-with-lease` (`--force`, `-f`, `+refspec`,
+  `--mirror`), a push to a remote whose URL is not one of the local `claude.allowPush` values
+  (exact `host/owner/repo` match), and any change to `claude.allowPush` or edit of `.git/config`.
+  Only the user sets that value: `git config --add claude.allowPush <host>/<owner>/<repo>`.
 - `.claude/hooks/after-edit.sh` runs prettier on each edited file (once `node_modules` exists) and
   fails when a file that needs the license header lacks it.
+- `scripts/git-hooks/commit-msg` checks the subject (conventional, at most 72 characters) and the
+  sign-off, and refuses AI attribution lines. `scripts/git-hooks/pre-commit` refuses staged paths
+  and lines that name a local doc: the names come from the "Local docs" block of the local
+  exclude file (`git rev-parse --git-path info/exclude`), never from a tracked file.
 
 ## Rules
 
