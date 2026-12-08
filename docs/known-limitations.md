@@ -34,7 +34,10 @@ What the demo, the pinned MOQtail library and the relay do not do yet. See the
   SUBSCRIBE_NAMESPACE also gets NAMESPACE for that stream, and no NAMESPACE_DONE follows. Before
   "+" offers a source, the viewer sends a paused SUBSCRIBE (FORWARD 0) to its catalog track and
   ends it at once: the relay accepts it for a live stream and answers DOES_NOT_EXIST for a stopped
-  one. Each check shows in the wire log.
+  one. Each check shows in the wire log. For about 2 s after Stop the relay still holds the
+  stopped tracks (`publish_done_stream_timeout`; the PUBLISH_DONE carries a stream count of 0) and
+  accepts the check: a viewer that subscribes in that window (a new tab, or the first view added)
+  offers the stopped stream until it subscribes again.
 - **The relay has 10 s to answer a start.** moqtail sets no time limit on connect,
   PUBLISH_NAMESPACE or PUBLISH. The Publish page fails a start after 10 s. A reply that arrives
   later is withdrawn while another stream keeps the session up; otherwise the page closes the
