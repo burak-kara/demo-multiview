@@ -12,7 +12,8 @@ in draft-22: it comes from draft-ugur-moq-fast-switching-01 (moq-transport PRs #
   layout is saved for each source.
 - **View size sets rendition and priority.** A larger view gets a higher rendition and a higher
   SUBSCRIBER_PRIORITY. A rendition change is a SUBSCRIBE with SWITCH_FROM.
-- **Discovery.** SUBSCRIBE_NAMESPACE finds the channels of a session; "+" adds them as views.
+- **Discovery.** SUBSCRIBE_NAMESPACE finds the channels of a session, a paused SUBSCRIBE checks
+  that each one is live, and "+" adds them as views.
 - **Data timeline and wire log.** Each track's streams, objects and delays, and each control
   message of the session.
 - **Publish page.** Up to six streams from a test pattern, a camera or a screen share, with a

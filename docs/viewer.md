@@ -54,6 +54,12 @@ The viewer sends SUBSCRIBE_NAMESPACE on the session's prefix, `multiview/<sessio
 session while no view is shown, it does so on a discovery session of its own; when the first
 view's player connects, discovery moves to the shared session and the discovery session closes.
 
+A NAMESPACE alone does not list a source: the relay also announces streams that stopped (see
+[Known limitations](known-limitations.md)). For each NAMESPACE the viewer sends a paused SUBSCRIBE
+(FORWARD 0) to the source's `catalog` track. The source is listed when the SUBSCRIBE is accepted,
+and the viewer then ends it with UNSUBSCRIBE; a REQUEST_ERROR leaves the source out. On its own
+session, the viewer also lists only the channels that the page has live.
+
 - A share link (`?session=` without `?sources=`) opens on an empty player that counts the
   session's channels: each one is in the "Add view" (+) list, and none joins by itself.
 - Otherwise, sources that publish later (NAMESPACE) join the layout by themselves until you first
@@ -65,12 +71,13 @@ view's player connects, discovery moves to the shared session and the discovery 
 
 One lane per subscribed track: a bar for each stream, a delay line for each object (arrival time
 minus LOC capture time, above the smallest delay seen), and markers for SUBSCRIBE, REQUEST_UPDATE
-and the end of a subscription. During a SWITCH_FROM handover the old and the new lane overlap for
-a short time: the old rendition ends at a group boundary after the new one starts.
+and the end of a subscription. A paused SUBSCRIBE (the discovery check) gets no lane. During a
+SWITCH_FROM handover the old and the new lane overlap for a short time: the old rendition ends at
+a group boundary after the new one starts.
 
 ## Wire log
 
 The control messages of the session, with time, direction, request id and the fields that
-matter. A reply shows its request id and round-trip time when the match is certain. Filter by
-view, pause, copy as text. A SUBSCRIPTION ENDED note says who ended a subscription: PUBLISH_DONE
-from the publisher, or STOP_SENDING by this subscriber.
+matter, the discovery checks included. A reply shows its request id and round-trip time when the
+match is certain. Filter by view, pause, copy as text. A SUBSCRIPTION ENDED note says who ended a
+subscription: PUBLISH_DONE from the publisher, or STOP_SENDING by this subscriber.
