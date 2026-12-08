@@ -16,7 +16,6 @@
 
 import { logger } from 'moqtail/util'
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
-import { CHANNEL_HINTS } from '../../shell/channels'
 import { COLUMNS, MAX_VIEWS, type Rect, ROWS } from '../grid'
 import { installPopoverShim, MOTION_TOKENS } from '../testing'
 import './multiview_view'
@@ -290,48 +289,18 @@ test('the error overlay shows the message and Retry asks again', () => {
   expect(overlay.hasAttribute('hidden')).toBe(true)
 })
 
-test('the empty state shows a message and requests the typed source', () => {
+test('the empty state shows only a message: no field to type a channel that may not be published', () => {
   const element = player()
-  const adds = listen<{ sourceId: string }>(element, 'addrequest')
   const empty = element.querySelector<HTMLElement>('.empty')!
   expect(empty.hasAttribute('hidden')).toBe(true)
 
   element.setEmpty('Open the viewer link from the publisher')
   expect(empty.hasAttribute('hidden')).toBe(false)
-  expect(empty.textContent).toContain('Open the viewer link from the publisher')
-
-  const field = empty.querySelector<HTMLInputElement>('input')!
-  field.value = ' cam-9 '
-  empty.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  expect(adds).toEqual([{ sourceId: 'cam-9' }])
+  expect(empty.textContent).toBe('Open the viewer link from the publisher')
+  expect(empty.querySelector('input, form, button')).toBeNull()
 
   element.setEmpty(undefined)
   expect(empty.hasAttribute('hidden')).toBe(true)
-})
-
-test('Tab in the empty channel field takes the hint, and Open requests it', () => {
-  const element = player()
-  const adds = listen<{ sourceId: string }>(element, 'addrequest')
-  element.setEmpty('No channel')
-  const empty = element.querySelector<HTMLElement>('.empty')!
-  const field = empty.querySelector<HTMLInputElement>('input')!
-  const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-  field.dispatchEvent(event)
-  expect(event.defaultPrevented).toBe(true)
-  expect(field.value).toBe(field.placeholder)
-  empty.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  expect(adds).toEqual([{ sourceId: field.placeholder }])
-})
-
-test('the empty state asks for a channel', () => {
-  const element = player()
-  element.setEmpty('x')
-
-  const label = element.querySelector<HTMLLabelElement>('.empty form label')!
-  expect(label.textContent.startsWith('Channel')).toBe(true)
-  const field = label.querySelector<HTMLInputElement>('input.source-name')!
-  expect(CHANNEL_HINTS).toContain(field.placeholder)
-  expect(field.hasAttribute('aria-label')).toBe(false)
 })
 
 test('keys 1–6 follow the layout order, not the order the views were added', () => {
