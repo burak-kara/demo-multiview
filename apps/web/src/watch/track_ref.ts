@@ -15,7 +15,7 @@
  */
 
 import { SubscribeRequest, type MOQtailRequest } from 'moqtail/client'
-import type { FullTrackName } from 'moqtail/model'
+import type { FullTrackName, MessageParameters } from 'moqtail/model'
 import { logger } from 'moqtail/util'
 
 const LOG = 'viewer/track'
@@ -45,4 +45,12 @@ export function requestTrack(
 ): TrackRef | undefined {
   const request = requests.get(id)
   return request instanceof SubscribeRequest ? trackOf(prefix, request.fullTrackName) : undefined
+}
+
+/**
+ * Whether a SUBSCRIBE was sent paused (FORWARD 0): a paused subscription gets no Objects (moqt-22
+ * §3.1.1), and the viewer never resumes one, so it has no timeline lane.
+ */
+export function paused(parameters: MessageParameters): boolean {
+  return parameters.forward === false
 }

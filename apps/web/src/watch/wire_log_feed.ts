@@ -19,7 +19,7 @@ import type { FullTrackName, Message, PublishDone, RequestError, Setup, Subscrib
 import { background } from '../shell/background'
 import { describe, describeSetup, messageType, type LogRow, type WireLog } from './wire_log'
 import type { FeedClient } from './timeline_feed'
-import { requestTrack, trackOf, type TrackRef } from './track_ref'
+import { paused, requestTrack, trackOf, type TrackRef } from './track_ref'
 
 const LOG = 'viewer/wire-log-feed'
 
@@ -63,6 +63,8 @@ interface Subscription {
   accepted: boolean
   /** A PUBLISH_DONE arrived for it: the publisher ended it. */
   publishDone: boolean
+  /** Sent paused (see `paused`): it has no timeline lane, so its end ends none. */
+  paused: boolean
 }
 
 /**
@@ -91,7 +93,7 @@ export class WireLogFeed {
   #terminated = false
   #origin: number | undefined
 
-  /** `onEnded` is called once for each accepted SUBSCRIBE of the prefix, as its request ends. */
+  /** `onEnded` is called once for each accepted SUBSCRIBE of the prefix not sent paused, as its request ends. */
   constructor(log: WireLog, prefix: Tuple, onEnded?: (sourceId: string, track: string) => void) {
     this.#log = log
     this.#prefix = prefix.toUtf8Path()
@@ -240,7 +242,13 @@ export class WireLogFeed {
     if (track) this.#log.update(row, { sourceId: track.sourceId })
     const request = client?.requests.get(requestId)
     if (!client || !(request instanceof SubscribeRequest)) return false
-    this.#subscriptions.set(requestId, { row, track, accepted: false, publishDone: false })
+    this.#subscriptions.set(requestId, {
+      row,
+      track,
+      accepted: false,
+      publishDone: false,
+      paused: paused(request.subscribeParameters),
+    })
     request.then(
       (reply) => this.#onSubscribeReply(client, requestId, reply),
       () => undefined,
@@ -292,7 +300,7 @@ export class WireLogFeed {
       sourceId,
       text: `${sourceId}/${track.track} · ${cause}`,
     })
-    this.#onEnded?.(sourceId, track.track)
+    if (!subscription.paused) this.#onEnded?.(sourceId, track.track)
   }
 
   /**

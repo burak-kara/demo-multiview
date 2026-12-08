@@ -261,6 +261,19 @@ test("notes SUBSCRIPTION ENDED when the request's done resolves", async () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
+test('a subscription sent with FORWARD 0 is noted but ends no lane', async () => {
+  const onEnded = vi.fn()
+  const { log, client } = setup(onEnded)
+  client.sendSubscribe(14n, 'catalog', cameraTuple(2), undefined, false)
+  answer(client, 14n, okReply())
+  await settle()
+  client.request(14n).unsubscribe()
+  client.request(14n).finish()
+  await settle()
+  expect(notes(log)).toHaveLength(1)
+  expect(onEnded).not.toHaveBeenCalled()
+})
+
 test('a done with PUBLISH_DONE says publisher', async () => {
   const { log, client } = setup()
   client.sendSubscribe(14n, 'low', cameraTuple(2))
