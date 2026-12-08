@@ -20,9 +20,19 @@ import {
   type DataHeaderEvent,
   type DataStreamEndEvent,
   type MOQtailRequest,
+  type SubscribeOptions,
+  type SubscribeResult,
   type SubscribeUpdateOptions,
 } from 'moqtail/client'
-import { FullTrackName, RequestErrorCode, requestError, requestOk, Tuple, type Setup } from 'moqtail/model'
+import {
+  FullTrackName,
+  RequestErrorCode,
+  requestError,
+  requestOk,
+  Tuple,
+  type RequestError,
+  type Setup,
+} from 'moqtail/model'
 import { Emitter } from 'moqtail/util'
 import type { ViewHandle } from './app'
 import type { DirectoryClient } from './discovery'
@@ -46,6 +56,15 @@ export class FakeClient extends Emitter<ClientEvents> {
   namespaceReply?: 'requestOk' | 'requestError'
   /** How many times the session was closed. */
   disconnectCount = 0
+  /** Namespaces, as paths, whose tracks do not exist: `subscribe` there gets DOES_NOT_EXIST. */
+  readonly retired = new Set<string>()
+  /** When true, each `subscribe` waits in `checks` until a test answers it. */
+  holdChecks = false
+  /** Each `subscribe` call and its answer. */
+  readonly checks: { args: SubscribeOptions; answer(reply: 'ok' | 'error' | Error): void }[] = []
+  /** The request IDs given to `unsubscribe`. */
+  readonly unsubscribed: bigint[] = []
+  #nextRequestId = 1000n
   readonly #listeners = new Map<string, Set<unknown>>()
 
   override on<K extends keyof ClientEvents>(event: K, listener: ClientEvents[K]): void {
@@ -84,9 +103,32 @@ export class FakeClient extends Emitter<ClientEvents> {
     return Promise.resolve({ response, cancel })
   }
 
-  /** A NAMESPACE arrives for `prefix`/`suffix`. */
-  announce(prefix: string, suffix: string): void {
+  /** A NAMESPACE arrives for `prefix`/`suffix`; resolves once what it started has settled. */
+  async announce(prefix: string, suffix: string): Promise<void> {
     this.emit('peernamespace', Tuple.fromUtf8Path(prefix), Tuple.fromUtf8Path(suffix))
+    await settle()
+  }
+
+  /**
+   * The real client's `subscribe`, for the directory's check: SUBSCRIBE_OK with request IDs from
+   * 1000, or DOES_NOT_EXIST for a `retired` namespace; with `holdChecks`, the test answers.
+   */
+  subscribe(args: SubscribeOptions): Promise<RequestError | SubscribeResult> {
+    const requestId = this.#nextRequestId++
+    const { promise, resolve, reject } = Promise.withResolvers<RequestError | SubscribeResult>()
+    const answer = (reply: 'ok' | 'error' | Error): void => {
+      if (reply instanceof Error) reject(reply)
+      else if (reply === 'error') resolve(requestError(RequestErrorCode.DoesNotExist, 'Track does not exist'))
+      else resolve(accepted(requestId))
+    }
+    this.checks.push({ args, answer })
+    if (!this.holdChecks) answer(this.retired.has(args.fullTrackName.namespace.toUtf8Path()) ? 'error' : 'ok')
+    return promise
+  }
+
+  unsubscribe(requestId: bigint | number): Promise<void> {
+    this.unsubscribed.push(BigInt(requestId))
+    return Promise.resolve()
   }
 
   /** A NAMESPACE_DONE arrives for `prefix`/`suffix`. */
@@ -187,6 +229,21 @@ export class FakeClient extends Emitter<ClientEvents> {
 
   end(requestId: bigint): void {
     this.requests.delete(requestId)
+  }
+}
+
+/** Resolves after one macrotask: what pending promises started has settled. */
+export function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/** An accepted SUBSCRIBE that delivers nothing and never ends. */
+function accepted(requestId: bigint): SubscribeResult {
+  return {
+    requestId,
+    subscribeOk: { kind: 'subscribeOk', trackAlias: requestId, parameters: {}, trackProperties: [] },
+    stream: new ReadableStream(),
+    done: new Promise(() => {}),
   }
 }
 

@@ -34,13 +34,13 @@ import {
   Tuple,
 } from 'moqtail/model'
 import { logger } from 'moqtail/util'
+import { CATALOG_TRACK } from '../shell/session'
 import { buildCatalog } from './catalog'
 import type { Ladder } from './config'
 import type { EncodedFrame } from './encoder'
 import { locationOf } from './numbering'
 
 const LOG = 'publisher/broadcast'
-const CATALOG_TRACK = 'catalog'
 const CATALOG_PRIORITY = 0
 const MEDIA_PRIORITY = 128
 /**

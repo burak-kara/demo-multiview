@@ -23,6 +23,9 @@ export const SESSION_PATTERN = /^[0-9a-f]{8}$/
 /** The parameters of a share link: a tab keeps them when it changes the page. */
 export const SHARE_PARAMS = ['session', 'sources', 'relay'] as const
 
+/** The MSF catalog track of every stream (MSF-01 §5): the publisher sends it, and Watch reads and checks it. */
+export const CATALOG_TRACK = 'catalog'
+
 /** The root of every namespace of the demo. */
 const ROOT = 'multiview'
 
